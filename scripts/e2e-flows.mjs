@@ -1817,6 +1817,93 @@ export const FLOWS = [
   },
 
   {
+    name: 'deco-preview-bind',
+    title:
+      'S28-02 / S28-16 装修预览绑定对象：自定义颜色面板真鼠标拖色相（不确认）→ 真鼠标点另一个房间 → 原房间回到原值、撤销记录不变 → 真实刷新后也没留下；吸管开着点「摆家具」→ 吸管收起',
+    run: async (t) => {
+      /* research/17 S28-02 (a)：预览快照以前只认槽位种类，换了选中对象就直接扔掉快照 —— 上一个房间留着试的颜色、刷新后撤不回来。
+         房间按运行时派生（能识别出自己范围、名字点不压在洁具上的前两间），不写死户型 */
+      await t.step('进装修；左栏点两个能识别出范围的房间');
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      const ids = await t.eval(
+        `effRooms().filter(r=>r.pos && !(typeof roomSharedWith==='function' && roomSharedWith(r)) && !effFixtures().some(f=>inFxFoot(f, r.pos, 0.8))).slice(0,2).map(r=>r.id)`
+      );
+      t.assert('dpb-two-rooms', ids.length === 2, '派生出的两间：' + ids.join(' / '));
+      if (ids.length < 2) return;
+      for (const id of ids) {
+        await t.click(`#dpRooms .roomRow[data-room="${id}"]`);
+        await t.waitFor(
+          `wallEdit.sel && wallEdit.sel.id==='${id}' && !!effRooms().find(r=>r.id==='${id}').poly`,
+          5000,
+          '选中并识别范围'
+        );
+      }
+      await t.click(`#dpRooms .roomRow[data-room="${ids[0]}"]`);
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.id==='${ids[0]}'`, 5000, '选中第一间');
+      const wc = `(effRooms().find(r=>r.id==='${ids[0]}').wallColor||null)`;
+      const w0 = await t.eval(wc);
+
+      await t.step('墙面 → ＋ 自定义颜色 → 真鼠标拖色相（不点「用这个颜色」）');
+      await t.click('#mrWall');
+      await t.waitFor(`MP.slot && MP.slot.key==='roomWall'`, 5000, '墙面选择器');
+      await t.click('#matPicker .mpCustomBtn');
+      await t.waitFor(`getComputedStyle(document.querySelector('#mpCustom')).display!=='none'`, 5000, '自定义颜色面板');
+      const sat = await t.rectOf('#mpSat');
+      await t.drag({ x: sat.x - sat.w * 0.4, y: sat.y }, { x: sat.x + sat.w * 0.2, y: sat.y });
+      const hue = await t.rectOf('#mpHue');
+      await t.drag({ x: hue.x - hue.w * 0.35, y: hue.y }, { x: hue.x - hue.w * 0.1, y: hue.y });
+      const prev = await t.eval(wc);
+      const u0 = await t.eval(`undoRing.length`);
+      t.assert('dpb-previewing', !!prev && prev !== w0, `原墙色 ${w0 || '白墙'} → 预览中 ${prev}（还没确认）`);
+      await t.shot('dpb-previewing');
+
+      await t.step('真鼠标点平面图上的另一个房间');
+      const pB = await t.eval(`effRooms().find(r=>r.id==='${ids[1]}').pos`);
+      await t.click(await t.planPoint(pB[0], pB[1]));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.id==='${ids[1]}'`, 5000, '选中第二间');
+      const after = await t.eval(
+        `({a:${wc}, u:undoRing.length, snap:MP.prevSnap, custom:getComputedStyle(document.querySelector('#mpCustom')).display})`
+      );
+      t.assert(
+        'dpb-restored-on-retarget',
+        after.a === w0 && after.u === u0 && after.snap === null && after.custom === 'none',
+        `第一间墙色 ${after.a || '白墙'}（原 ${w0 || '白墙'}）· 撤销记录 ${u0}→${after.u} · 自定义面板收起=${after.custom === 'none'}`
+      );
+
+      await t.step('在第二间正常换一次地面（会存档），然后真实刷新：第一间的墙色还是原来的');
+      await t.click('#mrFloor');
+      await t.waitFor(`MP.slot && MP.slot.key==='roomFloor'`, 5000, '地面选择器');
+      await t.click('#matPicker .mpGrid .mpTile[data-id="oakNatural"]');
+      await t.waitFor(
+        `(effRooms().find(r=>r.id==='${ids[1]}').floor||{}).mat==='oakNatural'`,
+        5000,
+        '第二间换上自然橡木'
+      );
+      await t.key('Escape', 'Escape', 27);
+      await t.reload();
+      const re = await t.eval(wc);
+      t.assert('dpb-reload-clean', re === w0, `刷新后第一间墙色 ${re || '白墙'}（原 ${w0 || '白墙'}）`);
+
+      await t.step('吸管开着点「摆家具」→ 吸管收起，光标不再是吸管');
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      await t.click('#decoToolSeg button[data-t="pipette"]');
+      await t.waitFor(`PIP.on && document.body.classList.contains('pipette')`, 5000, '吸管开');
+      await t.click('#modeFurn');
+      await t.waitFor(`!wallEdit.on`, 5000, '回到摆家具');
+      const pip = await t.eval(
+        `({on:PIP.on, cls:document.body.classList.contains('pipette'), cur:document.querySelector('#svg2d').style.cursor})`
+      );
+      t.assert(
+        'dpb-pipette-off',
+        !pip.on && !pip.cls && !/svg/.test(pip.cur),
+        `PIP.on=${pip.on} · body.pipette=${pip.cls} · 光标「${pip.cur || '缺省'}」`
+      );
+    },
+  },
+
+  {
     name: 'add-window',
     title:
       '开窗 / 改窗：空白户型真鼠标画一圈墙 →「加窗」悬停看预览 → 点上墙 = 开一扇 120cm 的窗（墙拆成三段）→ 真键盘改窗台 / 窗高 → 拖窗 = 沿墙滑、方向键 1cm / Shift 10cm → Ctrl+Z 一步一步退 →「加门」点实墙 = 开门洞放门 → 3D 窗台以下是墙 → 删户型',

@@ -13,6 +13,13 @@ async function run3DTest() {
       origCap.call(this, id);
     } catch (e) {}
   };
+  // 合成的 PointerEvent 没有真实的指针：OrbitControls 松手时 releasePointerCapture 会抛（未捕获异常 + 控件停在拖动态），同 setPointerCapture 一样吞掉
+  const origRel = Element.prototype.releasePointerCapture;
+  Element.prototype.releasePointerCapture = function (id) {
+    try {
+      origRel.call(this, id);
+    } catch (e) {}
+  };
   try {
     try {
       localStorage.removeItem(ITEMS_KEY);
@@ -4733,6 +4740,49 @@ async function run3DTest() {
         gotFloor && (pipHover === 'ok' || pipHover === 'no-fixture') && !PIP.on,
         '吸地面=' + gotFloor + ' 悬停异类=' + pipHover + ' 退出=' + !PIP.on
       );
+      // ⑥c S28-16 (a)：吸着材质时在 3D 里拖着转视角（≥ 6px）再松手 = 只是转视角：文档与撤销记录都不变；对照：真的单击照样粘贴
+      try {
+        const other = effRooms().find(
+          (r) => r !== rm && r.pos && !r.floor && !effFixtures().some((f) => inFxFoot(f, r.pos, 0.6))
+        );
+        if (other) {
+          const u00 = undoRing.length;
+          setRoomFinish(rm, { floor: { mat: 'ashWhite' } }, 's28-16a');
+          for (let i = 0; i < 40 && geoDirty3D; i++) await wait(100);
+          await look([rm.pos[0], e0 + 18, rm.pos[1] + 0.01], [rm.pos[0], e0, rm.pos[1]]);
+          wallEdit.sel = null;
+          document.querySelector('#decoToolSeg button[data-t="pipette"]').click();
+          await click(rm.pos[0], e0 + 0.005, rm.pos[1]);
+          const got = !!PIP.src && PIP.src.cat === 'floor';
+          await look([other.pos[0], e0 + 18, other.pos[1] + 0.01], [other.pos[0], e0, other.pos[1]]);
+          const u0 = undoRing.length,
+            f0 = JSON.stringify(other.floor || null);
+          const xy = scr(other.pos[0], e0 + 0.005, other.pos[1]);
+          fire('pointerdown', xy, { buttons: 1 });
+          fire('pointermove', [xy[0] + 40, xy[1]], { buttons: 1 });
+          fire('pointermove', [xy[0] + 3, xy[1]], { buttons: 1 });
+          fire('pointerup', [xy[0] + 3, xy[1]]);
+          await wait(80);
+          const still = JSON.stringify(other.floor || null) === f0 && undoRing.length === u0;
+          await look([other.pos[0], e0 + 18, other.pos[1] + 0.01], [other.pos[0], e0, other.pos[1]]);
+          await click(other.pos[0], e0 + 0.005, other.pos[1]);
+          // 粘到还没识别范围的房间 = 先识别（一步）再粘（一步），所以只要求「多了步数、地面换上了」
+          const pasted = !!other.floor && other.floor.mat === 'ashWhite' && undoRing.length > u0;
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(60);
+          while (undoRing.length > u00) undoStep();
+          await wait(200);
+          T(
+            's28-16a-pipette-3d-drag-not-paste',
+            got && still && pasted && !PIP.on,
+            '吸到=' + got + ' 拖 40px 再回来松手：文档与撤销不变=' + still + ' · 对照单击粘贴=' + pasted
+          );
+        } else T('s28-16a-pipette-3d-drag-not-paste', true, '这个户型只有一个点得到地面的房间（跳过）');
+      } catch (e) {
+        T('s28-16a-pipette-3d-drag-not-paste', false, 'EXC ' + e.message);
+      }
+      if (PIP.on) pipSet(false);
       // ⑦ 不在装修里：3D 点击不改编辑层的选中
       enterArea('furn');
       await wait(100);
@@ -4743,6 +4793,109 @@ async function run3DTest() {
       drawFurniture();
       setView('2d');
       await wait(300);
+    }
+
+    // ===== S28-46：多层户型的 3D 点选 —— 在二层的俯瞰里点一层的窗，不会选中二层同 id 的窗（返回 null + 提示先切过去）；
+    // 门 / 房间 / 墙面同一个高度判断；对照：切到一层以后同一处照常选中那扇窗 =====
+    try {
+      const cv = three.canvas;
+      const scr = (x, y, z) => {
+        three.cam.updateMatrixWorld(true);
+        const v = new THREE.Vector3(x, y, z).project(three.cam),
+          r = cv.getBoundingClientRect();
+        return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+      };
+      const fire = (type, xy) =>
+        cv.dispatchEvent(
+          new PointerEvent(type, { clientX: xy[0], clientY: xy[1], button: 0, bubbles: true, pointerId: 9 })
+        );
+      const look = async (from, to) => {
+        three.controls.target.set(to[0], to[1], to[2]);
+        three.cam.position.set(from[0], from[1], from[2]);
+        three.cam.updateProjectionMatrix();
+        three.controls.update();
+        await wait(150);
+      };
+      const home = PLAN_ID,
+        keep = state.items.slice();
+      createBlankPlan();
+      const pid = PLAN_ID;
+      const wd = cmToWd(15);
+      /* 房子画在 x = 200 开外：个人户型的入口里，空白户型的 3D 会带上内置户型的阳台玻璃栏杆（PATIO() 回退到 PLAN.patio，
+         这一轮之外的旧问题），在原点附近会挡住视线 —— 断言只管「点到别的楼层」这一件事 */
+      const O = 200;
+      pushUserWall(O, 0, O + 30, 0, 'w', wd);
+      pushUserWall(O + 30, 0, O + 30, 20, 'w', wd);
+      pushUserWall(O + 30, 20, O + 22, 20, 'w', wd);
+      pushUserWindow(O + 22, 20, O + 26, 20, wd);
+      pushUserWall(O + 26, 20, O + 9, 20, 'w', wd);
+      pushUserWindow(O + 9, 20, O + 5, 20, wd);
+      pushUserWall(O + 5, 20, O, 20, 'w', wd);
+      pushUserWall(O, 20, O, 0, 'w', wd);
+      geoChanged();
+      enterArea('deco');
+      pickRoomAt(O + 10, 10).label = '一层';
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      if (document.querySelector('#lvCopyShell')) document.querySelector('#lvCopyShell').checked = true;
+      const up = addLevelUI('above');
+      const lv1 = DOC.levels.find((l) => l.id !== up.id);
+      const win = (DOC.windows || []).find(
+        (w) => w.geom && Math.abs(w.geom.y1 - 20) < 0.01 && Math.min(w.geom.x1, w.geom.x2) < O + 8
+      );
+      setView('doll');
+      setCamMode('doll');
+      for (let i = 0; i < 80 && !(three && three.staticGroup && !geoDirty3D); i++) await wait(100);
+      await wait(300);
+      const e2 = curElev(),
+        e1 = lv1.elev;
+      await look([O + 7, e2 + 14, 46], [O + 7, e1 + 4, 20]);
+      const pt = [O + 7, e1 + 4.5, 20 + 0.3];
+      const xy = scr(pt[0], pt[1], pt[2]);
+      const h = pick3DRay({ clientX: xy[0], clientY: xy[1] })[0];
+      const hitLv1 = !!h && h.point.y - e2 < -0.5;
+      const t = decoPick3D({ clientX: xy[0], clientY: xy[1] });
+      wallEdit.sel = null;
+      fire('pointerdown', xy);
+      fire('pointerup', xy);
+      await wait(80);
+      const notSel = wallEdit.sel === null;
+      const msg = /下面那一层/.test(document.querySelector('#wMsg').textContent);
+      switchLevel(lv1.id, true);
+      await wait(300);
+      const xy1 = scr(pt[0], pt[1], pt[2]);
+      fire('pointerdown', xy1);
+      fire('pointerup', xy1);
+      await wait(80);
+      const s1 = wallEdit.sel;
+      const ctl = !!win && !!s1 && s1.kind === 'w' && s1.id === win.id;
+      T(
+        's28-46-3d-pick-other-level',
+        hitLv1 && t === null && notSel && msg && ctl,
+        '射线打在一层（相对二层 ' +
+          (h ? (h.point.y - e2).toFixed(2) : '-') +
+          'ft）· 认出=' +
+          JSON.stringify(t) +
+          ' · 没选中=' +
+          notSel +
+          ' · 提示=' +
+          msg +
+          ' · 对照：切到一层后选中 ' +
+          JSON.stringify(s1)
+      );
+      setView('2d');
+      await wait(200);
+      if (wallEdit.on) setWallEdit(false);
+      if (PLAN_ID === pid) {
+        deleteCurrentPlan();
+        deleteCurrentPlan();
+      }
+      if (PLAN_ID !== home) switchPlan(home, true);
+      state.items = keep;
+      drawFurniture();
+      await wait(200);
+    } catch (e) {
+      T('s28-46-3d-pick-other-level', false, 'EXC ' + e.message);
     }
 
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');

@@ -236,4 +236,61 @@ describe('S27d 装修用量：纯文本 / CSV 带上这一节，不进合计', (
     expect(last).toContain('合计');
     expect(last.split(',')[5]).toBe('"' + String(+list.total.toFixed(2)) + '"');
   });
+  /* S28-01：多层户型的装修用量按层算 —— 每行带楼层，CSV 的楼层列填上，纯文本按层分组 */
+  const decoLv = [
+    {
+      cat: '涂料',
+      name: '墨绿',
+      qty: 6,
+      unit: 'L',
+      approx: true,
+      basis: '2 遍 · 27.0 m²',
+      where: '一层西',
+      level: '一层',
+    },
+    {
+      cat: '踢脚线',
+      name: '白 · 8 cm',
+      qty: 18.2,
+      unit: 'm',
+      basis: '按落地墙段的长度（门洞已扣）',
+      where: '一层西',
+      level: '一层',
+    },
+    {
+      cat: '涂料',
+      name: '雾蓝',
+      qty: 8,
+      unit: 'L',
+      approx: true,
+      basis: '2 遍 · 38.1 m²',
+      where: '二层北',
+      level: '二层',
+    },
+  ];
+  it('S28-01 CSV：装修行的楼层列 = 那一层的名字', () => {
+    const rows = shoppingCSV(buildShoppingList([buy()]), { currency: 'US$', deco: decoLv })
+      .trim()
+      .split('\r\n');
+    expect(rows.some((r) => r.startsWith('"一层","涂料","墨绿","6",'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('"二层","涂料","雾蓝","8",'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('"一层","踢脚线",'))).toBe(true);
+  });
+  it('S28-01 纯文本：装修用量跨层时按层分组（【一层】【二层】），单层时照旧不分组', () => {
+    const t = shoppingText(buildShoppingList([buy()]), { title: 'T', money: (v) => '$' + v, deco: decoLv }).split('\n');
+    const i = t.indexOf(DECO_USAGE_TITLE);
+    expect(t.slice(i + 1)).toEqual([
+      '【一层】',
+      '· 涂料 · 墨绿 — 约 6 L（2 遍 · 27.0 m²；一层西）',
+      '· 踢脚线 · 白 · 8 cm — 18.2 m（按落地墙段的长度（门洞已扣）；一层西）',
+      '【二层】',
+      '· 涂料 · 雾蓝 — 约 8 L（2 遍 · 38.1 m²；二层北）',
+    ]);
+    const one = shoppingText(buildShoppingList([buy()]), {
+      title: 'T',
+      money: (v) => '$' + v,
+      deco: decoLv.filter((d) => d.level === '一层'),
+    }).split('\n');
+    expect(one.some((l) => l.startsWith('【'))).toBe(false);
+  });
 });

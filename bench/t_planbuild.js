@@ -14417,6 +14417,1057 @@ async function runPBTest() {
       } else T('pb-s27-ux1-builtin-kitchen-upper', true, '这个户型没有自带厨房（跳过）');
     }
 
+    /* ===== 62. S28a 装修数据（research/17 §3.3）：预览绑定对象和楼层（S28-02）、多层用量与整屋配色范围（S28-01）、
+       选择器跟着文档刷新（S28-31）、地面预设 id 唯一（S28-47）、旧档洁具换形式（S28-30）、吸管的输入判定（S28-16）、
+       开放空间里没有自己范围的房间 + 分区线（S28-03） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const sl62 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const kd62 = (k, o) =>
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}))
+        );
+      const enter62 = (el) => el && el.dispatchEvent(new MouseEvent('mouseenter'));
+      const leave62 = (el) => el && el.dispatchEvent(new MouseEvent('mouseleave'));
+      const shown62 = (sel) => {
+        const e = Q(sel);
+        return !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
+      };
+      /* 整栋快照：每一层的全屋地面 + 房间（id / 名字 / 地面 / 墙色 / 单面墙 / 踢脚线 / 墙砖）+ 门（id / 颜色 / 门板）。
+         doc = 内存里的 DOC，或者存档里那一份（= 刷新之后读回来的东西） */
+      const snapOf62 = (doc) => {
+        const out = {};
+        for (const l of doc.levels || [{ id: '-' }]) {
+          const c = !doc.levels || l.id === doc.level ? doc : l;
+          out[l.id] = {
+            floorMat: c.floorMat || null,
+            rooms: (c.rooms || []).map((r) => [
+              r.id,
+              r.label,
+              r.floor ? r.floor.mat : null,
+              r.wallColor || null,
+              r.faces ? r.faces.length : 0,
+              r.base ? 1 : 0,
+              r.tile ? r.tile.mat : null,
+            ]),
+            doors: (c.doors || []).map((d) => [d.id, d.color || null, !!d.dark, d.panel || null]),
+          };
+        }
+        return JSON.stringify(out);
+      };
+      const stored62 = () => snapOf62(JSON.parse(STORE.get(DOC_KEY)));
+      const p62Plans = PLAN_REG.plans.length,
+        p62Home = PLAN_ID;
+      Q('#btnPlanNew').click();
+      await tick();
+      const p62Plan = PLAN_ID;
+      const fp62 = floorPts();
+      const X =
+          Math.min.apply(
+            null,
+            fp62.map((p) => p[0])
+          ) + 1,
+        Y =
+          Math.min.apply(
+            null,
+            fp62.map((p) => p[1])
+          ) + 1;
+      const wd62 = cmToWd(15),
+        half62 = wd62 / S / 2;
+      // 两间：左 卧室（12 × 10）、右 书房（8 × 10）；隔墙上一扇门、书房底墙上一扇门（两扇都是平开 = 同一个 kicker）
+      pushUserWall(X, Y, X + 20, Y, 'w', wd62);
+      pushUserWall(X + 20, Y, X + 20, Y + 10, 'w', wd62);
+      pushUserWall(X + 20, Y + 10, X + 16, Y + 10, 'w', wd62);
+      pushUserWall(X + 16, Y + 10, X + 13, Y + 10, 'd', wd62);
+      pushUserWall(X + 13, Y + 10, X, Y + 10, 'w', wd62);
+      pushUserWall(X, Y + 10, X, Y, 'w', wd62);
+      pushUserWall(X + 12, Y, X + 12, Y + 4, 'w', wd62);
+      pushUserWall(X + 12, Y + 4, X + 12, Y + 7, 'd', wd62);
+      pushUserWall(X + 12, Y + 7, X + 12, Y + 10, 'w', wd62);
+      const dA62 = pushUserDoor(X + 12, Y + 4, X + 12, Y + 7);
+      const dB62 = pushUserDoor(X + 16, Y + 10, X + 13, Y + 10);
+      geoChanged();
+      fit2DToContent();
+      await tick();
+      const rA62 = pickRoomAt(X + 6, Y + 5);
+      rA62.label = '卧室';
+      const rB62 = pickRoomAt(X + 16, Y + 5);
+      rB62.label = '书房';
+      enterArea('deco');
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      await tick();
+
+      /* 62.1 S28-02 (a)：自定义颜色面板拖色相、不确认，在平面图上点另一个房间 → 原房间回到原值、撤销记录不变；
+         悬停色块、移出选择器后 80ms 内点下一个房间 → 同样不留下 */
+      try {
+        await tap(X + 6, Y + 5);
+        const selA = !!wallEdit.sel && wallEdit.sel.kind === 'room' && wallEdit.sel.id === rA62.id;
+        Q('#mrWall').click();
+        await tick();
+        Q('#matPicker .mpCustomBtn').click();
+        await tick();
+        const u0 = undoRing.length;
+        Q('#mpHue').value = '120';
+        Q('#mpSat').value = '60';
+        Q('#mpLight').value = '45';
+        Q('#mpHue').dispatchEvent(new Event('input'));
+        await tick();
+        const prevA = rA62.wallColor || null;
+        await tap(X + 16, Y + 5);
+        const a1 =
+          !rA62.wallColor &&
+          undoRing.length === u0 &&
+          MP.prevSnap === null &&
+          !!wallEdit.sel &&
+          wallEdit.sel.id === rB62.id;
+        const sw = Q('#matPicker .mpPal .sw[data-id="#4f604f"]') || Q('#matPicker .mpTile[data-id="#4f604f"]');
+        enter62(sw);
+        await sl62(170);
+        const prevB = rB62.wallColor || null;
+        leave62(Q('#mpBody'));
+        await tap(X + 6, Y + 5); // 移出后 80ms 之内就点下去
+        await sl62(120);
+        const a2 = prevB === '#4f604f' && !rB62.wallColor && !rA62.wallColor && undoRing.length === u0;
+        T(
+          'pb-s28-02a-preview-bound-to-target',
+          selA && !!prevA && a1 && a2,
+          '选中卧室=' +
+            selA +
+            ' 预览=' +
+            prevA +
+            ' → 点书房后卧室墙=' +
+            (rA62.wallColor || '原值') +
+            ' ring ' +
+            u0 +
+            '→' +
+            undoRing.length +
+            ' · 悬停 ' +
+            prevB +
+            '、80ms 内点卧室后书房墙=' +
+            (rB62.wallColor || '原值')
+        );
+      } catch (e) {
+        T('pb-s28-02a-preview-bound-to-target', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      await tick();
+
+      /* 62.2 S28-02 (b)：两扇同类门之间切换后关自定义面板 → 第二扇保留原来的颜色、第一扇回到原值 */
+      try {
+        setDoorLook(entById(dB62.id), { color: '#a4553f' });
+        await tick();
+        await tap(X + 12, Y + 5.5);
+        const selDA = !!wallEdit.sel && wallEdit.sel.kind === 'door' && wallEdit.sel.id === dA62.id;
+        const more = Q('#dColorMore');
+        if (more) more.click();
+        await tick();
+        Q('#matPicker .mpCustomBtn').click();
+        await tick();
+        const u1 = undoRing.length;
+        Q('#mpHue').value = '200';
+        Q('#mpSat').value = '70';
+        Q('#mpHue').dispatchEvent(new Event('input'));
+        await tick();
+        const prevD = entById(dA62.id).color || null;
+        await tap(X + 14.5, Y + 10);
+        const selDB = !!wallEdit.sel && wallEdit.sel.kind === 'door' && wallEdit.sel.id === dB62.id;
+        Q('#mpCustomX').click();
+        await tick();
+        const eA = entById(dA62.id),
+          eB = entById(dB62.id);
+        T(
+          'pb-s28-02b-two-doors-same-kicker',
+          selDA && !!prevD && selDB && eB.color === '#a4553f' && !eA.color && !eA.dark && undoRing.length === u1,
+          '选中门 1=' +
+            selDA +
+            ' 预览=' +
+            prevD +
+            ' 选中门 2=' +
+            selDB +
+            ' → 门 1=' +
+            (eA.color || '原值') +
+            ' 门 2=' +
+            (eB.color || '空') +
+            ' ring ' +
+            u1 +
+            '→' +
+            undoRing.length
+        );
+      } catch (e) {
+        T('pb-s28-02b-two-doors-same-kicker', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      await tick();
+
+      /* 二层：带上外壳；中间一道墙（带门洞 + 门）分成南北两间 */
+      let lv1 = null,
+        lv2 = null;
+      try {
+        if (Q('#lvCopyShell')) Q('#lvCopyShell').checked = true;
+        const up = addLevelUI('above');
+        lv2 = up.id;
+        lv1 = DOC.levels.find((l) => l.id !== lv2).id;
+        pushUserWall(X, Y + 5, X + 8, Y + 5, 'w', wd62);
+        pushUserWall(X + 8, Y + 5, X + 11, Y + 5, 'd', wd62);
+        pushUserWall(X + 11, Y + 5, X + 20, Y + 5, 'w', wd62);
+        pushUserDoor(X + 8, Y + 5, X + 11, Y + 5);
+        geoChanged();
+        pickRoomAt(X + 6, Y + 2.5).label = '二层北';
+        pickRoomAt(X + 6, Y + 7.5).label = '二层南';
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        switchLevel(lv1, true);
+        await tick();
+      } catch (e) {
+        T('pb-s28-two-level-setup', false, 'EXC ' + e.message);
+      }
+
+      /* 62.3 S28-02 (c)：两层户型里悬停全屋地面 / 房间地面时按 PageUp，然后立刻刷新 → 两层的地面都不变 */
+      try {
+        const s0 = snapOf62(DOC);
+        Q('#mrLvFloor').click();
+        await tick();
+        enter62(Q('#matPicker .mpTile[data-id="tileTerracotta"]'));
+        await sl62(170);
+        const c1prev = DOC.floorMat === 'tileTerracotta';
+        kd62('PageUp');
+        await tick();
+        const c1 = DOC.level === lv2 && snapOf62(DOC) === s0 && stored62() === s0;
+        leave62(Q('#mpBody'));
+        await sl62(120);
+        kd62('Escape');
+        await tick();
+        kd62('PageDown');
+        await tick();
+        const c1b = DOC.level === lv1 && snapOf62(DOC) === s0 && stored62() === s0;
+        Q('#dpRooms .roomRow[data-room="' + rA62.id + '"]').click();
+        await tick();
+        Q('#mrFloor').click();
+        await tick();
+        enter62(Q('#matPicker .mpTile[data-id="tileTerracotta"]'));
+        await sl62(170);
+        const rA = effRooms().find((r) => r.id === rA62.id);
+        const c2prev = !!rA && !!rA.floor && rA.floor.mat === 'tileTerracotta';
+        kd62('PageUp');
+        await tick();
+        const c2 = DOC.level === lv2 && snapOf62(DOC) === s0 && stored62() === s0;
+        leave62(Q('#mpBody'));
+        await sl62(120);
+        // 切层把选中作废了 → 房间地面的选择器已经关了（这时再按 Esc 就是退出装修，所以不按）
+        mpClose();
+        await tick();
+        kd62('PageDown');
+        await tick();
+        const c2b = DOC.level === lv1 && snapOf62(DOC) === s0 && stored62() === s0;
+        T(
+          'pb-s28-02c-pageup-while-previewing-floor',
+          c1prev && c1 && c1b && c2prev && c2 && c2b,
+          '全屋地面：预览=' +
+            c1prev +
+            ' PageUp 后两层不变（内存 + 存档）=' +
+            c1 +
+            ' 回到一层=' +
+            c1b +
+            ' · 房间地面：预览=' +
+            c2prev +
+            ' PageUp 后=' +
+            c2 +
+            ' 回到一层=' +
+            c2b
+        );
+      } catch (e) {
+        T('pb-s28-02c-pageup-while-previewing-floor', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      await tick();
+
+      /* 62.4 S28-02 (d)：悬停整屋配色时依次 PageUp、移开、Esc、PageDown、刷新 → 两层房间 / 门逐项不变，一层没有被套用 */
+      if (!wallEdit.on || wallEdit.area !== 'deco') enterArea('deco');
+      await tick();
+      try {
+        const s1 = snapOf62(DOC);
+        Q('#schemeCard').click();
+        await tick();
+        // 范围 = 这一层、方式 = 覆盖（不吃前面几节留下的选择）
+        if (Q('#schemeScope button[data-v="all"]')) Q('#schemeScope button[data-v="all"]').click();
+        await tick();
+        if (Q('#schemeMode button[data-v="over"]')) Q('#schemeMode button[data-v="over"]').click();
+        await tick();
+        enter62(Q('#mpBody .schemeCard[data-id="vintage"]'));
+        await sl62(220);
+        const dprev = DOC.floorMat === 'walnutHerring';
+        kd62('PageUp');
+        await tick();
+        leave62(Q('#mpBody .schemeGrid'));
+        await tick();
+        kd62('Escape');
+        await tick();
+        kd62('PageDown');
+        await tick();
+        T(
+          'pb-s28-02d-pageup-while-previewing-scheme',
+          dprev && DOC.level === lv1 && snapOf62(DOC) === s1 && stored62() === s1,
+          '预览=' + dprev + ' 内存不变=' + (snapOf62(DOC) === s1) + ' 存档不变=' + (stored62() === s1)
+        );
+      } catch (e) {
+        T('pb-s28-02d-pageup-while-previewing-scheme', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      await tick();
+
+      /* 62.5 S28-02：七个换文档 / 换楼层的入口第一句就结束预览；漏网的路径（预览中不经 switchLevel 直接换层）
+         还原时发现楼层对不上 = 丢弃，不把一层的旧值写进二层 */
+      try {
+        const fns = {
+          switchLevel,
+          addLevelUI,
+          deleteLevelUI,
+          switchPlan,
+          switchLayoutUI,
+          applyImportedDoc,
+          createBlankPlan,
+        };
+        const bad = Object.keys(fns).filter(
+          (k) => !/^function\s*[\w$]*\s*\([^)]*\)\s*\{\s*matEndPreview\(\)\s*;/.test(String(fns[k]))
+        );
+        LV.levelContentOf(DOC, lv2).floorMat = 'concrete';
+        Q('#mrLvFloor').click();
+        await tick();
+        mpPreview('tileTerracotta');
+        LV.activateLevel(DOC, lv2);
+        mpUnpreview();
+        const kept = DOC.floorMat === 'concrete';
+        LV.activateLevel(DOC, lv1);
+        delete DOC.floorMat; // 一层那份被丢弃的预览值（这条路径本来不该走到）手工清掉
+        delete LV.levelContentOf(DOC, lv2).floorMat;
+        mpClose();
+        build2D();
+        T(
+          'pb-s28-02-end-preview-entry-points',
+          !bad.length && kept,
+          '第一句不是 matEndPreview()：' + (bad.join('、') || '无') + ' · 快照楼层对不上时丢弃=' + kept
+        );
+      } catch (e) {
+        T('pb-s28-02-end-preview-entry-points', false, 'EXC ' + e.message);
+      }
+      await tick();
+
+      /* 62.6 S28-01：两层各刷一种颜色 → 在任一层看装修用量、CSV、复制清单都有两层的涂料行（楼层列填「一层 / 二层」、清单按层分组）；
+         整屋配色范围三选一，选「整栋」两层都变、一步撤销 */
+      if (!wallEdit.on || wallEdit.area !== 'deco') enterArea('deco');
+      await tick();
+      try {
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        setRoomWallColor(
+          effRooms().find((r) => r.id === rA62.id),
+          '#4f604f'
+        );
+        switchLevel(lv2, true);
+        await tick();
+        setRoomWallColor(
+          effRooms().find((r) => r.label === '二层北'),
+          '#a9b8c2'
+        );
+        const ceil2 = CEIL_H;
+        const has = (rows, name, lv) => rows.some((u) => u.cat === '涂料' && u.name === name && u.level === lv);
+        const r2 = decoUsage();
+        const on2 = has(r2, '墨绿', '一层') && has(r2, '雾蓝', '二层') && DOC.level === lv2 && CEIL_H === ceil2;
+        switchLevel(lv1, true);
+        await tick();
+        const r1 = decoUsage();
+        const on1 = has(r1, '墨绿', '一层') && has(r1, '雾蓝', '二层') && DOC.level === lv1;
+        const csv = CATPACK.shoppingCSV(shoppingListNow(), {
+          currency: 'US$',
+          floors: shoppingFloors(),
+          deco: shoppingDeco(),
+        });
+        const csvOk = /"一层","涂料","墨绿"/.test(csv) && /"二层","涂料","雾蓝"/.test(csv);
+        const clip = navigator.clipboard,
+          origW = clip && clip.writeText;
+        let copied = null;
+        if (clip)
+          clip.writeText = async (t) => {
+            copied = t;
+          };
+        Q('#plCopy').click();
+        for (let i = 0; i < 10 && copied === null; i++) await tick();
+        if (clip) clip.writeText = origW;
+        const ci = copied ? copied.indexOf(CATPACK.DECO_USAGE_TITLE) : -1;
+        const txtOk = ci > 0 && /【一层】[\s\S]*墨绿[\s\S]*【二层】[\s\S]*雾蓝/.test(copied.slice(ci));
+        showPropsTab('list', true);
+        refresh();
+        await tick();
+        const heads = [...document.querySelectorAll('#plRows .decoLvHead')].map((e) => e.textContent);
+        const uiOk = heads.some((t) => /一层/.test(t)) && heads.some((t) => /二层/.test(t));
+        showPropsTab('insp', true);
+        await tick();
+        T(
+          'pb-s28-01-deco-usage-whole-house',
+          on1 && on2 && csvOk && txtOk && uiOk,
+          '一层看=' +
+            on1 +
+            ' 二层看=' +
+            on2 +
+            ' CSV 楼层列=' +
+            csvOk +
+            ' 复制清单分层=' +
+            txtOk +
+            ' 清单分组=' +
+            heads.join('/')
+        );
+        // 整屋配色：这一层 N 间 | 整栋 M 间 | 只这个房间
+        const sB = snapOf62(DOC);
+        Q('#schemeCard').click();
+        await tick();
+        const btn = (v) => Q('#schemeScope button[data-v="' + v + '"]');
+        const nLv = effRooms().length,
+          nHouse = DOC.levels.reduce((a, l) => a + (LV.levelContentOf(DOC, l.id).rooms || []).length, 0);
+        const labels = ['all', 'house', 'room'].map((v) => (btn(v) ? btn(v).textContent : '—'));
+        const labOk =
+          /这一层/.test(labels[0]) &&
+          labels[0].indexOf(String(nLv)) >= 0 &&
+          /整栋/.test(labels[1]) &&
+          labels[1].indexOf(String(nHouse)) >= 0 &&
+          /只这个房间/.test(labels[2]);
+        if (btn('house')) btn('house').click();
+        await tick();
+        Q('#mpBody .schemeCard[data-id="coastal"]').click();
+        await tick();
+        const uS = undoRing.length;
+        Q('#schemeApply').click();
+        await tick();
+        const walls = [];
+        for (const l of DOC.levels)
+          for (const r of LV.levelContentOf(DOC, l.id).rooms || []) walls.push(r.wallColor || null);
+        const both = walls.length === nHouse && walls.every((c) => c === '#f7f6f2') && undoRing.length === uS + 1;
+        undoStep();
+        await tick();
+        const back = snapOf62(DOC) === sB;
+        mpClose();
+        await tick();
+        T(
+          'pb-s28-01-scheme-scope-house',
+          labOk && both && back,
+          '范围=' +
+            labels.join(' | ') +
+            ' · 整栋套用两层都变且一步=' +
+            both +
+            '（' +
+            walls.join(',') +
+            '）· 撤销回去=' +
+            back
+        );
+      } catch (e) {
+        T('pb-s28-01-deco-usage-whole-house', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      await tick();
+
+      /* 62.7 S28-31：整屋配色选择器跟着文档刷新 ——「↺ 还原」不出现；套用后 ⌘Z → 「套用」恢复可点、套用区文案重算；
+         开着选择器换户型 → 选择器关闭 */
+      if (!wallEdit.on || wallEdit.area !== 'deco') enterArea('deco');
+      await tick();
+      try {
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        Q('#schemeCard').click();
+        await tick();
+        const rv = Q('#mpRevert');
+        const revHidden = !rv || getComputedStyle(rv).display === 'none' || rv.getClientRects().length === 0;
+        Q('#mpBody .schemeCard[data-id="modern"]').click();
+        await tick();
+        Q('#schemeApply').click();
+        await tick();
+        const doneOff = Q('#schemeApply').disabled;
+        const pre731 = wallEdit.on + '/' + wallEdit.area + '/' + (MP.slot && MP.slot.key);
+        kd62('z', { ctrlKey: true });
+        await tick();
+        const ap = Q('#schemeApply');
+        const reInfo =
+          'on=' +
+          wallEdit.on +
+          ' area=' +
+          wallEdit.area +
+          ' pre=' +
+          pre731 +
+          ' disabled=' +
+          (ap && ap.disabled) +
+          ' asN=' +
+          ((Q('#mpBody .asN') || {}).textContent || '') +
+          ' asT=' +
+          ((Q('#mpBody .asT') || {}).textContent || '') +
+          ' ring=' +
+          undoRing.length +
+          ' slot=' +
+          (MP.slot && MP.slot.key);
+        const reOk =
+          !!ap &&
+          !ap.disabled &&
+          /会改/.test((Q('#mpBody .asN') || {}).textContent || '') &&
+          !/已套用/.test((Q('#mpBody .asT') || {}).textContent || '');
+        switchPlan(p62Home, true);
+        await tick();
+        const closed = !MP.slot && getComputedStyle(Q('#matPicker')).display === 'none';
+        switchPlan(p62Plan, true);
+        await tick();
+        T(
+          'pb-s28-31-scheme-picker-follows-doc',
+          revHidden && doneOff && reOk && closed,
+          '还原按钮藏起=' +
+            revHidden +
+            ' 套用后变灰=' +
+            doneOff +
+            ' ⌘Z 后恢复可点并重算=' +
+            reOk +
+            '（' +
+            reInfo +
+            '）换户型时关闭=' +
+            closed
+        );
+      } catch (e) {
+        T('pb-s28-31-scheme-picker-follows-doc', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      if (!wallEdit.on || wallEdit.area !== 'deco') enterArea('deco');
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      await tick();
+
+      /* 62.8 S28-47：选择器里只有一张「胡桃木 · 人字拼」；它是 S16 那一条（旧档外观不变）；「深色复古」引用的地面在表里 */
+      try {
+        Q('#mrLvFloor').click();
+        await tick();
+        // 网格里（不算「最近用过 / 这套房子已用」那两条）data-id = walnutHerring 的卡；选择器条目里叫「胡桃木 · 人字拼」的
+        const cards = [...document.querySelectorAll('#matPicker .mpGrid .mpTile[data-id="walnutHerring"]')];
+        const named = FLOOR_PRESETS.filter((x) => x.name === '胡桃木 · 人字拼');
+        const wh = floorPreset('walnutHerring');
+        T(
+          'pb-s28-47-one-walnut-herring',
+          cards.length === 1 &&
+            named.length === 1 &&
+            !!wh &&
+            wh.seed === 3106 &&
+            JSON.stringify(wh.rgb) === '[106,72,48]' &&
+            !!floorPreset(schemeById('vintage').floor),
+          '卡片 ' +
+            cards.length +
+            ' 张 · 同名条目 ' +
+            named.length +
+            ' · seed=' +
+            (wh && wh.seed) +
+            ' rgb=' +
+            JSON.stringify(wh && wh.rgb)
+        );
+      } catch (e) {
+        T('pb-s28-47-one-walnut-herring', false, 'EXC ' + e.message);
+      }
+      mpClose();
+      await tick();
+
+      /* 62.9 S28-30：旧档的原有洁具（朝向记在 dir / 包围盒长边上，没有 rot）换形式 / 形状 → 先把朝向归一化：
+         水箱在东的马桶换连体 = 沿水箱方向进深 70、水箱那一侧不动；竖着贴墙的镜子换矩形 60×80 = 仍贴墙、不越过墙皮；点回分体 = 原样 */
+      try {
+        const box = (f) => {
+          const c = GEO_PTS.obbCorners((f.x1 + f.x2) / 2, (f.y1 + f.y2) / 2, f.x2 - f.x1, f.y2 - f.y1, f.rot || 0);
+          const xs = c.map((p) => p[0]),
+            ys = c.map((p) => p[1]);
+          return {
+            x0: Math.min.apply(null, xs),
+            x1: Math.max.apply(null, xs),
+            y0: Math.min.apply(null, ys),
+            y1: Math.max.apply(null, ys),
+          };
+        };
+        const cm = (v) => Math.round(v * 30.48);
+        const tx2 = FT2(X + 12 - half62);
+        const tl = {
+          id: SCHEMA.Project.nextId(DOC, 'fixture'),
+          t: 'toilet',
+          x1: FT2(tx2 - 2),
+          y1: Y + 1,
+          x2: tx2,
+          y2: Y + 3,
+        };
+        DOC.fixtures.push(tl);
+        const t0 = JSON.stringify([tl.x1, tl.y1, tl.x2, tl.y2]);
+        geoChanged();
+        wallEdit.sel = { kind: 'fx', id: tl.id };
+        updateWallBarFromSel();
+        await tick();
+        const u30 = undoRing.length;
+        Q('#fxForm button[data-v="one"]').click();
+        await tick();
+        const b1 = box(tl);
+        const tOk =
+          cm(b1.x1 - b1.x0) === 70 &&
+          cm(b1.y1 - b1.y0) === 40 &&
+          Math.abs(b1.x1 - tx2) < 0.011 &&
+          undoRing.length === u30 + 1;
+        Q('#fxForm button[data-v="two"]').click();
+        await tick();
+        // 点回分体 = 原样（坐标按 FT2 取整：允许 0.01ft 的取整漂移）、朝向写法也回去（水箱在东、没有 rot）
+        const t0a = JSON.parse(t0);
+        const tBack =
+          [tl.x1, tl.y1, tl.x2, tl.y2].every((v, i) => Math.abs(v - t0a[i]) < 0.011) &&
+          !tl.form &&
+          !tl.rot &&
+          tl.dir !== 'S';
+        const mx1 = FT2(X + half62);
+        const mi = {
+          id: SCHEMA.Project.nextId(DOC, 'fixture'),
+          t: 'mirror',
+          x1: mx1,
+          y1: Y + 5,
+          x2: FT2(mx1 + 0.07),
+          y2: Y + 7,
+        };
+        DOC.fixtures.push(mi);
+        geoChanged();
+        wallEdit.sel = { kind: 'fx', id: mi.id };
+        updateWallBarFromSel();
+        await tick();
+        Q('#mirShape button[data-v="rect"]').click();
+        await tick();
+        const b2 = box(mi);
+        const mOk =
+          Math.abs(b2.x0 - mx1) < 0.011 &&
+          b2.x0 >= X + half62 - 0.011 &&
+          cm(b2.y1 - b2.y0) === 60 &&
+          cm(b2.x1 - b2.x0) === 3;
+        // 示例户型 / 个人户型里真有这种旧档马桶时，也照同一个口径量一遍（没有就只量上面合成的两件）
+        T(
+          'pb-s28-30-legacy-fixture-orientation',
+          tOk && tBack && mOk,
+          '马桶连体：沿水箱方向 ' +
+            cm(b1.x1 - b1.x0) +
+            ' cm、宽 ' +
+            cm(b1.y1 - b1.y0) +
+            ' cm、水箱侧 ' +
+            b1.x1.toFixed(2) +
+            '（原 ' +
+            tx2 +
+            '）· 点回分体=原样 ' +
+            tBack +
+            ' · 镜子：贴墙侧 ' +
+            b2.x0.toFixed(3) +
+            '（墙皮 ' +
+            (X + half62).toFixed(3) +
+            '）长 ' +
+            cm(b2.y1 - b2.y0) +
+            ' 厚 ' +
+            cm(b2.x1 - b2.x0)
+        );
+        DOC.fixtures = DOC.fixtures.filter((f) => f !== tl && f !== mi);
+        wallEdit.sel = null;
+        geoChanged();
+        updateWallBarFromSel();
+      } catch (e) {
+        T('pb-s28-30-legacy-fixture-orientation', false, 'EXC ' + e.message);
+      }
+      await tick();
+
+      /* 62.10 S28-16 (b)(c)：离开装修 / 进改户型 / 换户型 / 导入 → 吸管收起；画台面时 Alt+点 = 落点（Alt = 不吸附）、松开 Alt 不留吸管；
+         选择工具里 Alt 仍是临时吸管，吸到了也在松开 Alt 时收起 */
+      let p62Imp = null;
+      try {
+        const pipBtn = () => Q('#decoToolSeg button[data-t="pipette"]');
+        const offAfter = async (fn) => {
+          if (!wallEdit.on || wallEdit.area !== 'deco') enterArea('deco');
+          await tick();
+          if (!PIP.on) pipBtn().click();
+          await tick();
+          const on0 = PIP.on;
+          await fn();
+          await tick();
+          return on0 && !PIP.on && !document.body.classList.contains('pipette');
+        };
+        const bFurn = await offAfter(async () => enterArea('furn'));
+        const bBuild = await offAfter(async () => enterArea('build'));
+        const bPlan = await offAfter(async () => {
+          switchPlan(p62Home, true);
+          await tick();
+          switchPlan(p62Plan, true);
+        });
+        const bImp = await offAfter(async () => {
+          const r = importDocFromJSON(exportDocJSON());
+          applyImportedDoc(r.doc, { source: 'projectdoc' });
+          p62Imp = PLAN_ID;
+        });
+        switchPlan(p62Plan, true);
+        await tick();
+        enterArea('deco');
+        await tick();
+        const kAlt = (type, alt) =>
+          window.dispatchEvent(new KeyboardEvent(type, { key: 'Alt', altKey: !!alt, bubbles: true, cancelable: true }));
+        Q('#decoToolSeg button[data-t="run"]').click();
+        await tick();
+        await tap(X + 1, Y + 1);
+        const n0 = wallEdit.drawPts.length;
+        kAlt('keydown', true);
+        const altOpen = PIP.on;
+        const [ax, ay] = SPT(X + 5, Y + 1);
+        fire('pointerdown', ax, ay, { altKey: true });
+        await tick();
+        fire('pointerup', ax, ay, { altKey: true, buttons: 0 });
+        await tick();
+        const n1 = wallEdit.drawPts.length;
+        kAlt('keyup', false);
+        const offUp = !PIP.on;
+        kd62('Escape');
+        await tick();
+        Q('#decoToolSeg button[data-t="deco"]').click();
+        await tick();
+        kAlt('keydown', true);
+        const tempOn = PIP.on && PIP.temp;
+        const [fx, fy] = SPT(X + 6, Y + 5);
+        fire('pointerdown', fx, fy, { altKey: true });
+        await tick();
+        fire('pointerup', fx, fy, { altKey: true, buttons: 0 });
+        await tick();
+        const sampled = !!PIP.src;
+        kAlt('keyup', false);
+        const tempOff = !PIP.on && !document.body.classList.contains('pipette');
+        T(
+          'pb-s28-16bc-pipette-leave-and-alt',
+          bFurn && bBuild && bPlan && bImp && n0 === 1 && !altOpen && n1 === 2 && offUp && tempOn && sampled && tempOff,
+          '摆家具 / 改户型 / 换户型 / 导入后收起=' +
+            [bFurn, bBuild, bPlan, bImp].join('/') +
+            ' · 画台面 Alt 开吸管=' +
+            altOpen +
+            ' 落点 ' +
+            n0 +
+            '→' +
+            n1 +
+            ' 松开后收起=' +
+            offUp +
+            ' · 选择工具 Alt：临时吸管=' +
+            tempOn +
+            ' 吸到=' +
+            sampled +
+            ' 松开后收起=' +
+            tempOff
+        );
+      } catch (e) {
+        T('pb-s28-16bc-pipette-leave-and-alt', false, 'EXC ' + e.message);
+      }
+      if (PIP.on) pipSet(false);
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      // 收拾：导入出来的那份、这一节的空白户型
+      for (const pid of [p62Imp, p62Plan]) {
+        if (!pid || !PLANS.planById(PLAN_REG, pid)) continue;
+        if (PLAN_ID !== pid) switchPlan(pid, true);
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      }
+      if (PLAN_ID !== p62Home && PLANS.planById(PLAN_REG, p62Home)) switchPlan(p62Home, true);
+      await tick();
+
+      /* 62.11 S28-03：开放空间（一整块，中间没有墙）里只有名字、没有自己范围的房间 ——
+         选中它时检视面板说清楚、材质行置灰；旧档里已经设了材质的计入「没算进去」并列一行警示；整屋配色的「全屋 N 间」不计它；
+         「画分区线」分开以后它有了自己的范围：赤陶砖在 2D、3D、清单里都生效，全屋胡桃木的面积相应减少；
+         分区线 2D 是细虚线、3D 里不出墙、能选中删掉、能撤销、导出再导入不丢 */
+      try {
+        Q('#btnPlanNew').click();
+        await tick();
+        const p63 = PLAN_ID;
+        const fpo = floorPts();
+        const XO =
+            Math.min.apply(
+              null,
+              fpo.map((p) => p[0])
+            ) + 1,
+          YO =
+            Math.min.apply(
+              null,
+              fpo.map((p) => p[1])
+            ) + 1;
+        const wdo = cmToWd(15);
+        pushUserWall(XO, YO, XO + 24, YO, 'w', wdo);
+        pushUserWall(XO + 24, YO, XO + 24, YO + 16, 'w', wdo);
+        pushUserWall(XO + 24, YO + 16, XO, YO + 16, 'w', wdo);
+        pushUserWall(XO, YO + 16, XO, YO, 'w', wdo);
+        geoChanged();
+        fit2DToContent();
+        await tick();
+        const liv = pickRoomAt(XO + 5, YO + 8);
+        liv.label = '客厅';
+        DOC.rooms.push({ id: SCHEMA.Project.nextId(DOC, 'room'), label: '厨房', pos: [XO + 19, YO + 8], src: 'user' });
+        const kitId = DOC.rooms[DOC.rooms.length - 1].id;
+        const kitNow = () => effRooms().find((r) => r.id === kitId);
+        const livNow = () => effRooms().find((r) => r.id === liv.id);
+        geoChanged();
+        enterArea('deco');
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        await tick();
+        const row = () => Q('#dpRooms .roomRow[data-room="' + kitId + '"]');
+        row().click();
+        await tick();
+        const note = Q('#rmShared');
+        const noteOk =
+          !!wallEdit.sel &&
+          wallEdit.sel.id === kitId &&
+          !!note &&
+          shown62('#rmShared') &&
+          /开放空间/.test(note.textContent) &&
+          note.textContent.indexOf('客厅') >= 0;
+        const grey = !!Q('#mrFloor').disabled && !!Q('#mrWall').disabled;
+        Q('#mrFloor').click();
+        await tick();
+        const noPick = !MP.slot && !kitNow().poly && !!livNow().poly;
+        // 旧档：没有范围却已经设了材质（这一轮之前能设上）
+        const k0 = kitNow();
+        k0.floor = { mat: 'tileTerracotta' };
+        k0.wallColor = '#4f604f';
+        const fu0 = floorUsage(),
+          du0 = decoUsage();
+        const missOk = fu0.missing >= 1 && Array.isArray(du0.missing) && du0.missing.some((m) => m.name === '厨房');
+        showPropsTab('list', true);
+        refresh();
+        await tick();
+        const warn = [...document.querySelectorAll('#plRows .missRow')].some((e) => /厨房/.test(e.textContent));
+        showPropsTab('insp', true);
+        delete k0.floor;
+        delete k0.wallColor;
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        await tick();
+        Q('#schemeCard').click();
+        await tick();
+        const allBtn = Q('#schemeScope button[data-v="all"]');
+        const nOk = !!allBtn && /全屋 1 间/.test(allBtn.textContent);
+        mpClose();
+        await tick();
+        T(
+          'pb-s28-03-open-space-room-explained',
+          noteOk && grey && noPick && missOk && warn && nOk,
+          '说明=' +
+            noteOk +
+            ' 材质行置灰=' +
+            grey +
+            ' 点了不开选择器=' +
+            noPick +
+            ' 旧档设了材质计入没算进去=' +
+            missOk +
+            ' 清单警示=' +
+            warn +
+            ' 全屋 N 间不计它=' +
+            (allBtn ? allBtn.textContent : '—')
+        );
+        // 画分区线
+        MAT_SLOTS.lvFloor().set('walnutHerring');
+        await tick();
+        const fw0 = floorUsage().get('walnutHerring');
+        const walBefore = fw0 ? fw0.area : 0;
+        row().click();
+        await tick();
+        const sb = Q('#rmSplitBtn');
+        if (sb) sb.click();
+        await tick();
+        const toolOk = wallEdit.tool === 'zone';
+        const uz = undoRing.length,
+          livA0 = roomArea(livNow());
+        await tap(XO + 14, YO);
+        await tap(XO + 14, YO + 16);
+        const k2 = kitNow(),
+          l2 = livNow();
+        const zOk =
+          (DOC.dividers || []).length === 1 &&
+          undoRing.length === uz + 1 &&
+          !!k2.poly &&
+          ptInPoly(k2.pos, k2.poly) &&
+          roomArea(k2) > 120 &&
+          roomArea(k2) < 160 &&
+          roomArea(l2) < livA0 - 100;
+        Q('#decoToolSeg button[data-t="deco"]').click();
+        await tick();
+        row().click();
+        await tick();
+        const unlocked = !Q('#mrFloor').disabled && !shown62('#rmShared');
+        MAT_SLOTS.roomFloor(kitNow()).set('tileTerracotta');
+        await tick();
+        const fu = floorUsage(),
+          ter = fu.get('tileTerracotta'),
+          wal = fu.get('walnutHerring');
+        const listOk =
+          !!ter &&
+          Math.abs(ter.area - roomArea(kitNow())) < 0.01 &&
+          !!wal &&
+          wal.area < walBefore - 100 &&
+          Math.abs(wal.area - roomArea(livNow())) < 0.01 &&
+          !fu.missing;
+        const pf = pbSvg.querySelector('polygon.roomFloor[data-room="' + kitId + '"]');
+        const twoD = !!pf && /tileTerracotta/.test(pf.getAttribute('fill') || '');
+        const zLine = pbSvg.querySelectorAll('.zoneLine').length === 1;
+        setView('3d');
+        await wait3D();
+        three.staticGroup.updateMatrixWorld(true);
+        const rc = new THREE.Raycaster();
+        const kp = kitNow().pos;
+        rc.set(new THREE.Vector3(kp[0], 1.0, kp[1]), new THREE.Vector3(0, -1, 0));
+        const hk = rc.intersectObjects(three.staticGroup.children, true)[0];
+        const threeD =
+          !!hk &&
+          hk.object.userData.roomFloor === kitId &&
+          hk.object.material.map === floorTexture('tileTerracotta').map;
+        rc.set(new THREE.Vector3(XO + 8, 3, YO + 8), new THREE.Vector3(1, 0, 0));
+        const hw = rc.intersectObjects(three.staticGroup.children, true)[0];
+        const noWall = !!hw && hw.point.x > XO + 20;
+        setView('2d');
+        await tick();
+        // 导出再导入不丢；导入出来的那份里选中分区线 → Delete 删掉（一步撤销），撤销两次回到原户型
+        const r = importDocFromJSON(exportDocJSON());
+        applyImportedDoc(r.doc, { source: 'projectdoc' });
+        await tick();
+        const impOk = (DOC.dividers || []).length === 1 && effRooms().some((x) => x.label === '厨房' && x.poly);
+        enterArea('deco');
+        await tick();
+        await tap(XO + 14, YO + 8);
+        const zSel = !!wallEdit.sel && wallEdit.sel.kind === 'zone';
+        const ud = undoRing.length;
+        kd62('Delete');
+        await tick();
+        const delOk = !(DOC.dividers || []).length && undoRing.length === ud + 1;
+        undoStep();
+        await tick();
+        const delBack = (DOC.dividers || []).length === 1;
+        undoStep();
+        await tick();
+        const homeBack = PLAN_ID === p63;
+        while (undoRing.length > uz) undoStep();
+        await tick();
+        const k3 = kitNow();
+        const undoOk = !(DOC.dividers || []).length && !!k3 && !k3.poly;
+        T(
+          'pb-s28-03-divider-splits-open-space',
+          toolOk &&
+            zOk &&
+            unlocked &&
+            listOk &&
+            twoD &&
+            zLine &&
+            threeD &&
+            noWall &&
+            impOk &&
+            zSel &&
+            delOk &&
+            delBack &&
+            homeBack &&
+            undoOk,
+          '工具=' +
+            toolOk +
+            ' 分开（一步、厨房有范围、客厅变小）=' +
+            zOk +
+            ' 面板解锁=' +
+            unlocked +
+            ' 清单（赤陶砖一行、胡桃木变小）=' +
+            listOk +
+            ' 2D=' +
+            twoD +
+            ' 虚线=' +
+            zLine +
+            ' 3D=' +
+            threeD +
+            ' 3D 不出墙=' +
+            noWall +
+            ' 导出导入=' +
+            impOk +
+            ' 选中=' +
+            zSel +
+            ' 删=' +
+            delOk +
+            '/' +
+            delBack +
+            ' 回原户型=' +
+            homeBack +
+            ' 撤销=' +
+            undoOk
+        );
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        if (PLAN_ID !== p63) switchPlan(p63, true);
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      } catch (e) {
+        T('pb-s28-03-divider-splits-open-space', false, 'EXC ' + e.message);
+      }
+      if (wallEdit.on) setWallEdit(false);
+      if (PLAN_ID !== p62Home && PLANS.planById(PLAN_REG, p62Home)) switchPlan(p62Home, true);
+      await tick();
+
+      /* 62.12 户型里真有开放空间（只有名字、和别的房间同一块）的房间时：左栏选中它 → 说明 + 置灰；文档一个字节不动
+         （示例户型的「厨房」就是这样；没有这种房间的户型跳过）。旧档马桶同理：真有水箱在东的旧马桶就换连体量一遍再撤回 */
+      try {
+        const shared = effRooms().find((r) => {
+          if (r.poly || !r.pos) return false;
+          const res = roomRegionAt(r.pos[0], r.pos[1]);
+          const o = res.region && !res.leaked ? roomForRegion(res.region) : null;
+          return !!o && o !== r;
+        });
+        if (shared) {
+          const d0 = JSON.stringify(DOC);
+          enterArea('deco');
+          await tick();
+          Q('#dpRooms .roomRow[data-room="' + shared.id + '"]').click();
+          await tick();
+          const ok = shown62('#rmShared') && /开放空间/.test(Q('#rmShared').textContent) && !!Q('#mrFloor').disabled;
+          setWallEdit(false);
+          await tick();
+          T(
+            'pb-s28-03-builtin-open-space',
+            ok && JSON.stringify(DOC) === d0,
+            '「' + shared.label + '」说明 + 置灰=' + ok + ' 文档不变=' + (JSON.stringify(DOC) === d0)
+          );
+        } else T('pb-s28-03-builtin-open-space', true, '这个户型没有开放空间里的房间（跳过）');
+      } catch (e) {
+        T('pb-s28-03-builtin-open-space', false, 'EXC ' + e.message);
+      }
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      try {
+        const lt = effFixtures().find((f) => f.t === 'toilet' && !f.form && f.dir !== 'S' && !f.rot);
+        if (lt) {
+          const xr = lt.x2;
+          setFxShape(
+            DOC.fixtures.find((f) => f.id === lt.id),
+            { form: 'one' }
+          );
+          const f = DOC.fixtures.find((q) => q.id === lt.id);
+          const c = GEO_PTS.obbCorners((f.x1 + f.x2) / 2, (f.y1 + f.y2) / 2, f.x2 - f.x1, f.y2 - f.y1, f.rot || 0);
+          const xs = c.map((p) => p[0]);
+          const dep = Math.round((Math.max.apply(null, xs) - Math.min.apply(null, xs)) * 30.48);
+          const side = Math.abs(Math.max.apply(null, xs) - xr) < 0.011;
+          undoStep();
+          await tick();
+          T('pb-s28-30-builtin-legacy-toilet', dep === 70 && side, '进深 ' + dep + ' cm · 水箱侧不动=' + side);
+        } else T('pb-s28-30-builtin-legacy-toilet', true, '这个户型没有水箱在东的旧档马桶（跳过）');
+      } catch (e) {
+        T('pb-s28-30-builtin-legacy-toilet', false, 'EXC ' + e.message);
+      }
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      T(
+        'pb-s28a-clean-exit',
+        PLAN_ID === p62Home && PLAN_REG.plans.length === p62Plans,
+        'plans ' + p62Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {
