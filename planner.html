@@ -4609,7 +4609,7 @@ function saveGeoImpl(){
     }
     return;
   }
-  let ok=true; try{ STORE.set(DOC_KEY, JSON.stringify(DOC)); }catch(e){ ok=false; }
+  let ok=true; try{ STORE.set(DOC_KEY, docSansPreview(()=>JSON.stringify(DOC))); }catch(e){ ok=false; }   // S28a 复核 F1：没确认的预览不进存档
   if(typeof saveStateUI==='function') saveStateUI(ok);
   planTouch();
 }
@@ -4665,6 +4665,19 @@ function snapState(withOthers){
    还没排到的悬停（hoverT）一起作废：不然它会在换完之后对着新的那一层 / 那个对象预览。
    MP 是后面才声明的 const：载入早期被调到时（暂时性死区）什么都不做 */
 function matEndPreview(){ try{ if(!MP) return; }catch(e){ return; } clearTimeout(MP.hoverT); if(MP.prevSnap!==null) mpUnpreview(); }
+/* S28a 复核 F1：预览只活在内存里 —— 把文档写出去的地方（存档 saveGeo / 导出户型结构 / 完整备份）一律按「不含预览」的样子写：
+   先经拍快照的那个槽位写回原值、序列化、再把预览原样放回去（不打断正在进行的预览）。以前预览中改户型名 / 换昼夜 / 换窗外景（都会存档）
+   或者导出，没确认的颜色就进了存档和文件；放弃预览后内存回去了、存档没回去，刷新后撤不回。快照对不上（别的户型 / 楼层 / 文档）= 照原样写。
+   var：saveGeo 在载入早期就可能被调到（这时 MP 还在暂时性死区，下面的 try 接住） */
+var _sansPrevDepth=0;
+function docSansPreview(fn){
+  let s=null, live=null;
+  if(!_sansPrevDepth){ try{ const b=MP.prevBind; if(MP.prevSnap!==null && b && b.slot && mpBound()){ s=b.slot; live=s.snap(); } }catch(e){ s=null; } }
+  if(!s) return fn();
+  _sansPrevDepth++;
+  try{ s.restore(MP.prevSnap); return fn(); }
+  finally{ try{ s.restore(live); } finally{ _sansPrevDepth--; } }
+}
 function pushUndo(gestureKey, eachGesture, withOthers){
   if(CALIB || IMGONLY) return;                        // 校准/底图视图不编辑，也不进环
   matEndPreview();                                   // S26：预览中的临时材质不许进快照
@@ -8269,9 +8282,10 @@ function floorUsage(){
       /* S28-03：设了自己的地面、却没有范围的房间（开放空间里和别的房间共用一块）以前直接跳过 —— 清单既不算它、也不报缺；
          现在一样计入「没算进去」，并记下来给清单列警示行 */
       if(area==null){ m.missing++;
-        if(own){ const ow = c===DOC ? roomSharedWith(r) : null;
+        if(own){   // S28a 复核 R1-04：别的楼层也切过去认一遍「和谁是同一块」（以前只认当前层，别的层一律说成「还没识别出范围」）
+          const owName = c===DOC ? (o=>o ? roomFallbackName(o) : '')(roomSharedWith(r)) : lv ? withLevel(lv.id, ()=>{ const o=roomSharedWith(r); return o ? roomFallbackName(o) : ''; }) : '';
           m.missingRooms.push({id:r.id, lvId: lv ? lv.id : null, name:(multi && lv ? lv.name+' ' : '')+(r.label||roomFallbackName(r)),
-            what:'地面「'+((floorPreset(own)||{}).name||own)+'」', with: ow ? roomFallbackName(ow) : ''}); }
+            what:'地面「'+((floorPreset(own)||{}).name||own)+'」', with: owName}); }
         continue; }
       const e=m.get(mat)||{area:0, rooms:[]};
       e.area+=area; e.rooms.push((multi && lv ? lv.name+' ' : '')+(r.label||roomFallbackName(r))); m.set(mat, e);
@@ -9125,7 +9139,7 @@ function updateWallBarFromSel_(){
   if(wallEdit.tool==='zone' || (s && s.kind==='zone')){
     if(s && s.kind==='zone'){ const z=effDividers().find(x=>x.id===s.id), g=z && z.geom;
       wMsg('分区线'+(g ? ' · 长 '+lenLabel(Math.hypot(g.x2-g.x1, g.y2-g.y1)) : '')+' · 只用来把开放空间分成几个房间（3D 里不出墙、不算碰撞）｜ Delete = 删掉 · ⌘Z 撤回'); }
-    else if(!wallEdit.drawPts.length) wMsg('分区线：在开放空间（中间没有墙的一整块）里，点一头的墙、再点另一头的墙 = 一条分界线 ｜ 分开以后每块各自换地面 / 墙面 · 3D 里不出墙');
+    else if(!wallEdit.drawPts.length) wMsg('分区线：在开放空间（中间没有墙的一整块）里，点一头的墙（或分区线）、再点另一头 = 一条分界线 ｜ 分开以后每块各自换地面 / 墙面 · 3D 里不出墙');
     ctxOn('#outletCtl', false); ctxOn('#doorCtl', false); ctxOn('#winCtl', false); ctxOn('#roomCtl', false);
     return;
   }
@@ -9513,9 +9527,10 @@ function closeDrawPoly(){ pushUndo('polyClose', true);
   } else drawWallEdit();
   updateWallBarFromSel();
 }
-/* S28-03：两头接到墙上 —— 沿线往外 1.5ft 以内碰到的第一段墙 / 窗 / 门洞（中心线）就延到那儿：点在墙边一点点也能把一块分开 */
+/* S28-03：两头接到墙上 —— 沿线往外 1.5ft 以内碰到的第一段墙 / 窗 / 门洞（中心线）就延到那儿：点在墙边一点点也能把一块分开。
+   S28a 复核 R1-03：别的分区线也算（T 字形：一头收在另一条分区线上；以前差几个像素就留缝、什么都没分开） */
 function dividerReach(a, b){
-  const segs=effWalls();
+  const segs=effWalls().concat(effDividers().map(z=>z.geom).filter(g=>g && g.t==='seg'));
   const ext=(p, q)=>{ const dx=p[0]-q[0], dy=p[1]-q[1], L=Math.hypot(dx,dy); if(L<1e-6) return p;
     const ux=dx/L, uy=dy/L; let best=null, bt=1.5;
     for(const sg of segs){ const sx=sg.x2-sg.x1, sy=sg.y2-sg.y1, den=ux*sy-uy*sx; if(Math.abs(den)<1e-9) continue;
@@ -9541,8 +9556,33 @@ function addDivider(a, b){
   const still=effRooms().filter(r=>shared.includes(r.id) && roomSharedWith(r));
   if(got.length) wMsg('已画分区线：'+got.map(r=>'「'+roomFallbackName(r)+'」').join('、')+'有了自己的范围，可以单独换地面 / 墙面了 ｜ Delete = 删掉这条线 · ⌘Z 撤回');
   else if(still.length) wMsg('这条线没把「'+roomFallbackName(still[0])+'」分出来：两头要接到墙上（或另一条分区线上），中间不能留缺口 ｜ ⌘Z 撤回再画', true);
+  else if(!dividerSplits(z.geom)) wMsg('这条线没有分出新的一块：两头要接到墙上（或另一条分区线上），中间不能留缺口 ｜ Delete = 删掉这条线 · ⌘Z 撤回', true);   // S28a 复核 R1-03：以前一律说「已画分区线」
   else wMsg('已画分区线 ｜ Delete = 删掉这条线 · ⌘Z 撤回');
   return z;
+}
+/* 这条线两侧是不是分成了两块（沿线取几处，两侧各 0.25ft 的点按识别房间的同一个判据找块：块不一样 = 分开了；
+   一侧围住、另一侧漏到室外 = 把一个缺口封上了，也算）。两侧都在墙里 / 都漏到室外的取样点不作数 */
+function dividerSplits(g){
+  const dx=g.x2-g.x1, dy=g.y2-g.y1, L=Math.hypot(dx, dy); if(L<1e-6) return false;
+  const nx=-dy/L*0.25, ny=dx/L*0.25;
+  for(const t of [0.5, 0.25, 0.75, 0.1, 0.9]){
+    const mx=g.x1+dx*t, my=g.y1+dy*t; let A, B;
+    try{ A=roomRegionAt(mx+nx, my+ny); B=roomRegionAt(mx-nx, my-ny); }catch(e){ continue; }
+    if(A.region && B.region){ if(JSON.stringify(A.region.poly)!==JSON.stringify(B.region.poly)) return true; continue; }
+    if((A.region && B.leaked) || (B.region && A.leaked)) return true;
+  }
+  return false;
+}
+/* 分区线工具点在已有的分区线上（命中带）：第一个点 = 投到那条线上；第二个点 = 沿「起点 → 光标」这条线与它的交点（T 字形，方向不变）。
+   交点不在那条线上 / 两线平行 = 退回投影 */
+function dividerSnapOn(z, p, from){
+  const g=z && z.geom; if(!g || g.t!=='seg') return p;
+  const dx=g.x2-g.x1, dy=g.y2-g.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return p;
+  if(from){ const ux=p[0]-from[0], uy=p[1]-from[1], den=ux*dy-uy*dx;
+    if(Math.abs(den)>1e-9){ const s=((g.x1-from[0])*dy-(g.y1-from[1])*dx)/den, t=((g.x1-from[0])*uy-(g.y1-from[1])*ux)/den;
+      if(s>0 && t>=-0.01 && t<=1.01){ const q=[from[0]+ux*s, from[1]+uy*s]; if(Math.hypot(q[0]-p[0], q[1]-p[1])<1) return [FT4(q[0]), FT4(q[1])]; } } }
+  const t=Math.max(0, Math.min(1, ((p[0]-g.x1)*dx+(p[1]-g.y1)*dy)/L2));
+  return [FT4(g.x1+dx*t), FT4(g.y1+dy*t)];
 }
 function deleteSel(){
   const s=wallEdit.sel; if(!s) return;
@@ -9720,14 +9760,15 @@ function wallEditDown(ev){
   }
   if(wallEdit.tool==='deco' || wallEdit.tool==='zone') matEndPreview();   // S28-02：改选中之前先收掉选择器的预览（与 3D 点选同一口径）
   if(wallEdit.tool==='zone'){
-    // S28-03：分区线工具 —— 点两下 = 一条线（两头接到墙上）；点到已有的分区线 = 选中它
-    if(t.classList && t.classList.contains('zHit') && !wallEdit.drawPts.length){ wallEdit.sel={kind:'zone', id:t.dataset.id}; drawWallEdit(); updateWallBarFromSel(); return; }
-    const p=snapPt(p0, ev), pts=wallEdit.drawPts;
+    // S28-03：分区线工具 —— 点两下 = 一条线（两头接到墙上 / 另一条分区线上）。
+    // S28a 复核 R1-03：点在已有的分区线上 = 从那条线上起笔 / 收在那条线上（T 字形）；以前第一下点上去是选中它，没法从它起笔。选中 / 删分区线用「选择」
+    const zOn = t.classList && t.classList.contains('zHit') ? effDividers().find(z=>z.id===t.dataset.id) : null;
+    const pts=wallEdit.drawPts, p = zOn && !ev.altKey ? dividerSnapOn(zOn, snapPt(p0, ev), pts.length ? pts[0] : null) : snapPt(p0, ev);   // Alt = 不吸附
     if(pts.length && Math.hypot(p[0]-pts[0][0], p[1]-pts[0][1])<0.3){ wMsg('分区线太短：点在这一块另一头的墙上', true); return; }
     pts.push(p);
     if(pts.length>=2){ addDivider(pts[0], pts[1]); return; }
     wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel();
-    wMsg('分区线：起点已定 ｜ 再点另一头的墙（点在墙上 = 接到墙上）· Shift = 横平竖直 · Esc 取消');
+    wMsg('分区线：起点已定 ｜ 再点另一头的墙或分区线（点在线上 = 接上）· Shift = 横平竖直 · Esc 取消');
     return;
   }
   if(wallEdit.tool==='deco'){
@@ -23585,7 +23626,7 @@ function updateTotals(){
   $('#totals').title = (tail.length ? tail.join('、')+' · ' : '') + '点开清单';
   { const ps=$('#plSum'); if(ps) ps.innerHTML = '合计约 <b>'+(approx?'≈':'')+fmtMoney(sum, cur)+'</b>';
     const pn=$('#plSumNote'); if(pn) pn.textContent = (tail.length ? tail.join('、')+'。' : '')+'币种和汇率在 ⚙ 设置里换。';
-    const pf=$('#plFoot'); if(pf) pf.style.display = buy ? '' : 'none';
+    plFootSync(buy);
     const st=$('#stage'), tt=$('#totals'); if(st && tt) st.style.setProperty('--totW', (tt.offsetWidth||200)+'px'); }
   /* S24c：方案面板开着 → 当前那一行跟着变（拖动时每帧都走这里：只改这一行）；换了币种 / 汇率 → 每一行都要重算 */
   if($('#layPanel').style.display!=='none'){
@@ -23606,6 +23647,15 @@ function plLocate(items){
   selOnly(it.uid);
   if(state.view==='2d'){ vb.x = it.x*S - vb.w/2; vb.y = it.y*S - vb.h/2; svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); if(wallEdit.on) drawWallEdit(); }
   drawFurniture(); showPropsTab('insp', true);
+}
+/* S28a 复核 F4：清单底部（合计 + 复制清单 / 导出 CSV）—— 有要买的家具，或者有地板 / 装修用量（这两节本来就进复制的文本和 CSV）就显示；
+   只有用量、没有家具时只露两个导出按钮（「合计约 US$0」没有意义）。以前只看家具件数：只刷了墙、铺了地板的整栋用量导不出来。
+   var：updateTotals 在载入早期就会被调到 */
+var _plUsageN=0;
+function plFootSync(buy){
+  const pf=$('#plFoot'); if(!pf) return;
+  pf.style.display = buy || _plUsageN ? '' : 'none';
+  for(const id of ['#plSum','#plSumNote']){ const e=$(id); if(e) e.style.display = buy ? '' : 'none'; }
 }
 function updatePlacedList(){
   const el2 = $('#plRows'); el2.innerHTML='';
@@ -23667,7 +23717,8 @@ function updatePlacedList(){
     }
   }
   { const du=decoUsageUI(el2);   // S27d：装修用量（估算，不计价）
-    missUsageUI(el2, fu, du); }   // S28-03：设了材质却没有范围的房间
+    missUsageUI(el2, fu, du);     // S28-03：设了材质却没有范围的房间
+    _plUsageN = fu.size + (du ? du.length : 0); plFootSync(nBuy); }
   /* 幽灵件也要在这份清单里露出来：它在图上占着位置，用户得能从这里选中它 / 删掉它（轮㉙） */
   if(ghost.length){
     const h=document.createElement('div'); h.className='plFixedHead';
@@ -23933,7 +23984,7 @@ $('#plCopy').onclick=async ()=>{ $('#plCopy').blur();
   const L=shoppingListNow(), F=shoppingFloors(), D=shoppingDeco();
   if(!L.rows.length && !F.length && !D.length){ toast('采购清单是空的：先从左侧目录摆几件家具'); return; }
   const txt=CATPACK.shoppingText(L, {title:shoppingTitle(), money:v=>fmtMoney2(v), floors:F, deco:D});
-  if(await copyToClipboard(txt)) toast('已复制采购清单（'+L.rows.length+' 行 · '+L.buy+' 件'+(F.length?' · 地板 '+F.length+' 种':'')+'）—— 可以直接粘贴到聊天 / 备忘录', 5000);
+  if(await copyToClipboard(txt)) toast('已复制采购清单（'+L.rows.length+' 行 · '+L.buy+' 件'+(F.length?' · 地板 '+F.length+' 种':'')+(D.length?' · 装修 '+D.length+' 项':'')+'）—— 可以直接粘贴到聊天 / 备忘录', 5000);
   else showShopText(txt, '浏览器没让自动复制（直接打开本地文件时常见）：文本已全选，按 ⌘C / Ctrl+C 复制');
 };
 $('#plCsv').onclick=()=>{ $('#plCsv').blur();
@@ -23945,7 +23996,7 @@ $('#plCsv').onclick=()=>{ $('#plCsv').blur();
   a.download=(currentDoc().name || '我的户型')+layoutTag('-')+'-采购清单.csv';
   document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  toast('采购清单已导出 CSV（'+L.rows.length+' 行 · '+L.buy+' 件'+(F.length?' · 地板 '+F.length+' 种':'')+'；Excel / Numbers 能直接打开）', 5000);
+  toast('采购清单已导出 CSV（'+L.rows.length+' 行 · '+L.buy+' 件'+(F.length?' · 地板 '+F.length+' 种':'')+(D.length?' · 装修 '+D.length+' 项':'')+'；Excel / Numbers 能直接打开）', 5000);
 };
 $('#shopClose').onclick=()=>{ $('#shopModal').style.display='none'; };
 /* ---------- S23 键鼠统一：一张表（INPUT_MAP）= 快捷键面板的唯一来源；行为在各自的处理器里，bench 按这张表逐条验 ----------
@@ -23972,7 +24023,7 @@ const INPUT_MAP=[
   {g:'鼠标', k:['Shift+点'], a:'加选 / 减选（按着 Shift 拖 = 锁横竖挪）'},
   {g:'鼠标', k:['Shift+拖空白'], a:'框选（平面图）'},
   {g:'修饰键', k:['Shift'], a:'约束：拖家具锁横 / 竖 · 画墙 / 拖墙端点锁 0° / 45° / 90° · 旋转手柄 15° 一格 · 量尺寸锁横 / 竖'},
-  {g:'修饰键', k:['Alt'], a:'不吸附：贴墙、端点 / 墙线、中点吸附全关 · 旋转手柄自由角度（Alt+点柱子的顶点 = 删掉它）'},
+  {g:'修饰键', k:['Alt'], a:'不吸附：贴墙、端点 / 墙线、中点吸附全关 · 旋转手柄自由角度（Alt+点柱子的顶点 = 删掉它）· 装修的「选择」工具里按住 Alt = 临时吸管'},
   {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter'], a:'结束（双击 / 再点一下最后那个点也行）'},
   {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace'], a:'撤掉上一个点'},
   {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销'},
@@ -25126,10 +25177,11 @@ function mpClose(){
 function mpPreview(id){
   const s=MP.slot; if(!s) return;
   mpStamp(s);
-  const same = MP.prevSnap!==null && MP.prevBind && MP.prevBind.tid===s._tid && mpBound();
+  const bk = s.bindKey ? s.bindKey() : '';
+  const same = MP.prevSnap!==null && MP.prevBind && MP.prevBind.tid===s._tid && MP.prevBind.bk===bk && mpBound();
   if(same && MP.previewing===id) return;
-  if(MP.prevSnap!==null && !same) mpDropPreview(false);   // 快照属于别的对象 / 别的层：先按它自己的口径收掉
-  if(MP.prevSnap===null){ MP.prevSnap=s.snap(); MP.prevBind={slot:s, tid:s._tid, plan:PLAN_ID, level:curLevelId(), doc:DOC}; }
+  if(MP.prevSnap!==null && !same) mpDropPreview(false);   // 快照属于别的对象 / 别的层 / 别的范围：先按它自己的口径收掉
+  if(MP.prevSnap===null){ MP.prevSnap=s.snap(); MP.prevBind={slot:s, tid:s._tid, bk, plan:PLAN_ID, level:curLevelId(), doc:DOC}; }
   else s.restore(MP.prevSnap);
   MP.previewing=id; s.peek(id); matPreviewRedraw(); mpMarks(); mpReadout(id, true);
 }
@@ -26021,7 +26073,7 @@ function convertLegacyToVanity(f){
    · 没设形状、没转过的镜子：背朝 fa 的反方向；没有 fa 就看长边、背朝离得近的那面墙；rot = 90 / 270 时宽深对调。
    返回 true = 马桶从「水箱在东」归一化过来（点回分体 / 原尺寸时再变回去，外观与改之前一个字节都不差） */
 function fxNormalizeLegacy(f){
-  const swap=()=>{ const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, w=f.x2-f.x1, h=f.y2-f.y1; f.x1=FT2(cx-h/2); f.x2=FT2(cx+h/2); f.y1=FT2(cy-w/2); f.y2=FT2(cy+w/2); };
+  const swap=()=>{ const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, w=f.x2-f.x1, h=f.y2-f.y1; f.x1=FT4(cx-h/2); f.x2=FT4(cx+h/2); f.y1=FT4(cy-w/2); f.y2=FT4(cy+w/2); };   // FT4：见 setFxShape
   if(f.t==='toilet' && f.dir!=='S'){ swap(); f.rot=((f.rot||0)+90)%360; if(!f.rot) delete f.rot; f.dir='S'; return true; }
   if(f.t==='mirror' && !f.shape && !f.rot){
     const w=f.x2-f.x1, h=f.y2-f.y1, cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2;
@@ -26043,12 +26095,12 @@ function setFxShape(f, patch){
   const fromEast = (!bowlOnly || !!f.form) && fxNormalizeLegacy(f);
   if(fromEast && f.origDims && f.origDims.length===2) f.origDims=[f.origDims[1], f.origDims[0], 1];
   const old=[f.x2-f.x1, f.y2-f.y1];
-  if(!f.form && !f.origDims && f.t!=='vanity' && !bowlOnly) f.origDims = fromEast ? [FT2(old[0]), FT2(old[1]), 1] : [FT2(old[0]), FT2(old[1])];   // 第三项 1 = 原来水箱在东
+  if(!f.form && !f.origDims && f.t!=='vanity' && !bowlOnly) f.origDims = fromEast ? [FT4(old[0]), FT4(old[1]), 1] : [FT4(old[0]), FT4(old[1])];   // 第三项 1 = 原来水箱在东
   const DEF={toilet:'two', shower:'square', tub:'alcove'};
   Object.assign(f, patch); for(const k of Object.keys(patch)) if(patch[k]===undefined) delete f[k];
   let dm = bowlOnly ? null : f.t==='mirror' ? fxDimsFor('mirror', f.shape, null, f.msize) : fxDimsFor(f.t, fxForm(f), f.wcm, f.size, f.bowl);
   if(bowlOnly && wasElong!==(f.bowl==='elong')){ const dl=(f.bowl==='elong' ? 5 : -5)/30.48;
-    if(!f.form && f.dir!=='S') f.x1=FT2(f.x1-dl);        // 旧档马桶水箱在东（x2）：往西长
+    if(!f.form && f.dir!=='S') f.x1=FT4(f.x1-dl);        // 旧档马桶水箱在东（x2）：往西长
     else dm=[old[0], old[1]+dl]; }
   let backEast=false;
   if(f.origDims && ((f.form===DEF[f.t] && ('form' in patch)) || patch.__orig)){ backEast = f.origDims[2]===1; dm=[f.origDims[0], f.origDims[1]]; delete f.form; delete f.size; delete f.origDims; }
@@ -26057,13 +26109,15 @@ function setFxShape(f, patch){
     const [w,d]=dm, cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, keepBack = f.t==='vanity' || f.t==='toilet' || f.t==='mirror';
     const r=(f.rot||0)*Math.PI/180, dd=(d-old[1])/2;
     // 局部 +y（离开墙的方向）在世界里 = (−sin r, cos r)；中心沿它挪 Δd/2，背面那一边就不动
+    // S28a 复核 F3：取整到 0.0001ft（以前 0.01ft：中心 ± 半宽各自取整、下一次再由中心推回背面，转过 90° 的旧档马桶 / 竖镜来回换 10 次，
+    // 水箱侧 / 贴墙侧漂 3cm、离墙 1.5cm；现在一步最多 0.00005ft，来回换也回得到原处）
     const ncx = keepBack ? cx - Math.sin(r)*dd : cx, ncy = keepBack ? cy + Math.cos(r)*dd : cy;
-    f.x1=FT2(ncx-w/2); f.x2=FT2(ncx+w/2); f.y1=FT2(ncy-d/2); f.y2=FT2(ncy+d/2);
+    f.x1=FT4(ncx-w/2); f.x2=FT4(ncx+w/2); f.y1=FT4(ncy-d/2); f.y2=FT4(ncy+d/2);
   }
   // QA S04：说明在刷新面板之前定下来（以前慢一步）；数字取整。宽 / 深按局部框读（下面变回旧写法之前）
   const nw=f.x2-f.x1, nd=f.y2-f.y1, L=v=> state.unit==='cm' ? Math.round(v*30.48)+' cm' : fmtLen(v);
   if(backEast){   // S28-30：点回原样 = 连朝向的写法一起回去（水箱在东、没有 rot）
-    const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, w=f.x2-f.x1, h=f.y2-f.y1; f.x1=FT2(cx-h/2); f.x2=FT2(cx+h/2); f.y1=FT2(cy-w/2); f.y2=FT2(cy+w/2);
+    const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, w=f.x2-f.x1, h=f.y2-f.y1; f.x1=FT4(cx-h/2); f.x2=FT4(cx+h/2); f.y1=FT4(cy-w/2); f.y2=FT4(cy+w/2);
     const r=(((f.rot||0)-90)%360+360)%360; if(r) f.rot=r; else delete f.rot; delete f.dir;
   }
   const hit=fxOverlaps(f);
@@ -26565,7 +26619,8 @@ function schemeSvg(sc){
     `<rect x="0" y="52" width="140" height="4" fill="${baseHex2}"/><rect x="0" y="56" width="140" height="28" fill="${fp.tint}"/>`+
     `<path d="M0 63 H140 M0 70 H140 M0 77 H140" stroke="rgba(0,0,0,.18)" stroke-width=".8"/></svg>`;
 }
-MAT_SLOTS.scheme=()=>({ key:'scheme', tid:'all', kind:'scheme', kicker:schemeKicker(), title:'整屋配色', tabs:[['all','方案 6']], tabOf:()=> 'all', noFirst:true,
+/* bindKey（S28a 复核 R1-01）：预览快照另外绑上「范围」—— 范围变了就不是同一份预览（先按快照自己的口径收回，再按新范围重拍） */
+MAT_SLOTS.scheme=()=>({ key:'scheme', tid:'all', kind:'scheme', kicker:schemeKicker(), title:'整屋配色', tabs:[['all','方案 6']], tabOf:()=> 'all', noFirst:true, bindKey:()=>SCHEME_UI.scope,
   first:{id:'', name:''}, items:()=>SCHEMES.map(x=>({id:x.id, name:x.name})), get:()=> SCHEME_UI.sel || '',
   set:()=>{}, peek:(id)=>{ const sc=schemeById(id); if(sc) applyScheme(sc, SCHEME_UI.scope, SCHEME_UI.mode, false); },
   snap:schemeSnap, restore:schemeRestore, render:schemeRender });
@@ -26588,7 +26643,7 @@ function schemeRender(body){
   const grid=document.createElement('div'); grid.className='schemeGrid';
   for(const sc of SCHEMES){ const b=document.createElement('button'); b.type='button'; b.className='schemeCard'+(SCHEME_UI.sel===sc.id ? ' on' : '')+(MP.previewing===sc.id ? ' prev' : ''); b.dataset.id=sc.id;
     b.innerHTML=schemeSvg(sc)+'<b></b><small></small>'; b.querySelector('b').textContent=sc.name; b.querySelector('small').textContent=sc.desc;
-    b.onmouseenter=()=>{ clearTimeout(MP.hoverT); MP.hoverT=setTimeout(()=>{ mpPreview(sc.id); grid.querySelectorAll('.schemeCard').forEach(x=>x.classList.toggle('prev', x.dataset.id===sc.id)); { const at=body.querySelector('.asT'); if(at){ at.textContent='预览中：'+sc.name+'（'+(SCHEME_UI.scope==='room' ? '这个房间' : '整套房子')+'）· 移开鼠标 = 恢复'; at.classList.add('prev'); } } }, 150); };   // QA Q10 / UX O02：预览说明写在套用区（toast 会盖住提示行）
+    b.onmouseenter=()=>{ clearTimeout(MP.hoverT); MP.hoverT=setTimeout(()=>{ mpPreview(sc.id); grid.querySelectorAll('.schemeCard').forEach(x=>x.classList.toggle('prev', x.dataset.id===sc.id)); { const at=body.querySelector('.asT'); if(at){ at.textContent='预览中：'+sc.name+'（'+(SCHEME_UI.scope==='room' ? '这个房间' : !hasLevelsNow() ? '整套房子' : SCHEME_UI.scope==='house' ? '整栋' : levelName(curLevelId()))+'）· 移开鼠标 = 恢复'; at.classList.add('prev'); } } }, 150); };   // QA Q10 / UX O02：预览说明写在套用区（toast 会盖住提示行）
     b.onclick=()=>{ b.blur(); clearTimeout(MP.hoverT); SCHEME_UI.sel=sc.id; schemeRender(body); };
     grid.appendChild(b); }
   grid.onmouseleave=()=>{ clearTimeout(MP.hoverT); mpUnpreview(); grid.querySelectorAll('.schemeCard').forEach(x=>x.classList.remove('prev')); const at=body.querySelector('.asT'), sc0=schemeById(SCHEME_UI.sel); if(at){ at.classList.remove('prev'); at.textContent = sc0 ? sc0.name+' · '+sc0.desc : '先点一张卡片选方案'; } };
@@ -26605,9 +26660,11 @@ function schemeRender(body){
   if(SCHEME_UI.scope==='house' && !multi) SCHEME_UI.scope='all';
   const scopeItems = multi ? [['all','这一层 '+schemeRoomsN()+' 间'],['house','整栋 '+schemeHouseN()+' 间'],['room','只这个房间', roomOff]]
                            : [['all','全屋 '+schemeRoomsN()+' 间'],['room','只这个房间', roomOff]];
-  sh.appendChild(seg('schemeScope', {label:'范围', items:scopeItems}, SCHEME_UI.scope, v=>{ SCHEME_UI.scope=v; schemeRender(body); }));
+  /* S28a 复核 R1-01：换范围 / 方式之前先收回正在进行的预览 —— 快照是按旧范围拍的（「这一层」不拍别的楼层），
+     接着按新范围（整栋）预览会写到快照管不到的楼层上，移开鼠标只还原得了当前层 */
+  sh.appendChild(seg('schemeScope', {label:'范围', items:scopeItems}, SCHEME_UI.scope, v=>{ clearTimeout(MP.hoverT); mpUnpreview(); SCHEME_UI.scope=v; schemeRender(body); }));
   { const k=$('#mpKicker'); if(k && MP.slot && MP.slot.key==='scheme'){ MP.slot.kicker=schemeKicker(); k.textContent=MP.slot.kicker; } }
-  sh.appendChild(seg('schemeMode', {label:'方式', items:[['over','覆盖所有设置'],['fill','只填没设过的']]}, SCHEME_UI.mode, v=>{ SCHEME_UI.mode=v; schemeRender(body); }));
+  sh.appendChild(seg('schemeMode', {label:'方式', items:[['over','覆盖所有设置'],['fill','只填没设过的']]}, SCHEME_UI.mode, v=>{ clearTimeout(MP.hoverT); mpUnpreview(); SCHEME_UI.mode=v; schemeRender(body); }));
   const foot=document.createElement('div'); foot.className='asF';
   const cnt=document.createElement('span'); cnt.className='asN';
   // UX N01：「会改几项」按预览之前的文档算（悬停预览中点卡片时，文档已经是这套方案的样子，按它算就成了「都设过了」）
@@ -26696,7 +26753,7 @@ function decoUsageUI(host){
 function missUsageUI(host, fu, du){
   const rows=[], seen=new Map();
   for(const x of ((fu && fu.missingRooms) || []).concat((du && du.missing) || [])){ const k=(x.lvId||'')+'|'+x.id;
-    if(seen.has(k)){ seen.get(k).what.push(x.what); continue; }
+    if(seen.has(k)){ const o=seen.get(k); o.what.push(x.what); if(!o.with && x.with) o.with=x.with; continue; }   // S28a 复核 R1-04：原因取说得出「和谁同一块」的那条
     const o={id:x.id, lvId:x.lvId, name:x.name, what:[x.what], with:x.with}; seen.set(k, o); rows.push(o); }
   if(!rows.length) return;
   const h=document.createElement('div'); h.className='plFixedHead'; h.textContent='没算进用量 · '+rows.length+' 个房间'; host.appendChild(h);
@@ -26792,7 +26849,7 @@ function pip2DTarget(ev, p0){
 (function pipInit(){
   // 模式条：「⧉ 吸管 Alt」排在「画台面」后面
   const seg=$('#decoToolSeg');
-  if(seg){ const b=document.createElement('button'); b.type='button'; b.dataset.t='pipette'; b.title='吸管：点一个东西吸取它的材质，再点同类的东西粘贴（按住 Alt 临时用）'; b.innerHTML='⧉ 吸管 <span class="kbd">Alt</span>';
+  if(seg){ const b=document.createElement('button'); b.type='button'; b.dataset.t='pipette'; b.title='吸管：点一个东西吸取它的材质，再点同类的东西粘贴（「选择」工具里按住 Alt 临时用）'; b.innerHTML='⧉ 吸管 <span class="kbd">Alt</span>';
     b.onclick=(ev)=>{ ev.stopPropagation(); b.blur(); pipSet(!PIP.on); }; seg.appendChild(b); }
   const svg=$('#svg2d');
   if(svg) svg.addEventListener('pointerdown', ev=>{
@@ -26809,12 +26866,15 @@ function pip2DTarget(ev, p0){
     if(h){ let furn=false; for(let o=h.object; o; o=o.parent) if(o===three.furnGroup) furn=true;
       if(!furn){ const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null; if(n){ const dir=h.point.clone().sub(three.cam.position); if(n.dot(dir)>0) n.negate(); }
         const y=h.point.y-curElev(); T=pipTargetOf(decoTargetAt([h.point.x, h.point.z], y, n), y); } }
+    if(!T){ const m=decoLevelMissAt(ev); if(m){ wMsg(m, true); return; } }   // S28a 复核 F5：点到的是别的楼层 = 说清楚（以前说「这里没有能吸的材质」）
     pipClick(T);   // QA Q06：不拦后面的 pointerup —— 3D 点选要靠它清掉「按下中」，不然之后的悬停全当成在拖（它自己遇到吸管会直接返回）
   }, true);
   window.addEventListener('keydown', e=>{
     if(!wallEdit.on || wallEdit.area!=='deco' || CALIB) return;
-    /* S28-16：正在画台面（画了第一个点）/ 拖着东西时 Alt 是「不吸附」，不开吸管（以前 Alt+点 落不了点、反而吸了地面） */
-    if(e.key==='Alt' && !PIP.on && !['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) && !(wallEdit.drawPts && wallEdit.drawPts.length) && !drag){ pipSet(true, true); e.preventDefault(); return; }
+    /* S28-16：正在画台面（画了第一个点）/ 拖着东西时 Alt 是「不吸附」，不开吸管（以前 Alt+点 落不了点、反而吸了地面）。
+       S28a 复核 R1-02 / F2：临时吸管只在「选择」工具里开（3D 里画图工具都灰着，点下去就是选择）；画台面 / 分区线 / 放洁具里
+       Alt 一律是「不吸附」—— 以前还没点第一个点时按 Alt 照样开吸管，第一个点、Alt+拖洁具都被它吃掉 */
+    if(e.key==='Alt' && !PIP.on && (wallEdit.tool==='deco' || state.view!=='2d') && !['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) && !(wallEdit.drawPts && wallEdit.drawPts.length) && !drag){ pipSet(true, true); e.preventDefault(); return; }
     if(e.key==='Escape' && PIP.on){ e.preventDefault(); e.stopImmediatePropagation(); if(PIP.src){ PIP.src=null; pipSet(true, false); } else pipSet(false); }
   }, true);
   window.addEventListener('keyup', e=>{ if(e.key==='Alt' && PIP.on && PIP.temp) pipSet(false); });   // S28-16：临时吸管松开 Alt 一律收起（吸到了也收：不然下一次普通点击被它吃成粘贴）
@@ -27536,7 +27596,7 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
     if(_pick3DDown){ if(Math.hypot(ev.clientX-_pick3DDown.x, ev.clientY-_pick3DDown.y)>5){ _pick3DDown.moved=true; clearHover(ev); } return; }   // 按住 = 转视角 / 准备单击：不悬停
     lastEv=ev; if(tm) return;
     const run=()=>{ tm=0; lastT=performance.now(); const e=lastEv; if(!decoPick3DOn()) return; const t=decoPick3D(e);
-      if(!t && !PIP.on){ const m=decoLevelMissAt(e); if(m){ if(_pick3DHover){ _pick3DHover=null; pick3DHiSync(); } canvas.style.cursor='not-allowed'; pick3DTip(e, {muted:m}); return; } }   // S28-46：悬停在别的楼层上 = 说一声
+      if(!t){ const m=decoLevelMissAt(e); if(m){ if(_pick3DHover){ _pick3DHover=null; pick3DHiSync(); } canvas.style.cursor='not-allowed'; pick3DTip(e, {muted:m}); return; } }   // S28-46：悬停在别的楼层上 = 说一声（S28a 复核 F5：吸管开着也一样）
       if(JSON.stringify(t)!==JSON.stringify(_pick3DHover)){ _pick3DHover=t; pick3DHiSync(); }
       canvas.style.cursor = t && t.kind!=='furn' ? 'pointer' : '';
       if(PIP.on){ const h=pick3DRay(e)[0]; const T = t && t.kind!=='furn' ? pipTargetOf(t, h ? h.point.y-curElev() : null) : null; canvas.style.cursor = PIP.src && (!T || T.cat!==PIP.src.cat) ? 'not-allowed' : PIP_CURSOR(PIP.src && PIP.src.sw); pick3DTip(e, pipHoverLabel(T)); return; }
@@ -28270,7 +28330,8 @@ $('#fileJson').addEventListener('change', ev=>{
    不用 alert/confirm（headless 下阻塞，§5.1）；提示走 toast，确认走对话框。
    可测试性：exportDocJSON / importDocFromJSON / showDocConfirm 都是可直接调用的入口，
    headless 无法填 input[type=file]，bench 直接调这三个入口跑交互流程脚本。 */
-function exportDocJSON(){
+function exportDocJSON(){ return docSansPreview(exportDocJSONNow); }   // S28a 复核 F1：导出 / 完整备份不带没确认的预览
+function exportDocJSONNow(){
   const d = currentDoc();
   const out = Object.assign({}, d);          // 浅拷贝：不往 DOC 里写 floorOutline
   const b = floorPts();
