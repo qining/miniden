@@ -19,7 +19,7 @@
    纯模块：禁 import three / document（R7）。
    ===================================================================== */
 
-import type { Geom, Pt } from './primitives';
+import type { Geom, Pt, Seg } from './primitives';
 
 export type WallKind = 'wall' | 'thin' | 'opening' | 'passage'; // opening=门洞(t:'d')，passage=开口(t:'o')，thin=细线(t:'i')
 /** 窗的开启方式。S22b 加：hung 提拉（北美单 / 双提拉，上下两扇）· tilt 内开内倒（中国 / 欧洲常见，单扇） */
@@ -119,6 +119,14 @@ export interface Solid {
   src?: EntitySrc;
   chainIndex?: number; // 原 FIXED 数组下标
   userIndex?: number; // 原 USERGEO.polys 下标
+}
+
+/* S28-03：分区线 —— 开放空间（客厅 + 厨房一整块、中间没有墙）里画的一条线，只在「识别房间范围」时当边界：
+   不进 docToLegacy 投影（墙线 / 碰撞 / 3D 都不用它），校准视图不画。纯增量可选字段。 */
+export interface Divider {
+  id: string;
+  geom: Seg; // ft（只收直线段）
+  src?: 'user';
 }
 
 export interface Room {
@@ -429,6 +437,7 @@ export const LEVEL_KEYS = [
   'runs',
   'outlets',
   'stairs',
+  'dividers',
   'floorOutline',
   'baseImage',
   'patio',
@@ -453,6 +462,7 @@ export interface Level {
   runs?: Run[];
   outlets?: Outlet[];
   stairs?: Stair[];
+  dividers?: Divider[];
   floorOutline?: Pt[];
   baseImage?: BaseImage;
   patio?: { geom: Geom } | null;
@@ -536,6 +546,7 @@ export interface ProjectDoc {
   /** S26：户型自带的厨房（plan.kitchen + 中岛）的外观：柜门颜色 / 台面材质（缺省 = 原样） */
   kitchenLook?: { door?: string; top?: string };
   stairs?: Stair[]; // S17：当前层的楼梯（纯增量可选字段，不进投影）
+  dividers?: Divider[]; // S28-03：当前层的分区线（纯增量可选字段，不进投影）
   levels?: Level[]; // S17（ADR-0007）：楼层表；缺 = 单层（与以前逐字节一致）
   level?: string; // S17：当前层 id（它的内容就是文档顶层这些数组）
   env: EnvState;
@@ -564,13 +575,14 @@ const ID_PREFIX: Record<string, string> = {
   run: 'rn',
   outlet: 'ol',
   stair: 'st',
+  divider: 'z',
 };
 
 /** 下一个未占用的稳定 id（w01, w02, …）。 */
 export function nextId(
   doc: Pick<
     ProjectDoc,
-    'walls' | 'windows' | 'doors' | 'solids' | 'rooms' | 'fixtures' | 'runs' | 'outlets' | 'stairs'
+    'walls' | 'windows' | 'doors' | 'solids' | 'rooms' | 'fixtures' | 'runs' | 'outlets' | 'stairs' | 'dividers'
   >,
   kind: keyof typeof ID_PREFIX
 ): string {
@@ -592,7 +604,9 @@ export function nextId(
                   ? doc.outlets
                   : kind === 'stair'
                     ? doc.stairs
-                    : doc.runs) ?? [];
+                    : kind === 'divider'
+                      ? doc.dividers
+                      : doc.runs) ?? [];
   let n = list.length + 1;
   const used = new Set(list.map((e) => e.id));
   /* 墙 ↔ 窗互转在两个数组之间搬实体、保留 id（换成窗的那段墙还叫「w…」）：这两类的 id 要一起避开，
@@ -990,6 +1004,18 @@ export function validate(doc: unknown): ValidationError[] {
     });
   }
 
+  // S28-03：分区线（纯增量可选字段）。只收直线段、坐标是有限数：坏线段在识别房间时会让栅格泛洪漏掉 / 卡住
+  if (d.dividers !== undefined) checkEntities(d.dividers, 'dividers', []);
+  if (Array.isArray(d.dividers)) {
+    (d.dividers as Array<Record<string, unknown>>).forEach((e, i) => {
+      if (typeof e !== 'object' || e === null) return;
+      const g = e.geom as Record<string, unknown> | undefined;
+      if (!g || typeof g !== 'object' || g.t !== 'seg' || !['x1', 'y1', 'x2', 'y2'].every((k) => isNum(g[k])))
+        fail(`dividers[${i}].geom`, '分区线必须是直线段 {t:"seg", x1, y1, x2, y2}（ft，有限数）');
+      if (e.src !== undefined && e.src !== 'user') fail(`dividers[${i}].src`, 'src 只能是 "user"');
+    });
+  }
+
   // S17（ADR-0007）：楼层。当前层的内容在顶层（已经按上面的规则校验过）；其余层逐层用同一套规则校验
   if (d.levels !== undefined) {
     if (!Array.isArray(d.levels) || !d.levels.length) fail('levels', 'levels 必须是非空数组');
@@ -1099,7 +1125,7 @@ export function checkGeoms(doc: unknown): ValidationError[] {
       fail(`${path}.t`, `geom.t 必须是 seg|arc|poly，实际 ${String(e.t)}`);
     }
   };
-  for (const k of ['walls', 'windows', 'doors', 'solids'] as const) {
+  for (const k of ['walls', 'windows', 'doors', 'solids', 'dividers'] as const) {
     const arr = d[k];
     if (!Array.isArray(arr)) continue;
     arr.forEach((raw, i) => {
@@ -1165,6 +1191,18 @@ export function projectSchema(): object {
       outlets: { type: 'array', items: { $ref: '#/definitions/outlet' } },
       floorMat: { type: 'string', minLength: 1, maxLength: 40 },
       stairs: { type: 'array', items: { $ref: '#/definitions/stair' } },
+      dividers: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['id', 'geom'],
+          properties: {
+            id: { type: 'string', minLength: 1 },
+            geom: { $ref: '#/definitions/geom' },
+            src: { enum: ['user'] },
+          },
+        },
+      },
       levels: { type: 'array', minItems: 1, items: { $ref: '#/definitions/level' } },
       level: { type: 'string' },
       env: {

@@ -206,6 +206,8 @@ export interface ShopDeco {
   basis: string;
   /** 用在哪（房间 / 墙） */
   where: string;
+  /** S28-01：哪一层（单层户型 = 空 / 缺省）——CSV 的楼层列；纯文本跨层时按层分组 */
+  level?: string;
 }
 
 export const DECO_USAGE_TITLE = '装修用量（估算，不含损耗、不计价）';
@@ -248,7 +250,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
   for (const d of opts.deco || [])
     lines.push(
       [
-        '',
+        d.level || '',
         d.cat,
         d.name,
         d.qty,
@@ -306,8 +308,16 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
   }
   if (opts.deco && opts.deco.length) {
     L.push('', DECO_USAGE_TITLE);
-    for (const d of opts.deco)
+    // S28-01：跨层时按层分组（与家具那几节同一个写法）；单层照旧一行一行
+    const byLevel = new Set(opts.deco.map((d) => d.level || '')).size > 1;
+    let lastLv: string | null = null;
+    for (const d of opts.deco) {
+      if (byLevel && (d.level || '') !== lastLv) {
+        lastLv = d.level || '';
+        L.push(`【${lastLv || '未分层'}】`);
+      }
       L.push(`· ${d.cat} · ${d.name} — ${d.approx ? '约 ' : ''}${d.qty} ${d.unit}（${d.basis}；${d.where}）`);
+    }
   }
   return L.join('\n');
 }

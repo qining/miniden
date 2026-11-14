@@ -229,7 +229,7 @@ const movePts = (pts: number[][] | undefined, dx: number, dy: number) =>
   Array.isArray(pts) ? pts.map((p) => [r4(p[0] + dx), r4(p[1] + dy)]) : pts;
 
 /** 整层平移（就地改）：这一层所有带坐标的东西一起挪 —— 墙 / 窗 / 门（含门洞缺口）/ 柱与异形墙 / 房间（标签点 + 轮廓）/
-    洁具（包围盒）/ 台面（path）/ 点位（缓存坐标；挂墙 / 台面 / 台柜的本来就是相对宿主，跟着宿主走）/ 楼梯 / 地板轮廓 / 底图 / 阳台。
+    洁具（包围盒）/ 台面（path）/ 点位（缓存坐标；挂墙 / 台面 / 台柜的本来就是相对宿主，跟着宿主走）/ 楼梯 / 分区线 / 地板轮廓 / 底图 / 阳台。
     view = levelContentOf(doc, id)（当前层就是文档顶层） */
 export function translateLevelContent(view: Content, dx: number, dy: number): void {
   if (!dx && !dy) return;
@@ -264,6 +264,7 @@ export function translateLevelContent(view: Content, dx: number, dy: number): vo
     o.y = r4(o.y + dy);
   }
   for (const s of V.stairs || []) s.path = movePts(s.path, dx, dy);
+  for (const z of V.dividers || []) moveGeom(z.geom, dx, dy); // S28-03：分区线
   if (V.floorOutline) V.floorOutline = movePts(V.floorOutline, dx, dy);
   if (V.baseImage) {
     V.baseImage.ox = r4(V.baseImage.ox + dx);
