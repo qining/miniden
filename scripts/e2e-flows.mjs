@@ -1819,7 +1819,7 @@ export const FLOWS = [
   {
     name: 'deco-preview-bind',
     title:
-      'S28-02 / S28-16 装修预览绑定对象：自定义颜色面板真鼠标拖色相（不确认）→ 真鼠标点另一个房间 → 原房间回到原值、撤销记录不变 → 真实刷新后也没留下；吸管开着点「摆家具」→ 吸管收起',
+      'S28-02 / S28-16 装修预览绑定对象：自定义颜色面板真鼠标拖色相（不确认）→ 真鼠标点另一个房间 → 原房间回到原值、撤销记录不变 → 真实刷新后也没留下；预览中改名 / 导出 CSV 都不带预览色；吸管开着换工具 / 点「摆家具」→ 吸管收起',
     run: async (t) => {
       /* research/17 S28-02 (a)：预览快照以前只认槽位种类，换了选中对象就直接扔掉快照 —— 上一个房间留着试的颜色、刷新后撤不回来。
          房间按运行时派生（能识别出自己范围、名字点不压在洁具上的前两间），不写死户型 */
@@ -1948,6 +1948,99 @@ export const FLOWS = [
           : '20s 内没有 CSV 下载文件'
       );
       await t.click('#tabInsp');
+
+      await t.step(
+        '预览中（自定义颜色，不确认）真点清单页签 →「导出 CSV」：下载的文件里没有预览色，清单里也不列它 → 关掉面板放弃'
+      );
+      /* S28a 复核第 2 轮 R2-01 / R2-02：F1 守住了存档和导出户型，清单的「导出 CSV / 复制清单」还读着带预览的文档 ——
+         交出去的采购单里有一桶没确认过的颜色 */
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      await t.click(`#dpRooms .roomRow[data-room="${ids[0]}"]`);
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.id==='${ids[0]}'`, 5000, '选中第一间');
+      await t.click('#mrWall');
+      await t.waitFor(`MP.slot && MP.slot.key==='roomWall'`, 5000, '墙面选择器');
+      await t.click('#matPicker .mpCustomBtn');
+      await t.waitFor(`getComputedStyle(document.querySelector('#mpCustom')).display!=='none'`, 5000, '自定义颜色面板');
+      const hue3 = await t.rectOf('#mpHue');
+      await t.drag({ x: hue3.x - hue3.w * 0.25, y: hue3.y }, { x: hue3.x + hue3.w * 0.3, y: hue3.y });
+      const pv3 = await t.eval(wc);
+      await t.click('#tabList');
+      if (fs.existsSync(t.downloads))
+        for (const n of fs.readdirSync(t.downloads))
+          if (n.endsWith('.csv')) fs.rmSync(t.downloads + '/' + n, { force: true });
+      await t.click('#plCsv');
+      let csvPath3 = null;
+      const tc3 = Date.now();
+      while (Date.now() - tc3 < 20000 && !csvPath3) {
+        if (fs.existsSync(t.downloads)) {
+          const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
+          if (f) csvPath3 = t.downloads + '/' + f;
+        }
+        if (!csvPath3) await new Promise((r) => setTimeout(r, 300));
+      }
+      const csv3 = csvPath3 ? fs.readFileSync(csvPath3, 'utf8') : '';
+      const list3 = await t.eval(`document.querySelector('#plRows').textContent`);
+      const still3 = await t.eval(`MP.prevSnap!==null && ${wc}===${JSON.stringify(pv3)}`);
+      const inCsv = !!pv3 && csv3.toLowerCase().indexOf(pv3.toLowerCase()) >= 0,
+        inList = !!pv3 && list3.toLowerCase().indexOf(pv3.toLowerCase()) >= 0;
+      t.assert(
+        'dpb-csv-sans-preview',
+        !!pv3 &&
+          pv3 !== w0 &&
+          still3 &&
+          !!csvPath3 &&
+          !inCsv &&
+          !inList &&
+          csv3.indexOf('"地板","' + oakName + '"') >= 0,
+        csvPath3
+          ? `预览 ${pv3}（还在预览=${still3}）· CSV 里有预览色=${inCsv} · 清单里有=${inList} · 地板那一行还在=${csv3.indexOf('"地板","' + oakName + '"') >= 0}`
+          : '20s 内没有 CSV 下载文件'
+      );
+      await t.shot('dpb-csv-sans-preview');
+      await t.click('#tabInsp');
+      if (await t.eval(`getComputedStyle(document.querySelector('#mpCustom')).display!=='none'`))
+        await t.click('#mpCustomX');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`!MP.slot && ${wc}===${JSON.stringify(w0)}`, 5000, '放弃预览、选择器关闭');
+
+      await t.step('吸管按钮开着、吸到一间的地面 → 点「分区线」→ 吸管收起；真点平面图 = 分区线的第一个点（不是粘贴）');
+      /* S28a 复核第 2 轮 R2-03 / R2-01：换工具时吸管按钮的高亮被清掉、吸管却还开着，平面图上的下一下被它接走 */
+      if (!(await t.eval(`wallEdit.on && wallEdit.area==='deco'`))) {
+        await t.click('#modeDeco');
+        await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      }
+      await t.click('#decoToolSeg button[data-t="pipette"]');
+      await t.waitFor(`PIP.on`, 5000, '吸管开');
+      const pS = await t.eval(`effRooms().find(r=>r.id==='${ids[1]}').pos`);
+      await t.click(await t.planPoint(pS[0], pS[1]));
+      await t.waitFor(`PIP.on && !!PIP.src`, 5000, '吸到第二间的地面');
+      const fl0 = await t.eval(`JSON.stringify(effRooms().find(r=>r.id==='${ids[0]}').floor||null)`);
+      const u3 = await t.eval(`undoRing.length`);
+      await t.click('#decoToolSeg button[data-t="zone"]');
+      const st3 = await t.eval(
+        `({on:PIP.on, cls:document.body.classList.contains('pipette'), btn:document.querySelector('#decoToolSeg button[data-t="pipette"]').classList.contains('on'), tool:wallEdit.tool})`
+      );
+      const pT = await t.eval(`effRooms().find(r=>r.id==='${ids[0]}').pos`);
+      await t.click(await t.planPoint(pT[0], pT[1]));
+      const af3 = await t.eval(
+        `({pts:wallEdit.drawPts.length, fl:JSON.stringify(effRooms().find(r=>r.id==='${ids[0]}').floor||null), u:undoRing.length, on:PIP.on})`
+      );
+      t.assert(
+        'dpb-pipette-off-on-tool-switch',
+        !st3.on &&
+          !st3.cls &&
+          !st3.btn &&
+          st3.tool === 'zone' &&
+          af3.pts === 1 &&
+          af3.fl === fl0 &&
+          af3.u === u3 &&
+          !af3.on,
+        `点「分区线」后 PIP.on=${st3.on} · body.pipette=${st3.cls} · 吸管按钮亮=${st3.btn} · 工具=${st3.tool} ｜ 点平面图：分区线点数 ${af3.pts} · 第一间地面不变=${af3.fl === fl0} · 撤销 ${u3}→${af3.u}`
+      );
+      await t.key('Escape', 'Escape', 27);
+      await t.click('#decoToolSeg button[data-t="deco"]');
+      await t.waitFor(`wallEdit.tool==='deco' && !wallEdit.drawPts.length`, 5000, '回到「选择」');
 
       await t.step('吸管开着点「摆家具」→ 吸管收起，光标不再是吸管');
       await t.click('#modeDeco');
