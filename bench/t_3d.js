@@ -4861,6 +4861,46 @@ async function run3DTest() {
       await wait(80);
       const notSel = wallEdit.sel === null;
       const msg = /下面那一层/.test(document.querySelector('#wMsg').textContent);
+      /* 复核 F5：吸管开着时同一处 —— 点击 / 悬停都说「这是下面那一层」，不说「这里没有能吸的材质」；什么都没吸到 */
+      try {
+        document.querySelector('#decoToolSeg button[data-t="pipette"]').click();
+        await wait(60);
+        const pOn = PIP.on && !PIP.src;
+        fire('pointermove', [xy[0] + 2, xy[1]]);
+        fire('pointermove', xy);
+        await wait(260);
+        const tipEl = document.querySelector('#pick3dTip');
+        const tip = tipEl && getComputedStyle(tipEl).display !== 'none' ? tipEl.textContent : '';
+        const cur = cv.style.cursor;
+        fire('pointerdown', xy);
+        fire('pointerup', xy);
+        await wait(80);
+        const pMsg = document.querySelector('#wMsg').textContent;
+        T(
+          's28-r1-f5-pipette-other-level',
+          pOn &&
+            /下面那一层/.test(tip) &&
+            cur === 'not-allowed' &&
+            /下面那一层/.test(pMsg) &&
+            !/没有能吸/.test(pMsg) &&
+            PIP.on &&
+            !PIP.src &&
+            wallEdit.sel === null,
+          '吸管开=' +
+            pOn +
+            ' · 悬停：' +
+            (tip || '无提示') +
+            ' / 光标 ' +
+            (cur || '缺省') +
+            ' · 点击提示：' +
+            pMsg.slice(0, 40) +
+            ' · 吸到=' +
+            JSON.stringify(PIP.src && PIP.src.cat)
+        );
+      } catch (e) {
+        T('s28-r1-f5-pipette-other-level', false, 'EXC ' + e.message);
+      }
+      if (PIP.on) pipSet(false);
       switchLevel(lv1.id, true);
       await wait(300);
       const xy1 = scr(pt[0], pt[1], pt[2]);

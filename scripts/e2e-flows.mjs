@@ -1885,6 +1885,70 @@ export const FLOWS = [
       const re = await t.eval(wc);
       t.assert('dpb-reload-clean', re === w0, `刷新后第一间墙色 ${re || '白墙'}（原 ${w0 || '白墙'}）`);
 
+      await t.step(
+        '预览中（自定义颜色，不确认）真键盘改户型名 + 回车（会存档）→ 关掉面板放弃 → 真实刷新：墙色还是原来的'
+      );
+      /* S28a 复核 F1：改名 / 换昼夜 / 换窗外景都会存档；以前存进去的是带着没确认预览的那份文档 ——
+         放弃预览后内存回去了、存档没回去，刷新后变成真的，而且撤不回 */
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      await t.click(`#dpRooms .roomRow[data-room="${ids[0]}"]`);
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.id==='${ids[0]}'`, 5000, '选中第一间');
+      await t.click('#mrWall');
+      await t.waitFor(`MP.slot && MP.slot.key==='roomWall'`, 5000, '墙面选择器');
+      await t.click('#matPicker .mpCustomBtn');
+      await t.waitFor(`getComputedStyle(document.querySelector('#mpCustom')).display!=='none'`, 5000, '自定义颜色面板');
+      const hue2 = await t.rectOf('#mpHue');
+      await t.drag({ x: hue2.x - hue2.w * 0.3, y: hue2.y }, { x: hue2.x + hue2.w * 0.25, y: hue2.y });
+      const pv2 = await t.eval(wc);
+      const nm = '复核 F1 ' + Date.now().toString(36).slice(-4);
+      await t.type('#planName', nm);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`DOC.name===${JSON.stringify(nm)}`, 5000, '改名生效');
+      const during = await t.eval(
+        `(((JSON.parse(STORE.get(DOC_KEY))||{}).rooms||[]).find(r=>r.id==='${ids[0]}')||{}).wallColor||null`
+      );
+      await t.key('Escape', 'Escape', 27);
+      if (await t.eval(`getComputedStyle(document.querySelector('#mpCustom')).display!=='none'`))
+        await t.click('#mpCustomX');
+      await t.reload();
+      const re2 = await t.eval(wc),
+        nm2 = await t.eval(`DOC.name`);
+      t.assert(
+        'dpb-rename-while-previewing',
+        !!pv2 && pv2 !== w0 && during === w0 && re2 === w0 && nm2 === nm,
+        `预览 ${pv2} · 改名后存档里的墙色 ${during || '白墙'} · 刷新后 ${re2 || '白墙'}（原 ${w0 || '白墙'}）· 名字「${nm2}」`
+      );
+
+      await t.step('清单页签：没摆家具，真点「导出 CSV」→ 下载的文件里有地板用量（以前整块底栏藏着，点不到）');
+      /* S28a 复核 F4：底栏以前只看家具件数 —— 只铺了地板 / 只刷了墙，用量导不出来 */
+      await t.click('#tabList');
+      const fs = await import('node:fs');
+      if (fs.existsSync(t.downloads))
+        for (const n of fs.readdirSync(t.downloads))
+          if (n.endsWith('.csv')) fs.rmSync(t.downloads + '/' + n, { force: true });
+      const nItems = await t.eval(`state.items.length`);
+      await t.click('#plCsv');
+      let csvPath = null;
+      const tc0 = Date.now();
+      while (Date.now() - tc0 < 20000 && !csvPath) {
+        if (fs.existsSync(t.downloads)) {
+          const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
+          if (f) csvPath = t.downloads + '/' + f;
+        }
+        if (!csvPath) await new Promise((r) => setTimeout(r, 300));
+      }
+      const csv = csvPath ? fs.readFileSync(csvPath, 'utf8') : '';
+      const oakName = await t.eval(`floorPreset('oakNatural').name`);
+      t.assert(
+        'dpb-csv-without-furniture',
+        nItems === 0 && !!csvPath && csv.indexOf('"地板","' + oakName + '"') >= 0,
+        csvPath
+          ? `家具 ${nItems} 件 · ${csvPath.split('/').pop()} 里有「地板 · ${oakName}」=${csv.indexOf('"地板","' + oakName + '"') >= 0}`
+          : '20s 内没有 CSV 下载文件'
+      );
+      await t.click('#tabInsp');
+
       await t.step('吸管开着点「摆家具」→ 吸管收起，光标不再是吸管');
       await t.click('#modeDeco');
       await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
