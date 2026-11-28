@@ -437,6 +437,19 @@ const shortStr = (v: unknown, max: number): string | null => {
   return t ? t.slice(0, max) : null;
 };
 
+/** 自定义家具的图片地址（S28b 复核 R1-01）：用户在「自定义家具」里填的值与存档里读回来的值用同一条规则（#cfAdd 也调它）。
+    放行 http(s) / file / blob / data:image 与相对路径（sofa.png、img/sofa.png）；括号、引号、空格都是合法网址里会有的（维基百科的文件名常见括号）——
+    不靠拒收防注入，渲染端（app.html cssUrl）一律加引号并转义。只丢真正的坏值：别的协议（javascript: 等）、尖括号、控制字符、
+    超长（data: 图上限 1.5MB = 存储镜像上限量级；其余 8KB）。 */
+export function imgOk(v: unknown): v is string {
+  if (!isStr(v) || !v) return false;
+  if (v.length > (/^data:/i.test(v) ? 1500000 : 8192)) return false;
+  if (/[<>\u0000-\u001f\u007f]/.test(v)) return false;
+  /* 带协议的只认这几种；不带协议的是相对路径（与 app.html 同一个文件夹里的 sofa.png 也算） */
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return /^(https?:|file:|data:image\/|blob:)/i.test(v);
+  return true;
+}
+
 /** 一条自定义目录条目：认不出 id / 宽深 → null（丢掉）；其余字段洗成合法值或删掉。 */
 export function sanitizeCustomEntry(raw: unknown): Rec | null {
   if (!isObj(raw) || !isStr(raw.id) || !ID_RE.test(raw.id)) return null;
@@ -456,13 +469,7 @@ export function sanitizeCustomEntry(raw: unknown): Rec | null {
   for (const k of ['price', 'priceCA'])
     if (isNum(raw[k]) && (raw[k] as number) >= 0 && (raw[k] as number) < 1e6) o[k] = raw[k];
   if (isStr(raw.url) && /^https?:\/\//i.test(raw.url) && raw.url.length <= 2000) o.url = raw.url;
-  o.img =
-    isStr(raw.img) &&
-    raw.img.length <= 4096 &&
-    /^(https?:|data:image\/|blob:|\.{0,2}\/|[\w-]+\/)/i.test(raw.img) &&
-    !/["'()\\<>]/.test(raw.img)
-      ? raw.img
-      : null;
+  o.img = imgOk(raw.img) ? raw.img : null;
   if (isStr(raw.note) && raw.note.length <= 400) o.note = raw.note;
   if (isStr(raw.model) && ID_RE.test(raw.model)) o.model = raw.model;
   return o;
