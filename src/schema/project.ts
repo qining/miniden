@@ -103,6 +103,8 @@ export interface Door {
   hinge?: 0 | 1;
   side?: 1 | -1;
   dark?: boolean; // 深木色（入户门）
+  /** S28-41 (b)：「加门」在实墙上开出来的那截门洞（walls[] 里的 id）；删门时门洞还是原样就一起封上。缺省 = 旧档 / 门洞不是它开的 */
+  hole?: string;
   src?: EntitySrc;
   chainIndex?: number;
   userIndex?: number;

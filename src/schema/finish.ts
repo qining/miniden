@@ -289,6 +289,13 @@ export const DOOR_RULES: Rule[] = [
   { key: 'panel', ok: inList(DOOR_PANELS), msg: '门板必须是 ' + DOOR_PANELS.join(' / '), fresh: true },
   { key: 'handle', ok: inList(DOOR_HANDLES), msg: '门把手必须是 ' + DOOR_HANDLES.join(' / '), fresh: true },
   HW,
+  /* S28-41 (b)：「加门」在实墙上开出来的那截门洞（墙段 id）；删门时一起封上。只是关联记录：指向不存在的墙段不算错（删门时自己核对） */
+  {
+    key: 'hole',
+    ok: (v) => isStr(v) && v.length > 0 && v.length <= 64,
+    msg: 'hole 必须是门洞墙段的 id（字符串）',
+    fresh: true,
+  },
 ];
 export const WINDOW_RULES: Rule[] = [
   { key: 'muntin', ok: inList(MUNTINS), msg: '窗格必须是 ' + MUNTINS.join(' / '), fresh: true },
@@ -643,6 +650,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
       panel: { enum: DOOR_PANELS.slice() },
       handle: { enum: DOOR_HANDLES.slice() },
       hw: S_HW,
+      hole: { type: 'string', minLength: 1, maxLength: 64 },
     },
     window: { muntin: { enum: MUNTINS.slice() } },
     fixture: {
