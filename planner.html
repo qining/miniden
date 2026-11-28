@@ -7484,7 +7484,10 @@ function underlayMenuUI(){
   const set=(id, on)=>{ const b=$(id); if(b) b.classList.toggle('on', !!on); };
   /* S28-22：没有原户型图 → 「叠原户型图对照」「进改户型时自动叠上」灰掉、不打勾，菜单里写明原因（以前两项都打着 ✓） */
   /* S28c 复核 R1-03：导入的户型分开写 —— 带底图的导入户型，图本来就垫在下面（以前也写「没有原户型图…导入户型图后」，和画面对不上） */
+  /* S28c 复核第 2 轮 R2-03：底图是逐层存的 —— 当前层没有、别的层有 = 照片 / 扫描件户型新加的楼层（以前落进「CAD / PDF」那句） */
+  const lvImg = docImported() && !DOC.baseImage && hasLevelsNow() && DOC.levels.some(l=>l.id!==DOC.level && !!(LV.levelContentOf(DOC, l.id)||{}).baseImage);
   const img=hasUnderlayImg(), why=img ? '' : (docImported() && DOC.baseImage) ? '这两项只用于内置户型：你导入的那张图已经垫在平面图下面（对不齐用上面的「移动底图…」）'
+    : lvImg ? '这两项只用于内置户型：这一层还没有底图（可在 文件 ▾ → 导入户型图 里放进这一层）'
     : (docImported() && !planIsBlank()) ? '这两项只用于内置户型：导入的 CAD / PDF 户型没有原户型图'
     : '这份户型没有原户型图（导入户型图后，图会直接垫在平面图下面）';   /* 示例户型 / 空白户型（空白户型在文档里也记成 imported） */
   for(const id of ['#btnUnderlay','#btnUnderlayAuto']){ const b=$(id); if(b){ b.disabled=!img; if(!b.dataset.tt) b.dataset.tt=b.title; b.title = img ? b.dataset.tt : why; } }
@@ -9564,7 +9567,10 @@ function updateWallBarFromSel_(){
       if(shOwn) wMsg('「'+roomFallbackName(r)+'」和「'+roomFallbackName(shOwn)+'」是同一块开放空间，它还没有自己的范围 ｜ 先画分区线把它分出来（右边「✎ 画分区线」：点一头的墙、再点另一头的墙）');   // S28-03
       else wMsg('房间「'+roomFallbackName(r)+'」'+(r.poly ? ' · '+fmtArea(roomArea(r)) : '')+' · 地面：'+(fp ? fp.name : '跟全屋')+
            ' · 墙面：'+(r.wallPaper && paperParse(r.wallPaper) ? '墙纸 · '+paperParse(r.wallPaper).name : wc ? paintName(wc) : '白墙')+' · '+(wins.length ? wins.length+' 扇窗' : '没有窗')+
-           (wallEdit.area==='build' ? ' ｜ 改名 · Delete = 删除这个房间的范围（名字保留）· 地板、墙色 → 装修'
+           /* S28c 复核第 2 轮 R2-01 / R2-02：提示跟删除语义一致 —— 有范围 = 删范围；没有范围的用户房间 = 整条删；没有范围的内置房间 = 没有可删的 */
+           (wallEdit.area==='build' ? ' ｜ 改名 · '+(r.poly ? 'Delete = 删除这个房间的范围（名字保留）'
+                                                   : r.src==='user' ? 'Delete = 删除这个房间（连名字'+(roomHasAnyFinish(r) ? '和装修' : '')+'一起）'
+                                                   : '还没有识别范围，没有可删的')+' · 地板、墙色 → 装修'
                                     : ' ｜ 点右边的「地面」「墙面」换材质 · 3D 里照样能改 · Esc = 取消选中'));
     } else if(wallEdit.area==='deco'){
       // S28-60：装修什么都没选 = 装修自己的提示（以前落进「房间范围」工具的说明，和模式条上的说法是两套）
@@ -9978,7 +9984,10 @@ function roomHasAnyFinish(r){ return !!r && roomFinishKeys().some(k=>r[k]!=null)
 function deleteSel(){
   const s=wallEdit.sel; if(!s) return;
   if(s.kind==='face'){ wMsg('单面墙删不了：要去掉这面墙的单独设置，点右边「清除单独设置（回到跟房间）」', true); return; }   // S28-41：不进撤销环
-  if(wallEdit.area==='deco' && s.kind==='room'){ wMsg('装修里不删房间：要清掉这间的装修，点右边「清除这个房间的装修」；删房间范围到「改户型」里', true);
+  if(wallEdit.area==='deco' && s.kind==='room'){
+    /* S28c 复核第 2 轮 R2-04：这间没有装修时「清除这个房间的装修」是隐藏的 —— 不叫用户去点它 */
+    wMsg(roomHasAnyFinish(selRoom()) ? '装修里不删房间：要清掉这间的装修，点右边「清除这个房间的装修」；删房间范围到「改户型」里'
+                                     : '装修里不删房间（这间也还没有装修可清）；删房间范围到「改户型」里', true);
     /* S28c 复核 R1-02：检视面板长的时候这个按钮在首屏之外 —— 提示叫用户点它，就把它滚进视野 */
     { const cb=$('#rmDecoClear'); if(cb && cb.style.display!=='none' && cb.scrollIntoView) cb.scrollIntoView({block:'nearest'}); }
     return; }   // S28-41 (a)
@@ -25209,7 +25218,9 @@ $('#wLenApply').onclick=()=>{ applyLenEdit(); };
    再点「按选中这段的真实长度缩放整张图」只会说「输入的长度和现在一样」—— 真实键鼠永远走不到整图缩放）。
    现在只有回车 / 「改这段」提交；键入时提示行说清两条路；Esc = 放弃键入（框回到当前长度） */
 $('#wLen').oninput=()=>{ if(!wallEdit.sel) return;
-  wMsg('长度改成 '+($('#wLen').value||'—')+' '+$('#wLenU').textContent+'：回车或点「改这段」= 只改这一段'+(docImported() ? ' ｜ 或「⋯ → 按选中这段的真实长度缩放整张图」= 整张图按它缩放' : '')); };
+  /* S28c 复核第 2 轮 S28c-R2-02：用和框的标签同一个词（选中窗时标签是「宽」） */
+  const isW = /^\s*宽/.test((($('#wLen').closest('label')||{}).firstChild||{}).textContent||'');
+  wMsg((isW ? '宽' : '长度')+'改成 '+($('#wLen').value||'—')+' '+$('#wLenU').textContent+'：回车或点「改这段」= 只改这'+(isW ? '扇窗' : '一段')+(docImported() ? ' ｜ 或「⋯ → 按选中这段的真实长度缩放整张图」= 整张图按它缩放' : '')); };
 $('#wLen').onkeydown=(ev)=>{ if(ev.key==='Enter'){ ev.preventDefault(); applyLenEdit(); } };
 $('#calBtn').onclick=()=>{ armRescale(); $('#calBtn').blur(); };
 $('#dEndBtn').onclick=()=>{ $('#dEndBtn').blur();
@@ -27602,12 +27613,15 @@ function inspBuildUI(){
   const del=$('#wDelete');
   acts.style.display = s && (wallEdit.area!=='deco' || kind==='fx' || kind==='run' || kind==='zone') ? 'flex' : 'none';
   { const dl=$('#decoDimLink'); if(dl) dl.style.display = wallEdit.area==='deco' && (kind==='door' || isWin) ? '' : 'none'; }
-  del.textContent = '删除这'+(isWin ? '扇窗' : kind==='door' ? '扇门' : kind==='w' ? '段墙' : kind==='room' ? ((selRoom()||{}).poly ? '个房间的范围' : '个房间') : kind==='stair' ? '部楼梯' : kind==='outlet' ? '个点位' : kind==='run' ? '段台面' : kind==='fx' ? '个洁具' : kind==='zone' ? '条分区线' : '个')+' ';
+  del.textContent = '删除这'+(isWin ? '扇窗' : kind==='door' ? '扇门' : kind==='w' ? '段墙' : kind==='room' ? ((selRoom()||{}).poly || (selRoom()||{}).src!=='user' ? '个房间的范围' : '个房间') : kind==='stair' ? '部楼梯' : kind==='outlet' ? '个点位' : kind==='run' ? '段台面' : kind==='fx' ? '个洁具' : kind==='zone' ? '条分区线' : '个')+' ';
   { const k=document.createElement('span'); k.className='kbd'; k.textContent='Del'; del.appendChild(k); }
   // QA Q16（§2.7.9）：原有的洁具不能删 —— 按钮直接灰掉并说清，不要点了才报错
   const fxLocked = kind==='fx' && so && so.src!=='user';
   del.disabled = !!fxLocked; del.title = fxLocked ? '原有的洁具不能删（自己放的可以删）' : '';
   if(fxLocked) del.firstChild.textContent='原有的洁具不能删 ';
+  /* S28c 复核第 2 轮 R2-02：没有范围的内置房间按 Delete 会被拒（它是户型的一部分）—— 按钮同 fxLocked 一样灰掉并写明原因 */
+  { const rr = kind==='room' ? selRoom() : null;
+    if(rr && !rr.poly && rr.src!=='user'){ del.disabled=true; del.title='「'+roomFallbackName(rr)+'」还没有识别范围，没有可删的（户型自带的房间不能整个删）'; del.firstChild.textContent='没有范围可删 '; } }
   refreshShadows();
 }
 $('#modeFurn').onclick=()=>{ $('#modeFurn').blur(); commitPendingDraw(); if(wallEdit.on) setWallEdit(false); };   // 回到摆家具 = 退出装修 / 改户型
