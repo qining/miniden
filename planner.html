@@ -7483,7 +7483,10 @@ for(const id of ['btnImportAny','btnImportDxf','btnImportPdf','btnImportImg','bt
 function underlayMenuUI(){
   const set=(id, on)=>{ const b=$(id); if(b) b.classList.toggle('on', !!on); };
   /* S28-22：没有原户型图 → 「叠原户型图对照」「进改户型时自动叠上」灰掉、不打勾，菜单里写明原因（以前两项都打着 ✓） */
-  const img=hasUnderlayImg(), why=img ? '' : '这份户型没有原户型图（导入户型图后，图会直接垫在平面图下面）';
+  /* S28c 复核 R1-03：导入的户型分开写 —— 带底图的导入户型，图本来就垫在下面（以前也写「没有原户型图…导入户型图后」，和画面对不上） */
+  const img=hasUnderlayImg(), why=img ? '' : (docImported() && DOC.baseImage) ? '这两项只用于内置户型：你导入的那张图已经垫在平面图下面（对不齐用上面的「移动底图…」）'
+    : (docImported() && !planIsBlank()) ? '这两项只用于内置户型：导入的 CAD / PDF 户型没有原户型图'
+    : '这份户型没有原户型图（导入户型图后，图会直接垫在平面图下面）';   /* 示例户型 / 空白户型（空白户型在文档里也记成 imported） */
   for(const id of ['#btnUnderlay','#btnUnderlayAuto']){ const b=$(id); if(b){ b.disabled=!img; if(!b.dataset.tt) b.dataset.tt=b.title; b.title = img ? b.dataset.tt : why; } }
   { const n=$('#underlayNoImg'); if(n){ n.textContent=why; n.style.display = img ? 'none' : ''; } }
   set('#btnUnderlay', img && showUnderlay); set('#btnTrace', showTrace);
@@ -9975,7 +9978,10 @@ function roomHasAnyFinish(r){ return !!r && roomFinishKeys().some(k=>r[k]!=null)
 function deleteSel(){
   const s=wallEdit.sel; if(!s) return;
   if(s.kind==='face'){ wMsg('单面墙删不了：要去掉这面墙的单独设置，点右边「清除单独设置（回到跟房间）」', true); return; }   // S28-41：不进撤销环
-  if(wallEdit.area==='deco' && s.kind==='room'){ wMsg('装修里不删房间：要清掉这间的装修，点右边「清除这个房间的装修」；删房间范围到「改户型」里', true); return; }   // S28-41 (a)
+  if(wallEdit.area==='deco' && s.kind==='room'){ wMsg('装修里不删房间：要清掉这间的装修，点右边「清除这个房间的装修」；删房间范围到「改户型」里', true);
+    /* S28c 复核 R1-02：检视面板长的时候这个按钮在首屏之外 —— 提示叫用户点它，就把它滚进视野 */
+    { const cb=$('#rmDecoClear'); if(cb && cb.style.display!=='none' && cb.scrollIntoView) cb.scrollIntoView({block:'nearest'}); }
+    return; }   // S28-41 (a)
   if(s.kind==='kitchen'){ wMsg('户型自带的厨房删不了（它是户型的一部分）｜ 柜门、台面、吊柜在右边换', true); return; }   // S28-41 (c)：以前落进通用分支 —— 撤销 +1、文档不变、提示「已删除」
   if(wallEdit.area==='deco' && ['w','door','p'].includes(s.kind)){ wMsg('装修里只改外观：删掉门窗要到「改户型」里', true); return; }   // UX X57
   if(!selAlive(s)){
@@ -10002,13 +10008,21 @@ function deleteSel(){
        再用「房间」工具点这块地方（或装修左栏点这一行）就全部回来。以前内置房间清 poly + floor + wallColor、留下另外半套；
        用户房间整条删掉（装修一起没了）。没名字也没装修的用户房间照旧整条删（不留空壳）；还没有范围的 = 没东西可删，不进撤销环 */
     const r=effRooms().find(x=>x.id===s.id);
-    if(r && !r.poly && !(r.src==='user' && !r.label && !roomHasAnyFinish(r))){ wMsg('「'+roomFallbackName(r)+'」还没有识别范围，没有可删的', true); return; }
+    /* S28c 复核 R1-01：范围已经删掉的用户房间（名字 / 装修留着）再按一次 Delete = 整条删掉（一步撤销），
+       否则起过名字的用户房间就成了删不掉的标签。内置房间没有范围时照旧拒删（它是户型的一部分） */
+    const whole = r && r.src==='user' && (!r.poly || (!r.label && !roomHasAnyFinish(r)));
+    if(r && !r.poly && !whole){ wMsg('「'+roomFallbackName(r)+'」还没有识别范围，没有可删的', true); return; }
     pushUndo('del:'+s.id, true);
     let m='';
-    if(r && r.src==='user' && !r.label && !roomHasAnyFinish(r)){ DOC.rooms=effRooms().filter(x=>x.id!==s.id); m='已删除房间「'+roomFallbackName(r)+'」'; }
-    else if(r){ delete r.poly; m='已删除「'+roomFallbackName(r)+'」的范围（名字'+(roomHasAnyFinish(r) ? '和装修' : '')+'留着：再用「房间」工具点这块地方就回来）'; }
+    if(whole){ DOC.rooms=effRooms().filter(x=>x.id!==s.id);
+      m='已删除房间「'+roomFallbackName(r)+'」'+(roomHasAnyFinish(r) ? '（连同装修）' : '')+(r.poly ? '' : ' ｜ '+modKey()+'Z 撤回'); }
+    else if(r){ delete r.poly; m='已删除「'+roomFallbackName(r)+'」的范围（名字'+(roomHasAnyFinish(r) ? '和装修' : '')+'留着：再用「房间」工具点这块地方就回来）'
+      + (r.src==='user' ? ' ｜ 再按一次 Delete = 连名字'+(roomHasAnyFinish(r) ? '和装修' : '')+'整个删掉' : ''); }
+    /* 用户房间删完范围后选中留在它身上：没有范围的房间在平面上点不中（一点就重新识别出范围），
+       不留选中的话「再按一次 Delete 整个删掉」这条路走不到（R1-01） */
+    const keep = !whole && r && r.src==='user';
     // 先刷新工具条再写提示：反过来的话工具条刷新会用默认提示把它盖掉（删完看不到任何确认）
-    wallEdit.sel=null; geoChanged(); updateWallBarFromSel(); if(m) wMsg(m); return;
+    wallEdit.sel = keep ? {kind:'room', id:r.id} : null; geoChanged(); updateWallBarFromSel(); if(m) wMsg(m); return;
   }
   if(s.kind==='outlet'){
     const o0kind=(effOutlets().find(x=>x.id===s.id)||{}).kind;
@@ -10043,7 +10057,7 @@ function deleteSel(){
   if(s.kind==='w' && isWinEnt(e)){   // W12：开在墙上的窗删掉 = 墙封回去（不留洞）
     const k=closeWindowInWall(e);
     if(k){ wallEdit.sel={kind:'w', id:k.id}; geoChanged(); updateWallBarFromSel();
-      wMsg('已删除窗：墙封上了（想留个洞：Ctrl+Z 撤回，再把这一截的「类型」改成「通道（不装门）」）'); return; }
+      wMsg('已删除窗：墙封上了（想留个洞：'+modKey()+'Z 撤回，再把这一截的「类型」改成「通道（不装门）」）'); return; }
   }
   if(s.kind==='door'){
     /* S28-41 (b)：「加门」点在实墙上会先开一个门洞（ent.hole 记着那截门洞）。删这扇门时门洞还是它开出来的样子（同宽同位置）→ 一起封上，
@@ -27588,7 +27602,7 @@ function inspBuildUI(){
   const del=$('#wDelete');
   acts.style.display = s && (wallEdit.area!=='deco' || kind==='fx' || kind==='run' || kind==='zone') ? 'flex' : 'none';
   { const dl=$('#decoDimLink'); if(dl) dl.style.display = wallEdit.area==='deco' && (kind==='door' || isWin) ? '' : 'none'; }
-  del.textContent = '删除这'+(isWin ? '扇窗' : kind==='door' ? '扇门' : kind==='w' ? '段墙' : kind==='room' ? '个房间的范围' : kind==='stair' ? '部楼梯' : kind==='outlet' ? '个点位' : kind==='run' ? '段台面' : kind==='fx' ? '个洁具' : kind==='zone' ? '条分区线' : '个')+' ';
+  del.textContent = '删除这'+(isWin ? '扇窗' : kind==='door' ? '扇门' : kind==='w' ? '段墙' : kind==='room' ? ((selRoom()||{}).poly ? '个房间的范围' : '个房间') : kind==='stair' ? '部楼梯' : kind==='outlet' ? '个点位' : kind==='run' ? '段台面' : kind==='fx' ? '个洁具' : kind==='zone' ? '条分区线' : '个')+' ';
   { const k=document.createElement('span'); k.className='kbd'; k.textContent='Del'; del.appendChild(k); }
   // QA Q16（§2.7.9）：原有的洁具不能删 —— 按钮直接灰掉并说清，不要点了才报错
   const fxLocked = kind==='fx' && so && so.src!=='user';
