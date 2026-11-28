@@ -450,8 +450,10 @@ export function imgOk(v: unknown): v is string {
   return true;
 }
 
-/** 一条自定义目录条目：认不出 id / 宽深 → null（丢掉）；其余字段洗成合法值或删掉。 */
-export function sanitizeCustomEntry(raw: unknown): Rec | null {
+/** 一条自定义目录条目：认不出 id / 宽深 → null（丢掉）；其余字段洗成合法值或删掉。
+    S28b 复核第 2 轮 N1：fix（可选）记下「整条留着、但被删掉 / 夹值 / 换成缺省」的字段数 —— 文件里有这个字段、而洗完的值和它不一样才算一处
+    （缺省补上的不算：没写颜色就用缺省色不是「认不出」）。名字 / 分类只是去掉首尾空格不算。 */
+export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | null {
   if (!isObj(raw) || !isStr(raw.id) || !ID_RE.test(raw.id)) return null;
   const w = clampCm(raw.w, null),
     d = clampCm(raw.d, null);
@@ -472,51 +474,79 @@ export function sanitizeCustomEntry(raw: unknown): Rec | null {
   o.img = imgOk(raw.img) ? raw.img : null;
   if (isStr(raw.note) && raw.note.length <= 400) o.note = raw.note;
   if (isStr(raw.model) && ID_RE.test(raw.model)) o.model = raw.model;
+  if (fix) {
+    const has = (k: string) => raw[k] !== undefined && raw[k] !== null && raw[k] !== '';
+    for (const k of ['w', 'd', 'h', 'color', 'kind', 'price', 'priceCA', 'url', 'img', 'note', 'model'])
+      if (has(k) && o[k] !== raw[k]) fix.n++;
+    for (const k of ['cat', 'name'] as const) {
+      const v = raw[k];
+      if (has(k) && (!isStr(v) || !v.trim() || v.trim() !== o[k])) fix.n++;
+    }
+  }
   return o;
 }
 
-/** 自定义目录：丢掉 null / 认不出的、同 id 只留第一条。返回 {list, dropped}。 */
-export function sanitizeCustomCat(raw: unknown): { list: Rec[]; dropped: number } {
+/** 自定义目录：丢掉 null / 认不出的、同 id 只留第一条。返回 {list, dropped, fixed}（fixed = 整条留着但洗掉 / 夹值的字段数，N1）。 */
+export function sanitizeCustomCat(raw: unknown): { list: Rec[]; dropped: number; fixed: number } {
   const arr = Array.isArray(raw) ? raw : [];
   const list: Rec[] = [];
   const seen = new Set<string>();
+  let fixed = 0;
   for (const c of arr) {
-    const e = sanitizeCustomEntry(c);
+    const fix = { n: 0 };
+    const e = sanitizeCustomEntry(c, fix);
     if (!e || seen.has(e.id as string)) continue;
     seen.add(e.id as string);
     list.push(e);
+    fixed += fix.n;
   }
-  return { list, dropped: arr.length - list.length };
+  return { list, dropped: arr.length - list.length, fixed };
 }
 
-/** 已摆的家具：没有坐标的丢掉（放不回图上）；uid 坏了 / 重复就重新编一个（不丢这件）；
-    ref 必须是合法 id，custom 走自定义条目的洗法，颜色必须 #hex。 */
-export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number } {
+/** 已摆的家具：没有坐标的丢掉（放不回图上）；uid 坏了 / 重复就重新编一个（不丢这件，也不算「认不出」：编号是内部的）；
+    ref 必须是合法 id，custom 走自定义条目的洗法，颜色必须 #hex。fixed = 被删掉 / 改写的字段数（N1）。 */
+export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fixed: number } {
   const arr = Array.isArray(raw) ? raw : [];
   const list: Rec[] = [];
   const used = new Set<number>();
   const renumber: Rec[] = [];
+  const fix = { n: 0 };
   for (const it of arr) {
     if (!isObj(it) || !isNum(it.x) || !isNum(it.y)) continue;
     const o: Rec = { ...it };
     if (!isNum(o.uid) || used.has(o.uid as number)) renumber.push(o);
     else used.add(o.uid as number);
-    if (o.ref !== undefined && !(isStr(o.ref) && ID_RE.test(o.ref))) delete o.ref;
+    if (o.ref !== undefined && !(isStr(o.ref) && ID_RE.test(o.ref))) {
+      delete o.ref;
+      fix.n++;
+    }
     if (o.custom !== undefined) {
-      const c = isObj(o.custom) ? sanitizeCustomEntry({ id: 'custom', ...o.custom }) : null;
+      const c = isObj(o.custom) ? sanitizeCustomEntry({ id: 'custom', ...o.custom }, fix) : null;
       if (c) {
         delete c.id;
         o.custom = c;
-      } else delete o.custom;
+      } else {
+        delete o.custom;
+        fix.n++;
+      }
     }
-    if (o.color !== undefined && !hexOk(o.color)) delete o.color;
-    if (o.rot !== undefined && !isNum(o.rot)) o.rot = 0;
-    if (o.lv !== undefined && !(isStr(o.lv) && o.lv.length <= 64)) delete o.lv;
+    if (o.color !== undefined && !hexOk(o.color)) {
+      delete o.color;
+      fix.n++;
+    }
+    if (o.rot !== undefined && !isNum(o.rot)) {
+      o.rot = 0;
+      fix.n++;
+    }
+    if (o.lv !== undefined && !(isStr(o.lv) && o.lv.length <= 64)) {
+      delete o.lv;
+      fix.n++;
+    }
     list.push(o);
   }
   let next = Math.max(0, ...used) + 1;
   for (const o of renumber) o.uid = next++;
-  return { list, dropped: arr.length - list.length };
+  return { list, dropped: arr.length - list.length, fixed: fix.n };
 }
 
 /* =====================================================================

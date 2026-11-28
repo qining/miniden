@@ -213,6 +213,31 @@ export function mergeRegistry(base: PlanRegistry, mine: PlanRegistry, disk: Plan
   return { v: PLANS_SCHEMA, active, plans: out };
 }
 
+/** S28b 复核第 2 轮 R2-01：撤销 / 重做时注册表怎么回去。快照里的注册表是拍快照那一刻这一页的视角 ——
+    整份采用它，就把之后别的标签页新建的户型从列表里抹掉（存档成了孤儿）、别的页改的名字也被改回去。
+    撤销环里跨户型的只有「新建空白 / 导入 / 恢复 / 复制」这一类（切户型、删户型、改名都不进撤销环），
+    所以只把这一步真正涉及的成员变化套到当前注册表上，其余条目一律保持当前值：
+      · from 不在快照里（撤销新建）→ 从当前注册表里去掉 from（内置不去）；
+      · to 不在当前注册表里、而 from 在快照里（重做新建）→ 把快照里 to 那一条加回来；
+        撤销方向上 to 不见了 = 别的标签页删了它 → 不复活；
+      · active = to（在的话）；名字 / 计数 / 时间都用当前的。
+    from === to（同一份户型里的撤销）= 注册表除 active 外原样不动。 */
+export function undoRegistry(cur: PlanRegistry, snap: PlanRegistry, from: string, to: string): PlanRegistry {
+  let plans = cur.plans;
+  if (from !== to) {
+    const fromP = planById(cur, from);
+    if (!hasPlan(snap, from) && fromP && fromP.origin !== 'builtin') plans = plans.filter((p) => p.id !== from);
+    const toSnap = planById(snap, to);
+    if (!plans.some((p) => p.id === to) && toSnap && hasPlan(snap, from)) plans = [...plans, toSnap];
+  }
+  let active = plans.some((p) => p.id === to) ? to : cur.active;
+  if (!plans.some((p) => p.id === active)) {
+    const b = plans.find((p) => p.origin === 'builtin') || plans[0];
+    active = b ? b.id : '';
+  }
+  return { v: PLANS_SCHEMA, active, plans };
+}
+
 /** 只更新时间/计数（切回去看一眼也算「最近用过」）。 */
 export function touchPlan(
   reg: PlanRegistry,
