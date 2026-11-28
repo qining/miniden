@@ -16509,6 +16509,837 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 64. S28b 户型与存档（research/17 §3.4）：多标签页修订号（S28-04）、导入闸门与 XSS（S28-25）、
+       币种与汇率（S28-26）、户型上限（S28-28）、恢复语义（S28-29 / S28-49）、方案说明与复制户型（S28-34）、
+       新建 / 导入的户型不带内置阳台（E1） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p64Builtin = PLAN_ID,
+        p64Plans = PLAN_REG.plans.length;
+      toast('', 1);
+      const toasts64 = [];
+      const tObs64 = new MutationObserver(() => toasts64.push(Q('#toast').textContent));
+      tObs64.observe(Q('#toast'), { childList: true, characterData: true, subtree: true });
+      const lastToast64 = () => toasts64[toasts64.length - 1] || '';
+      const furn64 = CATALOG.find((c) => !isLight(c) && c.kind !== 'rug' && c.w < 120 && c.d < 120).id;
+      const lsRaw = (k) => localStorage.getItem(k);
+      const errs64 = () => window.__ERRS.length;
+      /* 真实的文件选择器那条路：把文件塞进 input、派发 change（与拖文件进来的处理器同一条路），等 f.text() */
+      const pickFile64 = async (sel, name, text) => {
+        const f = new File([text], name, { type: 'application/json' });
+        const dt = new DataTransfer();
+        dt.items.add(f);
+        const inp = Q(sel);
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let i = 0; i < 6; i++) await tick();
+      };
+      /* 从备份恢复：选文件 → 确认框 → 点「确定」 */
+      const restore64 = async (text) => {
+        await pickFile64('#fileDoc', 'backup64.json', text);
+        for (let i = 0; i < 40 && Q('#docModal').style.display !== 'flex'; i++) await tick(); // f.text() 是异步的：等确认框出来
+        const info = Q('#docModal').style.display === 'flex' ? Q('#docInfo').textContent : '';
+        if (Q('#docModal').style.display === 'flex') Q('#docOk').click();
+        for (let i = 0; i < 4; i++) await tick();
+        return info;
+      };
+      const delPlan64 = async (id) => {
+        if (!PLANS.hasPlan(PLAN_REG, id)) return;
+        if (PLAN_ID !== id) switchPlan(id, true);
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      };
+      const box64 = (X, Y, W, H) => {
+        const wd = cmToWd(15);
+        pushUserWall(X, Y, X + W, Y, 'w', wd);
+        pushUserWall(X + W, Y, X + W, Y + H, 'w', wd);
+        pushUserWall(X + W, Y + H, X, Y + H, 'w', wd);
+        pushUserWall(X, Y + H, X, Y, 'w', wd);
+        geoChanged();
+      };
+
+      /* 64.1 S28-04：存档带修订号。另一个标签页在同一份户型里存过档（共享的 localStorage 里修订号变了）→
+         这一页立刻提示「在另一个标签页里改过 · 重新载入」，之后的写入被拒（不盖掉那边的），顶栏也不再写「已自动保存」 */
+      let p64a = null;
+      try {
+        Q('#btnPlanNew').click();
+        await tick();
+        p64a = PLAN_ID;
+        const rk = PLANS.revKeyFor(p64a);
+        addItem(furn64);
+        await tick();
+        const rev1 = lsRaw(rk);
+        const mine = lsRaw(ITEMS_KEY);
+        const other = JSON.parse(mine);
+        other.items = other.items.concat([{ uid: 9999, ref: furn64, x: 2, y: 2, rot: 0 }]);
+        const otherRaw = JSON.stringify(other);
+        localStorage.setItem(ITEMS_KEY, otherRaw);
+        localStorage.setItem(rk, '99.othertab');
+        window.dispatchEvent(new StorageEvent('storage', { key: rk, oldValue: rev1, newValue: '99.othertab' }));
+        await tick();
+        const bar = Q('#staleBar');
+        const barTxt = bar && getComputedStyle(bar).display !== 'none' ? bar.textContent : '';
+        addItem(furn64);
+        await tick();
+        saveGeo();
+        await tick();
+        const kept = lsRaw(ITEMS_KEY) === otherRaw && lsRaw(rk) === '99.othertab';
+        const ss = Q('#saveState .t').textContent;
+        T(
+          'pb-s28b-04-rev-refuse',
+          !!rev1 && /在另一个标签页里改过/.test(barTxt) && /重新载入/.test(barTxt) && kept && !/已(自动)?保存/.test(ss),
+          '修订号 ' + rev1 + ' · 提示=' + barTxt + ' · 那边的存档留着=' + kept + ' · 顶栏=' + ss
+        );
+        /* 切到别的户型再切回来：这一页对这份户型的缓存是旧的（修订号在那之后变过）→ 照样过期、照样不写 —— 不拿旧缓存配新修订号把那边盖掉；
+           切到别的户型时提示收起（过期只针对那一份） */
+        switchPlan(p64Builtin, true);
+        await tick();
+        const offElsewhere = !Q('#staleBar') || getComputedStyle(Q('#staleBar')).display === 'none';
+        switchPlan(p64a, true);
+        await tick();
+        addItem(furn64);
+        await tick();
+        const stillKept = lsRaw(ITEMS_KEY) === otherRaw && lsRaw(rk) === '99.othertab';
+        const barBack = !!Q('#staleBar') && getComputedStyle(Q('#staleBar')).display !== 'none';
+        T(
+          'pb-s28b-04-rev-stays-stale',
+          offElsewhere && stillKept && barBack,
+          '切到别的户型收起=' + offElsewhere + ' · 切回来仍提示=' + barBack + ' · 那边的存档仍留着=' + stillKept
+        );
+      } catch (e) {
+        T('pb-s28b-04-rev-refuse', false, 'EXC ' + e.message);
+      }
+      /* 64.2 S28-04：注册表也是整份写的 —— 另一个标签页新建的户型，不能因为这一页改了个名就从列表里消失 */
+      try {
+        const reg = JSON.parse(lsRaw(PLANS.PLANS_KEY));
+        reg.plans.push({
+          id: 'pother64tab',
+          name: '另一页新建的户型',
+          origin: 'blank',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        localStorage.setItem(PLANS.PLANS_KEY, JSON.stringify(reg));
+        Q('#planName').value = '改个名 64';
+        applyPlanRename();
+        await tick();
+        const after = JSON.parse(lsRaw(PLANS.PLANS_KEY));
+        T(
+          'pb-s28b-04-registry-merge',
+          after.plans.some((p) => p.id === 'pother64tab') && after.plans.some((p) => p.name === '改个名 64'),
+          '列表：' + after.plans.map((p) => p.name).join('、')
+        );
+        if (PLANS.hasPlan(PLAN_REG, 'pother64tab')) {
+          PLAN_REG = PLANS.removePlan(PLAN_REG, 'pother64tab');
+          saveRegistry();
+        }
+        T(
+          'pb-s28b-04-registry-merge-delete',
+          !JSON.parse(lsRaw(PLANS.PLANS_KEY)).plans.some((p) => p.id === 'pother64tab'),
+          '这一页删掉的不被合并回来'
+        );
+      } catch (e) {
+        T('pb-s28b-04-registry-merge', false, 'EXC ' + e.message);
+      }
+
+      /* 64.3 S28-25：导入闸门。一份带房间范围、台面吊柜、自定义目录的空白户型做底，导出完整备份，逐个改坏再走「从备份恢复」 */
+      let base64 = null;
+      try {
+        await delPlan64(p64a);
+        Q('#btnPlanNew').click();
+        await tick();
+        const fp = floorPts();
+        const X =
+            Math.min.apply(
+              null,
+              fp.map((p) => p[0])
+            ) + 1,
+          Y =
+            Math.min.apply(
+              null,
+              fp.map((p) => p[1])
+            ) + 1;
+        box64(X, Y, 16, 10);
+        const r = pickRoomAt(X + 8, Y + 5);
+        r.label = '卧室';
+        r.wallColor = '#cfd1cd';
+        DOC.runs.push({
+          id: 'run_t64',
+          path: [
+            [X + 1, Y + 0.4],
+            [X + 7, Y + 0.4],
+          ],
+          depth: 2,
+          topH: 2.95,
+          upper: { h: 70, gap: 50 },
+          src: 'user',
+        });
+        geoChanged();
+        addItem(furn64);
+        await tick();
+        base64 = PLAN_ID;
+        const bk = exportBackupJSON();
+        const variants = [
+          ['faces-no-b', (d) => (d.doc.rooms[0].faces = [{ a: [1, 1] }]), (D) => !D.rooms[0].faces],
+          ['faces-string', (d) => (d.doc.rooms[0].faces = 'x'), (D) => !D.rooms[0].faces],
+          ['hw-bad', (d) => (d.doc.rooms[0].hw = 'zzz'), (D) => D.rooms[0].hw === undefined],
+          [
+            'upper-h-nan',
+            (d) => (d.doc.runs.find((q) => q.id === 'run_t64').upper.h = 'abc'),
+            (D) => !(D.runs.find((q) => q.id === 'run_t64') || {}).upper,
+          ],
+        ];
+        for (const [nm, bad, ok] of variants) {
+          const d = JSON.parse(bk);
+          bad(d);
+          const e0 = errs64(),
+            pid0 = PLAN_ID;
+          const info = await restore64(JSON.stringify(d));
+          let sel = true;
+          if (nm === 'hw-bad' && PLAN_ID !== pid0) {
+            try {
+              enterArea('deco');
+              await tick();
+              wallEdit.sel = { kind: 'room', id: DOC.rooms[0].id };
+              updateWallBarFromSel();
+              await tick();
+              setWallEdit(false);
+              await tick();
+            } catch (e) {
+              sel = false;
+            }
+          }
+          T(
+            'pb-s28b-25-import-' + nm,
+            PLAN_ID !== pid0 && ok(DOC) && errs64() === e0 && sel && /认不出/.test(info),
+            '换到新户型=' +
+              (PLAN_ID !== pid0) +
+              ' · 坏值洗掉=' +
+              ok(DOC) +
+              ' · 新异常 ' +
+              (errs64() - e0) +
+              ' · 确认框=' +
+              info.slice(0, 120)
+          );
+          if (PLAN_ID !== pid0) await delPlan64(PLAN_ID);
+          if (PLAN_ID !== base64) switchPlan(base64, true);
+          await tick();
+        }
+        /* customCat 里有 null、名字里带 <img onerror>：从备份恢复 → 不崩、不执行、刷新（重新读存档）后也不执行 */
+        {
+          const d = JSON.parse(bk);
+          const xssName = '<img src=x onerror="window.__xss=1">';
+          d.furniture.customCat = [
+            null,
+            {
+              id: 'custom_x64',
+              cat: '自定义',
+              name: xssName,
+              w: 50,
+              d: 50,
+              h: 50,
+              color: '#123456',
+              kind: 'box',
+              price: 0,
+            },
+          ];
+          d.furniture.items = d.furniture.items.concat([{ uid: 77, ref: 'custom_x64', x: X + 4, y: Y + 4, rot: 0 }]);
+          const e0 = errs64(),
+            pid0 = PLAN_ID;
+          await restore64(JSON.stringify(d));
+          for (let i = 0; i < 4; i++) await tick();
+          const card = [...document.querySelectorAll('#catList .catCard .nm2')].find((n) => n.textContent === xssName);
+          let reload = true;
+          try {
+            load();
+            buildCatalog();
+            for (let i = 0; i < 4; i++) await tick();
+          } catch (e) {
+            reload = false;
+          }
+          T(
+            'pb-s28b-25-restore-xss-null',
+            PLAN_ID !== pid0 &&
+              window.__xss === undefined &&
+              !!card &&
+              reload &&
+              !state.customCat.some((c) => !c) &&
+              errs64() === e0,
+            '__xss=' +
+              window.__xss +
+              ' · 卡片按原文显示=' +
+              !!card +
+              ' · 重新读存档=' +
+              reload +
+              ' · null 留着=' +
+              state.customCat.some((c) => !c) +
+              ' · 新异常 ' +
+              (errs64() - e0)
+          );
+          if (PLAN_ID !== pid0) await delPlan64(PLAN_ID);
+          if (PLAN_ID !== base64) switchPlan(base64, true);
+          await tick();
+        }
+        /* 导入方案（另一条路）：同样的坏目录 */
+        {
+          const e0 = errs64();
+          const file = {
+            name: '坏方案',
+            items: [
+              {
+                uid: 1,
+                ref: 'custom_y64',
+                x: X + 3,
+                y: Y + 3,
+                rot: 0,
+                color: '#abc"><img src=x onerror="window.__xss=3">',
+              },
+            ],
+            customCat: [
+              null,
+              {
+                id: 'custom_y64',
+                cat: '<b>自定义</b>',
+                name: '<img src=x onerror="window.__xss=2">',
+                w: 60,
+                d: 40,
+                h: 40,
+                color: 'red"><img src=x onerror="window.__xss=4">',
+                kind: 'box',
+              },
+            ],
+          };
+          const nL = LAY.list.length,
+            nC = state.customCat.length;
+          await pickFile64('#fileJson', 'bad64.json', JSON.stringify(file));
+          for (let i = 0; i < 40 && LAY.list.length === nL && state.customCat.length === nC; i++) await tick();
+          refresh();
+          updatePlacedList();
+          await tick();
+          T(
+            'pb-s28b-25-layout-xss-null',
+            window.__xss === undefined &&
+              !state.customCat.some((c) => !c) &&
+              errs64() === e0 &&
+              !document.querySelector('#catList img, #placedList img'),
+            '__xss=' + window.__xss + ' · 新异常 ' + (errs64() - e0) + ' · 自定义目录 ' + state.customCat.length
+          );
+        }
+        /* 已有的旧存档先洗再判断：坏的 faces 不让整份存档「读不动」，也不把它删掉 */
+        {
+          const d = JSON.parse(STORE.get(DOC_KEY));
+          d.rooms[0].faces = 'x';
+          d.rooms[0].hw = 'zzz';
+          STORE.set(DOC_KEY, JSON.stringify(d));
+          const D = loadDoc();
+          T(
+            'pb-s28b-25-old-archive-cleaned',
+            !docArchiveUnreadable &&
+              D.walls.length === DOC.walls.length &&
+              !D.rooms[0].faces &&
+              D.rooms[0].hw === undefined &&
+              D.rooms[0].wallColor === '#cfd1cd',
+            '读不动=' +
+              docArchiveUnreadable +
+              ' · 墙 ' +
+              D.walls.length +
+              ' · faces=' +
+              JSON.stringify(D.rooms[0].faces) +
+              ' · hw=' +
+              D.rooms[0].hw
+          );
+          docArchiveUnreadable = false;
+          saveGeo();
+        }
+        /* 事务式：导入途中建图失败 → 回滚（当前户型、注册表、存档都不动） */
+        {
+          const ob = build2D;
+          let armed = true;
+          build2D = function () {
+            if (armed) {
+              armed = false;
+              throw new Error('boom64');
+            }
+            return ob.apply(this, arguments);
+          };
+          const reg0 = PLANS.serializeRegistry(PLAN_REG),
+            pid0 = PLAN_ID,
+            keys0 = Object.keys(localStorage).filter((k) => /^planner_(doc_v1|v1):/.test(k)).length;
+          await restore64(bk);
+          build2D = ob;
+          const keys1 = Object.keys(localStorage).filter((k) => /^planner_(doc_v1|v1):/.test(k)).length;
+          T(
+            'pb-s28b-25-import-rollback',
+            PLAN_ID === pid0 &&
+              PLANS.serializeRegistry(PLAN_REG) === reg0 &&
+              keys1 === keys0 &&
+              /导入失败/.test(lastToast64()),
+            '户型没换=' +
+              (PLAN_ID === pid0) +
+              ' · 注册表不变=' +
+              (PLANS.serializeRegistry(PLAN_REG) === reg0) +
+              ' · 存档键 ' +
+              keys0 +
+              '→' +
+              keys1 +
+              ' · ' +
+              lastToast64()
+          );
+          if (PLAN_ID !== pid0) await delPlan64(PLAN_ID);
+          if (PLAN_ID !== base64) switchPlan(base64, true);
+          build2D();
+          await tick();
+        }
+      } catch (e) {
+        T('pb-s28b-25-import', false, 'EXC ' + e.message);
+      }
+
+      /* 64.4 S28-26：币种和汇率存下来（刷新 = 重新读偏好）、完整备份带上；CA$ 视图里自定义件按 CA$ 填；切户型后单位按钮跟着 */
+      try {
+        setCurrency('cad');
+        Q('#fxRate').value = '1.45';
+        Q('#fxRate').dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        state.cur = null;
+        state.fx = null;
+        loadMoneyPref();
+        const re = curNow() === 'cad' && fxRate() === 1.45;
+        const bk = JSON.parse(exportBackupJSON());
+        const inBk = !!bk.prefs && bk.prefs.cur === 'cad' && bk.prefs.fx === 1.45;
+        const ph = Q('#cfPrice').placeholder;
+        Q('#cfName').value = '自制柜 64';
+        Q('#cfW').value = '50';
+        Q('#cfD').value = '40';
+        Q('#cfH').value = '30';
+        Q('#cfPrice').value = '500';
+        Q('#cfAdd').click();
+        await tick();
+        const ent = state.customCat[state.customCat.length - 1];
+        const priced = !!ent && ent.priceCA === 500 && !(ent.price > 0) && fmtPrice(ent) === 'CA$500';
+        setCurrency('usd');
+        Q('#fxRate').value = '1.38';
+        Q('#fxRate').dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        /* 恢复一份带 CA$ 的备份：币种跟着回来 */
+        const pid0 = PLAN_ID;
+        await restore64(JSON.stringify(bk));
+        const back = curNow() === 'cad' && fxRate() === 1.45;
+        if (PLAN_ID !== pid0) await delPlan64(PLAN_ID);
+        setCurrency('usd');
+        Q('#fxRate').value = '1.38';
+        Q('#fxRate').dispatchEvent(new Event('input', { bubbles: true }));
+        if (PLAN_ID !== base64) switchPlan(base64, true);
+        await tick();
+        T(
+          'pb-s28b-26-money-pref',
+          re && inBk && /CA\$/.test(ph) && priced && back,
+          '重新读偏好=' +
+            re +
+            ' · 备份带上=' +
+            inBk +
+            ' · 占位=' +
+            ph +
+            ' · 自制件 priceCA=' +
+            (ent && ent.priceCA) +
+            ' 显示 ' +
+            (ent && fmtPrice(ent)) +
+            ' · 恢复后=' +
+            back
+        );
+        /* 单位：空白户型里点「英尺」，切回别的户型 —— 按钮高亮与 state.unit 一致 */
+        Q('#unitSeg button[data-u="ft"]').click();
+        await tick();
+        switchPlan(p64Builtin, true);
+        await tick();
+        const on = Q('#unitSeg button.on');
+        const ok = !!on && on.dataset.u === state.unit;
+        switchPlan(base64, true);
+        await tick();
+        const on2 = Q('#unitSeg button.on');
+        T(
+          'pb-s28b-26-unit-ui',
+          ok && !!on2 && on2.dataset.u === state.unit,
+          '内置 ' + state.unit + ' / ' + (on && on.dataset.u) + ' · 回来 ' + (on2 && on2.dataset.u)
+        );
+        Q('#unitSeg button[data-u="cm"]').click();
+        await tick();
+      } catch (e) {
+        T('pb-s28b-26-money-pref', false, 'EXC ' + e.message);
+      }
+
+      /* 64.5 S28-28：满 24 份以后不再悄悄挤掉最久没用的那份；缺省名用「最大编号 + 1」 */
+      try {
+        const fake = [];
+        const maxN = () =>
+          Math.max(0, ...PLAN_REG.plans.map((p) => (/^空白户型 (\d+)$/.exec(p.name) || [0, 0])[1] * 1));
+        PLAN_REG = Object.assign({}, PLAN_REG, {
+          plans: PLAN_REG.plans.concat([
+            { id: 'pfake64n', name: '空白户型 ' + (maxN() + 6), origin: 'blank', createdAt: 1, updatedAt: 1 },
+          ]),
+        });
+        fake.push('pfake64n');
+        saveRegistry();
+        const want = '空白户型 ' + (maxN() + 1);
+        Q('#btnPlanNew').click();
+        await tick();
+        const nm = PLANS.planById(PLAN_REG, PLAN_ID).name;
+        const pn = PLAN_ID;
+        T('pb-s28b-28-default-name', nm === want, '新建的叫 ' + nm + '（应为 ' + want + '）');
+        await delPlan64(pn);
+        switchPlan(base64, true);
+        await tick();
+        while (PLAN_REG.plans.length < PLANS.MAX_PLANS) {
+          const id = 'pfake64' + fake.length;
+          fake.push(id);
+          PLAN_REG = Object.assign({}, PLAN_REG, {
+            plans: PLAN_REG.plans.concat([
+              { id, name: '旧户型 ' + fake.length, origin: 'blank', createdAt: 1, updatedAt: 1 },
+            ]),
+          });
+        }
+        saveRegistry();
+        const n0 = PLAN_REG.plans.length,
+          pid0 = PLAN_ID;
+        const r1 = createBlankPlan();
+        await tick();
+        const t1 = lastToast64();
+        let threw = false;
+        try {
+          const r2 = applyImportedDoc(SCHEMA.Project.blankDoc('导入64'), { source: 'projectdoc' });
+          if (r2 === false) threw = true;
+        } catch (e) {
+          threw = true;
+        }
+        await tick();
+        const r3 = typeof duplicatePlan === 'function' ? duplicatePlan() : 'missing';
+        await tick();
+        const allThere =
+          fake.every((id) => PLANS.hasPlan(PLAN_REG, id)) && JSON.parse(lsRaw(PLANS.PLANS_KEY)).plans.length === n0;
+        T(
+          'pb-s28b-28-cap-refuse',
+          r1 === null &&
+            threw &&
+            r3 === null &&
+            PLAN_ID === pid0 &&
+            PLAN_REG.plans.length === n0 &&
+            allThere &&
+            /上限/.test(t1) &&
+            /删掉/.test(t1),
+          '新建=' +
+            r1 +
+            ' · 导入被拒=' +
+            threw +
+            ' · 复制=' +
+            r3 +
+            ' · 份数 ' +
+            n0 +
+            '→' +
+            PLAN_REG.plans.length +
+            ' · 都在=' +
+            allThere +
+            ' · ' +
+            t1
+        );
+        PLAN_REG = Object.assign({}, PLAN_REG, { plans: PLAN_REG.plans.filter((p) => !fake.includes(p.id)) });
+        saveRegistry();
+        planSelectUI();
+        await tick();
+      } catch (e) {
+        T('pb-s28b-28-cap-refuse', false, 'EXC ' + e.message);
+      }
+
+      /* 64.6 S28-29：示例户型自带厨房装了吊柜，备份往返后吊柜还在（伪台面 / 碰撞判据 / 2D 虚线框都一样） */
+      try {
+        switchPlan(p64Builtin, true);
+        await tick();
+        if (!kitchenPolys().length) {
+          I('pb-s28b-29-kitchen-roundtrip', '这份户型没有自带厨房，跳过');
+          T('pb-s28b-29-kitchen-roundtrip', true, '无自带厨房');
+        } else {
+          setKitchenLook({ upper: { h: 70, gap: 50 } });
+          await tick();
+          const P = kitchenPolys()[0];
+          const c = [P.reduce((a, p) => a + p[0], 0) / P.length, P.reduce((a, p) => a + p[1], 0) / P.length];
+          const m = () =>
+            [kitchenPseudoRuns().length, kitchenAt(c[0], c[1]), pbSvg.querySelectorAll('.upperRun').length].join('/');
+          const before = m();
+          const bk = exportBackupJSON();
+          setKitchenLook({ upper: null });
+          await tick();
+          const pid0 = PLAN_ID;
+          await restore64(bk);
+          const after = m();
+          T(
+            'pb-s28b-29-kitchen-roundtrip',
+            PLAN_ID !== pid0 && before === after && /^[1-9]/.test(before),
+            '往返前 ' + before + ' · 往返后 ' + after
+          );
+          if (PLAN_ID !== pid0) await delPlan64(PLAN_ID);
+          switchPlan(p64Builtin, true);
+          await tick();
+        }
+      } catch (e) {
+        T('pb-s28b-29-kitchen-roundtrip', false, 'EXC ' + e.message);
+      }
+
+      /* 64.7 S28-49：自己画的 L 形户型备份往返后再拖外墙：地板轮廓跟着墙走（不被导出那一刻的轮廓冻住） */
+      try {
+        Q('#btnPlanNew').click();
+        await tick();
+        const pL = PLAN_ID;
+        const X = 1,
+          Y = 1,
+          wd = cmToWd(15);
+        const pts = [
+          [X, Y],
+          [X + 20, Y],
+          [X + 20, Y + 8],
+          [X + 10, Y + 8],
+          [X + 10, Y + 14],
+          [X, Y + 14],
+        ];
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i],
+            b = pts[(i + 1) % pts.length];
+          pushUserWall(a[0], a[1], b[0], b[1], 'w', wd);
+        }
+        geoChanged();
+        await tick();
+        const mx = () =>
+          Math.max.apply(
+            null,
+            floorPts().map((p) => p[0])
+          );
+        const x0 = mx();
+        const bk = exportBackupJSON();
+        await restore64(bk);
+        const pR = PLAN_ID;
+        const xR = mx();
+        for (const e of DOC.walls) {
+          const g = e.geom;
+          if (Math.abs(g.x1 - (X + 20)) < 1e-6) g.x1 = X + 24;
+          if (Math.abs(g.x2 - (X + 20)) < 1e-6) g.x2 = X + 24;
+        }
+        geoChanged();
+        await tick();
+        const x1 = mx();
+        T(
+          'pb-s28b-49-outline-follows',
+          pR !== pL && Math.abs(xR - x0) < 0.01 && x1 > X + 23.5 && x1 < X + 25,
+          '往返前 ' + x0.toFixed(2) + ' · 往返后 ' + xR.toFixed(2) + ' · 拖外墙到 ' + (X + 24) + ' 后 ' + x1.toFixed(2)
+        );
+        await delPlan64(pR);
+        await delPlan64(pL);
+        switchPlan(base64, true);
+        await tick();
+      } catch (e) {
+        T('pb-s28b-49-outline-follows', false, 'EXC ' + e.message);
+      }
+
+      /* 64.8 S28-34：复制方案的提示、方案面板脚注、作废原因按真实原因写、装修里注明「装修全方案共用」、户型 ▾「复制这份户型」 */
+      try {
+        if (PLAN_ID !== base64) switchPlan(base64, true);
+        await tick();
+        addItem(furn64);
+        await tick();
+        const L1 = LAY.cur;
+        addLayoutUI(true);
+        await tick();
+        const tCopy = lastToast64();
+        const L2 = LAY.cur;
+        Q('#layBtn').click();
+        await tick();
+        const note = Q('.layNote').textContent;
+        Q('#layBtn').click();
+        await tick();
+        /* 方案 2 里改装修 → 回方案 1：作废原因说「装修」，不说「墙体或自定义目录」 */
+        DOC.floorMat = 'walnutHerring';
+        saveGeo();
+        switchLayoutUI(L1);
+        await tick();
+        const tDeco = lastToast64();
+        addItem(furn64);
+        await tick();
+        switchLayoutUI(L2);
+        await tick();
+        const fp8 = floorPts();
+        const X8 =
+            Math.min.apply(
+              null,
+              fp8.map((p) => p[0])
+            ) + 4,
+          Y8 =
+            Math.min.apply(
+              null,
+              fp8.map((p) => p[1])
+            ) + 4;
+        pushUserWall(X8, Y8, X8 + 3, Y8, 'w', cmToWd(10));
+        geoChanged();
+        switchLayoutUI(L1);
+        await tick();
+        const tGeo = lastToast64();
+        enterArea('deco');
+        await tick();
+        const sh = Q('#layShared');
+        const shOn = !!sh && getComputedStyle(sh).display !== 'none' && /装修全方案共用/.test(sh.textContent);
+        setWallEdit(false);
+        await tick();
+        const shOff = !sh || getComputedStyle(sh).display === 'none';
+        T(
+          'pb-s28b-34-copy-toast',
+          /家具各算各的/.test(tCopy) &&
+            /墙、门窗和全部装修是整套房子共用的/.test(tCopy) &&
+            /左上角/.test(tCopy) &&
+            !/右上角/.test(tCopy),
+          tCopy
+        );
+        T(
+          'pb-s28b-34-footnote',
+          ['地面', '墙面', '墙砖', '天花', '踢脚线', '洁具', '橱柜'].every((w) => note.includes(w)),
+          note
+        );
+        T(
+          'pb-s28b-34-drop-reason',
+          /装修/.test(tDeco) && !/墙体或自定义目录/.test(tDeco) && /墙/.test(tGeo) && !/自定义目录/.test(tGeo),
+          '改装修：' + tDeco + ' ‖ 改墙：' + tGeo
+        );
+        T('pb-s28b-34-deco-shared-note', shOn && shOff, '装修里=' + shOn + ' · 离开装修=' + shOff);
+      } catch (e) {
+        T('pb-s28b-34-copy-toast', false, 'EXC ' + e.message);
+      }
+      /* 复制这份户型：结构、装修、全部方案和家具一起复制，新 id 记入注册表，两个存档键都有；改副本不动原来那份 */
+      try {
+        const orig = PLAN_ID,
+          n0 = PLAN_REG.plans.length;
+        const sig = () =>
+          [
+            DOC.walls.length,
+            DOC.rooms.map((r) => r.wallColor || '').join(','),
+            DOC.floorMat || '',
+            LAY.list.length,
+            state.items.length,
+          ].join('|');
+        const s0 = sig();
+        const btn = Q('#btnPlanDup');
+        if (btn) btn.click();
+        await tick();
+        const cp = PLAN_ID;
+        const s1 = sig();
+        const keys = !!STORE.get(PLANS.docKeyFor(cp)) && !!STORE.get(PLANS.itemsKeyFor(cp));
+        addItem(furn64);
+        DOC.rooms[0].wallColor = '#2f3e55';
+        saveGeo();
+        await tick();
+        switchPlan(orig, true);
+        await tick();
+        const s2 = sig();
+        T(
+          'pb-s28b-34-dup-plan',
+          !!btn && cp !== orig && PLAN_REG.plans.length === n0 + 1 && s1 === s0 && keys && s2 === s0,
+          '按钮=' +
+            !!btn +
+            ' · 新 id=' +
+            (cp !== orig) +
+            ' · 份数 ' +
+            n0 +
+            '→' +
+            PLAN_REG.plans.length +
+            ' · 原 ' +
+            s0 +
+            ' · 副本 ' +
+            s1 +
+            ' · 改副本后原来 ' +
+            s2 +
+            ' · 两个键=' +
+            keys
+        );
+        if (cp !== orig) await delPlan64(cp);
+      } catch (e) {
+        T('pb-s28b-34-dup-plan', false, 'EXC ' + e.message);
+      }
+
+      /* 64.9 E1：新建 / 导入的户型不带内置户型的阳台（2D 底色、3D 栏杆、漫游范围都不算它）；内置户型的阳台照旧 */
+      try {
+        switchPlan(p64Builtin, true);
+        await tick();
+        const has = Array.isArray(PLAN.patio) && PLAN.patio.length >= 3;
+        const bOk = has ? !!PATIO() : !PATIO();
+        const c = has
+          ? [
+              PLAN.patio.reduce((a, p) => a + p[0], 0) / PLAN.patio.length,
+              PLAN.patio.reduce((a, p) => a + p[1], 0) / PLAN.patio.length,
+            ]
+          : null;
+        const fillN = () =>
+          [...pbSvg.querySelectorAll('polygon')].filter((p) => p.getAttribute('fill') === '#181b1f').length;
+        /* 3D：从阳台中心朝外侧栏杆那条边水平打一条射线（1.5ft 高）——内置户型打得到玻璃栏杆，空白户型什么都打不到 */
+        const rayRail = async () => {
+          if (!c) return null;
+          setView('doll');
+          await wait3D(80);
+          three.staticGroup.updateMatrixWorld(true);
+          const P = PLAN.patio,
+            m = [(P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2],
+            dx = m[0] - c[0],
+            dz = m[1] - c[1],
+            L = Math.hypot(dx, dz);
+          const rc = new THREE.Raycaster(
+            new THREE.Vector3(c[0], 1.5, c[1]),
+            new THREE.Vector3(dx / L, 0, dz / L),
+            0,
+            L + 0.6
+          );
+          const h = rc.intersectObjects(three.staticGroup.children, true);
+          setView('2d');
+          await tick();
+          return h.length ? +h[0].distance.toFixed(2) : -1;
+        };
+        const bFill = fillN();
+        const bRail = await rayRail();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pB = PLAN_ID;
+        const nP = !PATIO() && fillN() === 0 && (!c || !insideFloorPt(c[0], c[1]));
+        const nRail = await rayRail();
+        await delPlan64(pB);
+        switchPlan(p64Builtin, true);
+        await tick();
+        T(
+          'pb-s28b-e1-no-builtin-patio',
+          bOk && nP && (!has || (bFill >= 1 && bRail > 0 && nRail === -1)),
+          '内置有阳台=' +
+            has +
+            ' · 内置 PATIO=' +
+            !!PATIO() +
+            ' 底色 ' +
+            bFill +
+            ' 栏杆射线 ' +
+            bRail +
+            ' · 空白户型没有阳台=' +
+            nP +
+            ' 栏杆射线 ' +
+            nRail
+        );
+      } catch (e) {
+        T('pb-s28b-e1-no-builtin-patio', false, 'EXC ' + e.message);
+      }
+
+      tObs64.disconnect();
+      await delPlan64(base64);
+      if (PLAN_ID !== p64Builtin) switchPlan(p64Builtin, true);
+      await tick();
+      T(
+        'pb-s28b-clean-exit',
+        PLAN_ID === p64Builtin && PLAN_REG.plans.length === p64Plans && curNow() === 'usd',
+        'plans ' + p64Plans + '→' + PLAN_REG.plans.length + ' · ' + curNow()
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {

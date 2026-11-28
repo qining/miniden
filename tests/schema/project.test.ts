@@ -1131,11 +1131,15 @@ describe('窗帘与墙色（S21）', () => {
   it('纯增量可选字段：旧文档没有它们照样合法；JSON Schema 里有定义、不在 required', () => {
     expect(validate(docWith())).toEqual([]);
     const s = projectSchema() as Record<string, any>;
+    // S28-25：JSON Schema 以前停在 S21 的 4 种（S26e 加的木百叶 / 铝百叶 / 罗马帘没进去）—— 现在与 validate 用同一张表
     expect(s.definitions.window.properties.curtain.properties.style.enum).toEqual([
       'drape',
       'sheer',
       'drapeSheer',
       'roller',
+      'blindWood',
+      'blindAlu',
+      'roman',
     ]);
     expect(s.definitions.window.required).not.toContain('curtain');
     expect(s.definitions.room.properties.wallColor).toBeTruthy();

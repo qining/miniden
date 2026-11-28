@@ -3939,6 +3939,92 @@ export const FLOWS = [
     },
   },
   {
+    name: 's28b-archive',
+    title: 'S28b 存档：CA$ 与汇率真实刷新后还在 · 坏备份（XSS 名字 / null / 坏 faces）走真实文件选择器 · 复制这份户型',
+    run: async (t) => {
+      const { writeFileSync } = await import('node:fs');
+      const { tmpdir } = await import('node:os');
+      await t.step('切到 CA$、汇率改成 1.45（S28-26）');
+      await t.click('#curCAD');
+      await t.waitFor(`curNow()==='cad'`, 5000, 'curNow=cad');
+      await t.type('#fxRate', '1.45');
+      await t.waitFor(`fxRate()===1.45`, 5000, '汇率 1.45');
+      await t.step('真实刷新');
+      await t.reload();
+      const m = await t.eval(
+        `({cur:curNow(), fx:fxRate(), on:document.querySelector('#curCAD').classList.contains('on'), fxIn:document.querySelector('#fxRate').value, ph:document.querySelector('#cfPrice').placeholder})`
+      );
+      t.assert(
+        's28b-money-after-reload',
+        m.cur === 'cad' && m.fx === 1.45 && m.on && m.fxIn === '1.45' && /CA\$/.test(m.ph),
+        JSON.stringify(m)
+      );
+
+      await t.step(
+        '拿当前户型做一份坏备份：自定义目录里有 null、名字带 <img onerror>、房间的 faces 是字符串、五金色认不出（S28-25）'
+      );
+      const bk = JSON.parse(await t.eval(`exportBackupJSON()`));
+      const xss = '<img src=x onerror="window.__xss=1">';
+      bk.furniture.customCat = [
+        null,
+        { id: 'custom_e2e_x', cat: '自定义', name: xss, w: 60, d: 40, h: 50, color: '#123456', kind: 'box', price: 0 },
+      ];
+      bk.furniture.items = (bk.furniture.items || []).concat([{ uid: 9001, ref: 'custom_e2e_x', x: 1, y: 1, rot: 0 }]);
+      if (Array.isArray(bk.doc.rooms) && bk.doc.rooms[0]) {
+        bk.doc.rooms[0].faces = 'x';
+        bk.doc.rooms[0].hw = 'zzz';
+      }
+      const f = tmpdir() + '/miniden-s28b-bad-backup-' + Date.now() + '.json';
+      writeFileSync(f, JSON.stringify(bk));
+      const pid0 = await t.eval(`PLAN_ID`);
+      await t.setFiles('#fileDoc', [f]);
+      await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 20000, '确认框');
+      const info = await t.eval(`document.querySelector('#docInfo').textContent.replace(/\\s+/g,' ')`);
+      t.assert('s28b-restore-confirm-says-ignored', /处设置认不出，已忽略/.test(info), info.slice(0, 200));
+      await t.shot('s28b-bad-backup-confirm');
+      await t.click('#docOk');
+      await t.waitFor(`PLAN_ID!==${JSON.stringify(pid0)}`, 20000, '恢复成一份新户型');
+      const r1 = await t.eval(
+        `({xss:window.__xss, card:[...document.querySelectorAll('#catList .catCard .nm2')].some(n=>n.textContent===${JSON.stringify(xss)}),
+           nul:state.customCat.some(c=>!c), faces:DOC.rooms[0] ? DOC.rooms[0].faces===undefined : true, hw:DOC.rooms[0] ? DOC.rooms[0].hw===undefined : true})`
+      );
+      t.assert(
+        's28b-restore-no-xss',
+        r1.xss === undefined && r1.card && !r1.nul && r1.faces && r1.hw,
+        JSON.stringify(r1)
+      );
+      await t.step('真实刷新：存进去的名字不会再执行，这份户型照常打开');
+      await t.reload();
+      const r2 = await t.eval(
+        `({xss:window.__xss, cards:document.querySelectorAll('.catCard').length, card:[...document.querySelectorAll('#catList .catCard .nm2')].some(n=>n.textContent===${JSON.stringify(xss)})})`
+      );
+      t.assert('s28b-reload-no-xss', r2.xss === undefined && r2.cards > 0 && r2.card, JSON.stringify(r2));
+      await t.shot('s28b-after-reload');
+
+      await t.step('户型 ▾ → 复制这份户型（S28-34）');
+      const n0 = await t.eval(
+        `({id:PLAN_ID, plans:PLAN_REG.plans.length, items:state.items.length, walls:DOC.walls.length})`
+      );
+      await t.click('#crumbPlan');
+      await t.click('#btnPlanDup');
+      await t.waitFor(`PLAN_ID!==${JSON.stringify(n0.id)}`, 15000, '切到副本');
+      const cp = await t.eval(
+        `({id:PLAN_ID, plans:PLAN_REG.plans.length, items:state.items.length, walls:DOC.walls.length, name:PLANS.planById(PLAN_REG, PLAN_ID).name,
+           keys: !!STORE.get(PLANS.docKeyFor(PLAN_ID)) && !!STORE.get(PLANS.itemsKeyFor(PLAN_ID))})`
+      );
+      t.assert(
+        's28b-dup-plan',
+        cp.plans === n0.plans + 1 && cp.items === n0.items && cp.walls === n0.walls && cp.keys && / 副本/.test(cp.name),
+        JSON.stringify(cp)
+      );
+      await t.shot('s28b-dup-plan');
+      await t.step('收尾：币种切回 US$ / 1.38');
+      await t.click('#curUSD');
+      await t.type('#fxRate', '1.38');
+      await t.waitFor(`curNow()==='usd' && fxRate()===1.38`, 5000, '回到 US$');
+    },
+  },
+  {
     name: 'demo-full',
     ciSkip: true,
     title:

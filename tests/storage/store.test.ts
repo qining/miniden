@@ -222,6 +222,32 @@ describe('store: 同步读回退与写入镜像', () => {
     expect(idb.map.size).toBe(0);
   });
 
+  it('S28-04 lsSet 只写 localStorage：不进缓存、不写主存；别的页写的值 lsGet 读得到、get 读的是自己的缓存', async () => {
+    const ls = fakeLs({ k: '我的' });
+    const idb = fakeIdb({ k: '我的' });
+    const s = createStore({ idb, ls, warmKeys: ['k'], debounceMs: 0 });
+    await s.warm();
+    expect(s.lsSet('planner_rev_v1:p1', '3.tab')).toBe(true);
+    expect(ls.map.get('planner_rev_v1:p1')).toBe('3.tab');
+    await s.flush();
+    expect(idb.map.has('planner_rev_v1:p1')).toBe(false);
+    ls.map.set('k', '别的页写的');
+    expect(s.get('k')).toBe('我的');
+    expect(s.lsGet('k')).toBe('别的页写的');
+    const boom = createStore({
+      idb: null,
+      ls: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('QuotaExceededError');
+        },
+        removeItem: () => {},
+      },
+      debounceMs: 0,
+    });
+    expect(boom.lsSet('x', '1')).toBe(false);
+  });
+
   it('IndexedDB 不可用 → 全部走 localStorage（旧行为），backend 如实报告', async () => {
     const ls = fakeLs({ k: 'v' });
     const s = createStore({ idb: Promise.resolve(null), ls, warmKeys: ['k'], debounceMs: 0 });

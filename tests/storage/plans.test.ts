@@ -5,7 +5,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_PLANS,
+  MAX_PLANS_HARD,
   PLANS_KEY,
+  mergeRegistry,
+  nextPlanName,
+  planLimitHit,
+  revKeyFor,
   docKeyFor,
   hasPlan,
   itemsKeyFor,
@@ -189,20 +194,84 @@ describe('删除 / 重命名 / 切换', () => {
   });
 });
 
-describe('容量上限', () => {
-  it('超过 MAX_PLANS 淘汰最旧的非内置、非当前；内置与当前保留', () => {
+describe('容量上限（S28-28：入口拒收，不再悄悄淘汰）', () => {
+  it('upsertPlan 不再淘汰任何户型；planLimitHit 在满 MAX_PLANS 时为真（已有的 id 不占新名额）', () => {
     let reg = normalizeRegistry(null, FP);
-    for (let i = 0; i < MAX_PLANS + 6; i++) {
+    for (let i = 0; reg.plans.length < MAX_PLANS; i++) {
+      expect(planLimitHit(reg)).toBe(false);
       reg = upsertPlan(reg, { id: 'p' + i, name: '户型 ' + i, origin: 'blank', now: 1000 + i });
     }
     expect(reg.plans.length).toBe(MAX_PLANS);
-    expect(hasPlan(reg, FP)).toBe(true); // 内置保留
-    expect(hasPlan(reg, 'p' + (MAX_PLANS + 5))).toBe(true); // 当前（最后 upsert 的）保留
-    expect(hasPlan(reg, 'p0')).toBe(false); // 最旧的被淘汰
+    expect(planLimitHit(reg)).toBe(true);
+    expect(planLimitHit(reg, 'p0')).toBe(false);
+    const more = upsertPlan(reg, { id: 'pX', name: '再一份', origin: 'blank', now: 9999 });
+    expect(more.plans.length).toBe(MAX_PLANS + 1); // 调用方没拦住也不会删别人的户型
+    expect(hasPlan(more, 'p0')).toBe(true);
+  });
+  it('畸形的大注册表（超过 MAX_PLANS_HARD）才裁，内置与当前保留', () => {
+    const plans = [] as Array<Record<string, unknown>>;
+    for (let i = 0; i < MAX_PLANS_HARD + 5; i++)
+      plans.push({ id: 'p' + i, name: 'x' + i, origin: 'blank', createdAt: i, updatedAt: i });
+    const reg = normalizeRegistry({ v: 1, active: 'p0', plans }, FP);
+    expect(reg.plans.length).toBe(MAX_PLANS_HARD);
+    expect(hasPlan(reg, FP)).toBe(true);
+    expect(hasPlan(reg, 'p0')).toBe(true);
+    expect(hasPlan(reg, 'p1')).toBe(false);
+    const ok = normalizeRegistry({ v: 1, active: 'p0', plans: plans.slice(0, MAX_PLANS + 3) }, FP);
+    expect(ok.plans.length).toBe(MAX_PLANS + 4); // 两个标签页叠加超过 24 份：一份不删
   });
   it('trimRegistry 幂等', () => {
     const reg = normalizeRegistry(null, FP);
     expect(trimRegistry(reg).plans.length).toBe(reg.plans.length);
+  });
+  it('nextPlanName = 最大编号 + 1（删过 / 改过名也不重名）', () => {
+    let reg = normalizeRegistry(null, FP);
+    expect(nextPlanName(reg, '空白户型')).toBe('空白户型 1');
+    reg = upsertPlan(reg, { id: 'a', name: '空白户型 1', origin: 'blank', now: 1 });
+    reg = upsertPlan(reg, { id: 'b', name: '空白户型 7', origin: 'blank', now: 2 });
+    reg = upsertPlan(reg, { id: 'c', name: '空白户型 7 副本', origin: 'blank', now: 3 });
+    expect(nextPlanName(reg, '空白户型')).toBe('空白户型 8');
+    expect(nextPlanName(reg, 'a.b(c)')).toBe('a.b(c) 1');
+  });
+});
+
+describe('S28-04 修订号键 / 注册表三方合并', () => {
+  const meta = (id: string, name = id, updatedAt = 1) => ({
+    id,
+    name,
+    origin: 'blank' as const,
+    createdAt: 1,
+    updatedAt,
+  });
+  const reg = (active: string, ...plans: ReturnType<typeof meta>[]) =>
+    normalizeRegistry({ v: 1, active, plans }, FP, '内置');
+  it('revKeyFor 与存档键分开', () => {
+    expect(revKeyFor('p1')).toBe('planner_rev_v1:p1');
+    expect(revKeyFor('p1')).not.toBe(docKeyFor('p1'));
+  });
+  it('别的页新建的留着、别的页删掉的不复活、我新建的留着、我删掉的不回来', () => {
+    const base = reg(FP, meta('a'), meta('b'));
+    const mine = reg('m', meta('a'), meta('m')); // 我删了 b、新建了 m
+    const disk = reg(FP, meta('b'), meta('o')); // 别的页删了 a、新建了 o
+    const out = mergeRegistry(base, mine, disk);
+    expect(out.plans.map((p) => p.id).sort()).toEqual([FP, 'm', 'o'].sort());
+    expect(out.active).toBe('m');
+  });
+  it('两边都有：我改过用我的，没改过用存储里的；active 被删就退回内置', () => {
+    const base = reg('a', meta('a', '甲'), meta('b', '乙'));
+    const mine = reg('a', meta('a', '甲改'), meta('b', '乙'));
+    const disk = reg(FP, meta('a', '甲'), meta('b', '乙改'));
+    const out = mergeRegistry(base, mine, disk);
+    expect(planById(out, 'a')!.name).toBe('甲改');
+    expect(planById(out, 'b')!.name).toBe('乙改');
+    const gone = mergeRegistry(reg('a', meta('a')), reg('a', meta('a')), reg(FP));
+    expect(gone.active).toBe(FP);
+    expect(hasPlan(gone, FP)).toBe(true);
+  });
+  it('存储里与 base 相同时 = 直接用我的', () => {
+    const base = reg(FP, meta('a'));
+    const mine = upsertPlan(base, { id: 'n', name: '新', origin: 'blank', now: 5 });
+    expect(serializeRegistry(mergeRegistry(base, mine, base))).toBe(serializeRegistry(mine));
   });
 });
 
