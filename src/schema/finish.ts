@@ -1,0 +1,629 @@
+/* =====================================================================
+   src/schema/finish.ts — S26 / S27 装修字段的「一张表」（S28-25）
+
+   为什么有这一份：S26 / S27 给房间、单面墙、门窗、洁具、台面、户型自带厨房加了二十多个可选字段，
+   validate 只校验了其中几个（房间的 poly / floor / wallColor / base / ceil / wains）。
+   导入一份手改过 / 别人发来的文件，faces 缺一个端点、五金色是个陌生的名字、吊柜高度是个字符串，
+   validate 一个都不报：文件被收下、存进存档，然后在 faceOf / 检视面板 / 吊柜几何里抛错或变成 NaN，
+   之后每次打开这份户型都崩。
+
+   口径（研究 17 §2 S28-25 修法 ①⑥）：
+     · **可选字段坏了就丢掉这个字段，不拒收整份文档**（拒收旧存档 = 删用户数据）；
+     · validate 与 sanitize 读同一张表：sanitizeDoc 之后 validate 必然通过这些字段（vitest 用三百多组「属性 × 坏值」守着）；
+     · 只认应用里真的会写出来的形状与枚举（缺省值 = 不写这个字段 = 旧档外观），陌生的值按「坏」处理。
+
+   纯模块：禁 import three / document（R7）。
+   ===================================================================== */
+
+export type FinishIssue = { path: string; message: string };
+
+/** S27b：踢脚线颜色键 / 墙裙样式 / 地面铺法（房间与单面墙共用） */
+export const BASE_KEYS = ['wall', 'white', 'door', 'black', 'floor', 'wains'] as const;
+export const WAINS_STYLES = ['panel', 'bead', 'batten'] as const;
+export const FLOOR_LAYS = ['s', 'b2', 'b3'] as const;
+/** S27c：五金色 */
+export const HW_IDS = ['chrome', 'nickel', 'black', 'brass', 'bronze'] as const;
+/** S26b：墙砖高度 */
+export const TILE_HEIGHTS = ['full', 'h120', 'splash', 'shower'] as const;
+/** S26e：门板 / 门把手（S27c）/ 窗格 / 橱柜门板 / 台面 */
+export const DOOR_PANELS = ['flat', 'lines', 'vgroove', 'shaker', 'six'] as const;
+export const DOOR_HANDLES = ['lever', 'knob', 'flush'] as const;
+export const MUNTINS = ['none', 'cross', 'prairie', 'colonial'] as const;
+export const RUN_PANELS = ['flat', 'shaker', 'handleless'] as const;
+export const RUN_TOPS = ['', 'quartzWhite', 'marble', 'blackMatte', 'concrete', 'wood', 'steel'] as const;
+/** S26d：洁具形式（洗手台 / 马桶 / 淋浴 / 浴缸的并集）；S27c：镜子形状 / 淋浴玻璃 / 边框 / 座圈 / 浴缸淋浴屏 */
+export const FIXTURE_FORMS = [
+  'cabinet',
+  'vessel',
+  'under',
+  'pedestal',
+  'wall',
+  'two',
+  'one',
+  'square',
+  'rect',
+  'neo',
+  'quad',
+  'screen',
+  'alcove',
+  'free',
+] as const;
+export const MIRROR_SHAPES = ['rect', 'round', 'arch', 'cab'] as const;
+export const FX_GLASS = ['frost'] as const;
+export const FX_FRAMES = ['none', 'black', 'chrome'] as const;
+export const FX_BOWLS = ['elong'] as const;
+export const FX_SCREENS = ['half'] as const;
+/** S21 / S26e：窗帘款式（与 project.ts 的 CurtainStyle 同一份） */
+export const CURTAIN_STYLE_IDS = ['drape', 'sheer', 'drapeSheer', 'roller', 'blindWood', 'blindAlu', 'roman'] as const;
+
+type Rec = Record<string, unknown>;
+const isObj = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+export const hexOk = (v: unknown): boolean => isStr(v) && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v);
+const inList = (list: readonly unknown[]) => (v: unknown) => list.includes(v);
+const isPt = (v: unknown) => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]);
+/** 门 / 柜门颜色：#hex 或 'wood:<木种>'（S26e：胡桃 = 原来的 wood:true）；门的 '' = 缺省白 */
+const woodOrHex = (v: unknown) => hexOk(v) || (isStr(v) && /^wood:[a-z]{2,16}$/.test(v));
+const paperOk = (v: unknown) => isStr(v) && /^paper:\w{1,40}:\d$/.test(v);
+const matOk = (v: unknown) => isStr(v) && v.length >= 1 && v.length <= 40;
+
+/* ---- S27b：踢脚线 / 天花 / 墙裙（房间与单面墙共用：单面墙的 base / wains 还可以是 null = 这面不装） ---- */
+/* 返回 [子路径, 说明]（'' = 整个对象不对）；null = 合法 */
+function baseFault(b: unknown): [string, string] | null {
+  if (!isObj(b)) return ['', '踢脚线必须是 {c, h, st?}'];
+  if (!((BASE_KEYS as readonly unknown[]).includes(b.c) || hexOk(b.c)))
+    return ['.c', '踢脚线颜色必须是 wall / white / door / black / floor / wains 或 #hex'];
+  if (!isNum(b.h) || b.h < 2 || b.h > 30) return ['.h', '踢脚线高必须是 2–30 cm'];
+  if (b.st !== undefined && b.st !== 'flat' && b.st !== 'profile') return ['.st', '踢脚线样式必须是 flat / profile'];
+  return null;
+}
+function wainsFault(w: unknown): [string, string] | null {
+  if (!isObj(w)) return ['', '墙裙必须是 {st, h, c}'];
+  if (!(WAINS_STYLES as readonly unknown[]).includes(w.st)) return ['.st', '墙裙样式必须是 panel / bead / batten'];
+  if (!isNum(w.h) || w.h < 30 || w.h > 200) return ['.h', '墙裙高必须是 30–200 cm'];
+  if (!hexOk(w.c)) return ['.c', '墙裙颜色必须是 #hex'];
+  return null;
+}
+const baseIssue = (b: unknown): string | null => (baseFault(b) || [0, null])[1] as string | null;
+const wainsIssue = (w: unknown): string | null => (wainsFault(w) || [0, null])[1] as string | null;
+
+/** S27b：踢脚线 / 天花 / 墙裙的校验（房间与单面墙共用：单面墙的 base / wains 还可以是 null = 这面不装） */
+export function checkRoomFinishS27(
+  e: Record<string, unknown>,
+  at: string,
+  fail: (path: string, msg: string) => void,
+  _hexOk?: (v: unknown) => boolean
+): void {
+  if (e.base !== undefined && e.base !== null) {
+    const m = baseFault(e.base);
+    if (m) fail(`${at}.base${m[0]}`, m[1]);
+  }
+  if (e.ceil !== undefined && !(e.ceil === 'wall' || hexOk(e.ceil))) fail(`${at}.ceil`, '天花颜色必须是 wall 或 #hex');
+  if (e.wains !== undefined && e.wains !== null) {
+    const m = wainsFault(e.wains);
+    if (m) fail(`${at}.wains${m[0]}`, m[1]);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   字段表：每一条 = 「这个键在不在、在的话合不合法」。
+   fix = 只修子字段（返回修好的值，或 undefined = 整个丢掉）；没有 fix = 不合法就整个丢掉。
+   s27 = 这条 validate 以前没校验（S26 / S27 新字段）：validate 报它；其余几条 validate 本来就报，sanitize 也修。
+   ------------------------------------------------------------------- */
+type Rule = {
+  key: string;
+  ok: (v: unknown) => boolean;
+  msg: string;
+  /** 修子字段：返回 [修好的值 | undefined, 丢掉的子路径说明] */
+  fix?: (v: unknown, at: string, drop: (path: string, msg: string) => void) => unknown;
+  /** validate 以前没管（S26 / S27 新字段）→ validate 报它 */
+  fresh?: boolean;
+};
+
+/* 子对象的修法：只留合法的子字段；关键子字段坏了 → 整个丢掉 */
+function fixTile(v: unknown, at: string, drop: (p: string, m: string) => void, allowNull: boolean): unknown {
+  if (v === null && allowNull) return null;
+  if (!isObj(v) || !(isStr(v.mat) && /^[A-Za-z0-9_-]{1,40}$/.test(v.mat))) {
+    drop(at, '墙砖必须是 {mat, h?, lay?}');
+    return undefined;
+  }
+  const o: Rec = { ...v };
+  if (o.h !== undefined && !(TILE_HEIGHTS as readonly unknown[]).includes(o.h)) {
+    drop(at + '.h', '墙砖高度必须是 full / h120 / splash / shower');
+    delete o.h;
+  }
+  for (const k of ['lay', 'grout'])
+    if (o[k] !== undefined && !(isStr(o[k]) && /^\w{1,12}$/.test(o[k] as string))) {
+      drop(`${at}.${k}`, `${k} 必须是短文本`);
+      delete o[k];
+    }
+  return o;
+}
+function tileOk(v: unknown, allowNull: boolean): boolean {
+  let bad = false;
+  const r = fixTile(v, '', () => (bad = true), allowNull);
+  return !bad && r !== undefined;
+}
+function fixFaces(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!Array.isArray(v)) {
+    drop(at, '单面墙设置必须是数组');
+    return undefined;
+  }
+  const out: Rec[] = [];
+  v.forEach((f, i) => {
+    const p = `${at}[${i}]`;
+    if (!isObj(f) || !isPt(f.a) || !isPt(f.b)) {
+      drop(p, '单面墙必须有两端 a / b = [x, y]（ft）');
+      return;
+    }
+    const o: Rec = { ...f };
+    if (o.wall !== undefined) {
+      const w = o.wall;
+      if (!(isObj(w) && ((w.color !== undefined && hexOk(w.color)) || (w.paper !== undefined && paperOk(w.paper))))) {
+        drop(p + '.wall', '这面墙的墙面必须是 {color:#hex} 或 {paper:"paper:图案:色组"}');
+        delete o.wall;
+      }
+    }
+    if (o.tile !== undefined) {
+      const t = fixTile(o.tile, p + '.tile', drop, true);
+      if (t === undefined) delete o.tile;
+      else o.tile = t;
+    }
+    if (o.base !== undefined && o.base !== null && baseIssue(o.base)) {
+      drop(p + '.base', baseIssue(o.base) as string);
+      delete o.base;
+    }
+    if (o.wains !== undefined && o.wains !== null && wainsIssue(o.wains)) {
+      drop(p + '.wains', wainsIssue(o.wains) as string);
+      delete o.wains;
+    }
+    out.push(o);
+  });
+  return out.length ? out : undefined;
+}
+function facesOk(v: unknown): boolean {
+  let bad = false;
+  const r = fixFaces(v, '', () => (bad = true));
+  return !bad && r !== undefined;
+}
+function fixUpper(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!isObj(v) || !isNum(v.h) || v.h < 0 || v.h > 200) {
+    drop(at, '吊柜必须是 {h: 0–200 cm, gap?, c?}');
+    return undefined;
+  }
+  const o: Rec = { ...v };
+  if (o.gap !== undefined && !(isNum(o.gap) && o.gap >= 0 && o.gap <= 200)) {
+    drop(at + '.gap', '吊柜离台面必须是 0–200 cm');
+    delete o.gap;
+  }
+  if (o.c !== undefined && !(o.c === 'same' || hexOk(o.c))) {
+    drop(at + '.c', '吊柜颜色必须是 same 或 #hex');
+    delete o.c;
+  }
+  return o;
+}
+const upperOk = (v: unknown) => {
+  let bad = false;
+  return fixUpper(v, '', () => (bad = true)) !== undefined && !bad;
+};
+function fixFloor(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!isObj(v) || !matOk(v.mat)) {
+    drop(at, 'floor 必须是 {mat, angle?, lay?}');
+    return undefined;
+  }
+  const o: Rec = { ...v };
+  if (o.angle !== undefined && !isNum(o.angle)) {
+    drop(at + '.angle', '铺贴方向必须是数（度）');
+    delete o.angle;
+  }
+  if (o.lay !== undefined && !(FLOOR_LAYS as readonly unknown[]).includes(o.lay)) {
+    drop(at + '.lay', '铺法必须是 s / b2 / b3');
+    delete o.lay;
+  }
+  return o;
+}
+const floorOk = (v: unknown) => {
+  let bad = false;
+  return fixFloor(v, '', () => (bad = true)) !== undefined && !bad;
+};
+function fixCurtain(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!isObj(v) || !(CURTAIN_STYLE_IDS as readonly unknown[]).includes(v.style) || !hexOk(v.color)) {
+    drop(at, '窗帘必须是 {style, color:#hex, side?}');
+    return undefined;
+  }
+  const o: Rec = { ...v };
+  if (o.side !== undefined && o.side !== 1 && o.side !== -1) {
+    drop(at + '.side', 'side 必须是 1 或 -1');
+    delete o.side;
+  }
+  return o;
+}
+const curtainOk = (v: unknown) => {
+  let bad = false;
+  return fixCurtain(v, '', () => (bad = true)) !== undefined && !bad;
+};
+function fixKitchenLook(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!isObj(v)) {
+    drop(at, 'kitchenLook 必须是对象');
+    return undefined;
+  }
+  const o: Rec = { ...v };
+  applyRules(o, KITCHEN_RULES, at, drop, true);
+  return Object.keys(o).length ? o : undefined;
+}
+
+const HW: Rule = { key: 'hw', ok: inList(HW_IDS), msg: '五金色必须是 ' + HW_IDS.join(' / '), fresh: true };
+const POLY: Rule = {
+  key: 'poly',
+  ok: (p) => Array.isArray(p) && p.length >= 3 && p.every(isPt),
+  msg: 'poly 必须是 ≥3 个 [x, y]（ft）',
+};
+
+export const ROOM_RULES: Rule[] = [
+  POLY,
+  { key: 'floor', ok: floorOk, msg: 'floor 必须是 {mat, angle?, lay?}', fix: fixFloor },
+  { key: 'wallColor', ok: hexOk, msg: '墙色必须是 #rgb / #rrggbb' },
+  { key: 'wallPaper', ok: paperOk, msg: '墙纸必须是 "paper:图案:色组"', fresh: true },
+  {
+    key: 'tile',
+    ok: (v) => tileOk(v, false),
+    msg: '墙砖必须是 {mat, h?, lay?}',
+    fix: (v, at, d) => fixTile(v, at, d, false),
+    fresh: true,
+  },
+  {
+    key: 'faces',
+    ok: facesOk,
+    msg: '单面墙设置必须是 [{a, b, wall?, tile?, base?, wains?}]',
+    fix: fixFaces,
+    fresh: true,
+  },
+  { key: 'base', ok: (v) => v === null || !baseIssue(v), msg: '踢脚线必须是 {c, h, st?}' },
+  { key: 'ceil', ok: (v) => v === 'wall' || hexOk(v), msg: '天花颜色必须是 wall 或 #hex' },
+  { key: 'wains', ok: (v) => v === null || !wainsIssue(v), msg: '墙裙必须是 {st, h, c}' },
+  HW,
+];
+export const DOOR_RULES: Rule[] = [
+  { key: 'color', ok: (v) => v === '' || woodOrHex(v), msg: '门的颜色必须是 #hex 或 wood:<木种>', fresh: true },
+  { key: 'panel', ok: inList(DOOR_PANELS), msg: '门板必须是 ' + DOOR_PANELS.join(' / '), fresh: true },
+  { key: 'handle', ok: inList(DOOR_HANDLES), msg: '门把手必须是 ' + DOOR_HANDLES.join(' / '), fresh: true },
+  HW,
+];
+export const WINDOW_RULES: Rule[] = [
+  { key: 'muntin', ok: inList(MUNTINS), msg: '窗格必须是 ' + MUNTINS.join(' / '), fresh: true },
+  { key: 'curtain', ok: curtainOk, msg: '窗帘必须是 {style, color:#hex, side?}', fix: fixCurtain },
+  { key: 'panes', ok: inList([2, 3, 4]), msg: '推拉窗扇数只能是 2 / 3 / 4' },
+  { key: 'hand', ok: inList(['l', 'r', 'pair']), msg: '开启侧必须是 l / r / pair' },
+  { key: 'frost', ok: (v) => typeof v === 'boolean', msg: 'frost 必须是 true / false' },
+];
+export const FIXTURE_RULES: Rule[] = [
+  { key: 'rot', ok: isNum, msg: 'rot 必须是数（度）' },
+  { key: 'form', ok: inList(FIXTURE_FORMS), msg: '洁具形式认不出', fresh: true },
+  { key: 'wcm', ok: (v) => isNum(v) && v >= 20 && v <= 400, msg: '洗手台宽必须是 20–400 cm', fresh: true },
+  { key: 'size', ok: (v) => isStr(v) && /^\d{2,3}x\d{2,3}$/.test(v), msg: '尺寸档必须是 "宽x深"（cm）', fresh: true },
+  { key: 'mount', ok: inList(['hang']), msg: '安装方式只能是 hang', fresh: true },
+  { key: 'cab', ok: woodOrHex, msg: '柜色必须是 #hex', fresh: true },
+  { key: 'glass', ok: inList(FX_GLASS), msg: '玻璃只能是 frost', fresh: true },
+  { key: 'frame', ok: inList(FX_FRAMES), msg: '边框必须是 none / black / chrome', fresh: true },
+  { key: 'bowl', ok: inList(FX_BOWLS), msg: '座圈只能是 elong', fresh: true },
+  { key: 'screen', ok: inList(FX_SCREENS), msg: '淋浴屏只能是 half', fresh: true },
+  { key: 'shape', ok: inList(MIRROR_SHAPES), msg: '镜子形状必须是 ' + MIRROR_SHAPES.join(' / '), fresh: true },
+  {
+    key: 'msize',
+    ok: (v) => isStr(v) && /^(\d{2,3}x\d{2,3}|d\d{2,3}|\d{2,3})$/.test(v),
+    msg: '镜子尺寸档认不出',
+    fresh: true,
+  },
+  { key: 'mz', ok: (v) => isNum(v) && v >= 40 && v <= 200, msg: '镜子离地必须是 40–200 cm', fresh: true },
+  HW,
+];
+export const RUN_RULES: Rule[] = [
+  { key: 'door', ok: woodOrHex, msg: '柜门颜色必须是 #hex', fresh: true },
+  { key: 'panel', ok: inList(RUN_PANELS), msg: '柜门门板必须是 ' + RUN_PANELS.join(' / '), fresh: true },
+  { key: 'top', ok: inList(RUN_TOPS), msg: '台面材质认不出', fresh: true },
+  { key: 'upper', ok: upperOk, msg: '吊柜必须是 {h: 0–200 cm, gap?, c?}', fix: fixUpper, fresh: true },
+  HW,
+];
+const KITCHEN_RULES: Rule[] = RUN_RULES;
+const DOC_RULES: Rule[] = [
+  { key: 'floorMat', ok: matOk, msg: '整层地板预设名必须是 1–40 字符的文本' },
+  {
+    key: 'kitchenLook',
+    ok: (v) => isObj(v) && issuesOf(v, KITCHEN_RULES).length === 0,
+    msg: '',
+    fix: fixKitchenLook,
+    fresh: true,
+  },
+];
+
+function issuesOf(o: Rec, rules: Rule[]): string[] {
+  const out: string[] = [];
+  for (const r of rules) if (o[r.key] !== undefined && !r.ok(o[r.key])) out.push(r.key);
+  return out;
+}
+
+function applyRules(
+  o: Rec,
+  rules: Rule[],
+  at: string,
+  drop: (path: string, msg: string) => void,
+  fix: boolean,
+  onlyFresh = false
+): void {
+  for (const r of rules) {
+    if (onlyFresh && !r.fresh) continue;
+    const v = o[r.key];
+    if (v === undefined || r.ok(v)) continue;
+    const p = `${at}.${r.key}`;
+    if (!fix) {
+      if (r.key === 'kitchenLook' && isObj(v)) {
+        applyRules(v, KITCHEN_RULES, p, drop, false, false);
+        continue;
+      }
+      if (r.fix) r.fix(v, p, drop);
+      else drop(p, r.msg);
+      continue;
+    }
+    if (r.fix) {
+      const nv = r.fix(v, p, drop);
+      if (nv === undefined) delete o[r.key];
+      else o[r.key] = nv;
+    } else {
+      drop(p, r.msg);
+      delete o[r.key];
+    }
+  }
+}
+
+const ENTITY_RULES: Array<[string, Rule[]]> = [
+  ['rooms', ROOM_RULES],
+  ['doors', DOOR_RULES],
+  ['windows', WINDOW_RULES],
+  ['fixtures', FIXTURE_RULES],
+  ['runs', RUN_RULES],
+];
+
+function walkContent(c: Rec, at: string, drop: (p: string, m: string) => void, fix: boolean, onlyFresh: boolean): void {
+  for (const [k, rules] of ENTITY_RULES) {
+    const arr = c[k];
+    if (!Array.isArray(arr)) continue;
+    arr.forEach((e, i) => {
+      if (isObj(e)) applyRules(e, rules, `${at}${k}[${i}]`, drop, fix, onlyFresh);
+    });
+  }
+}
+
+/** validate 用：只报 S26 / S27 新字段（其余几条 validate 自己报，不重复）；当前层在顶层，别的楼层由 validate 逐层递归。 */
+export function finishIssues(doc: unknown): FinishIssue[] {
+  const out: FinishIssue[] = [];
+  if (!isObj(doc)) return out;
+  const drop = (path: string, message: string) => out.push({ path, message });
+  walkContent(doc, '', drop, false, true);
+  applyRules(doc, DOC_RULES, '', drop, false, true);
+  return out.map((e) => ({ path: e.path.replace(/^\./, ''), message: e.message }));
+}
+
+/** 洗一份文档（就地改）：可选的装修 / 外观字段坏了就丢掉（只丢那个字段或那一面墙），返回丢了哪些。
+    当前层在顶层，别的楼层在 levels[i] 里（ADR-0007），都洗。不认识的键、必填字段一律不碰（那是 validate 的事）。 */
+export function sanitizeDoc(doc: unknown): FinishIssue[] {
+  const out: FinishIssue[] = [];
+  if (!isObj(doc)) return out;
+  const drop = (path: string, message: string) => out.push({ path: path.replace(/^\./, ''), message });
+  walkContent(doc, '', drop, true, false);
+  applyRules(doc, DOC_RULES, '', drop, true, false);
+  if (Array.isArray(doc.levels))
+    doc.levels.forEach((lv, i) => {
+      if (isObj(lv) && lv.id !== doc.level) walkContent(lv, `levels[${i}].`, drop, true, false);
+    });
+  return out;
+}
+
+/* =====================================================================
+   自定义目录 / 已摆家具（S28-25 ③）：customCat 和 items 来自存档、完整备份、导入方案三条路，
+   以前原样 concat：null 让 catalogAll 崩、名字里的 <img onerror> 被拼进 innerHTML 执行。
+   这里逐条洗：字符串限长、尺寸限范围、颜色必须 #hex、链接必须 http(s)、丢掉 null。
+   ===================================================================== */
+export const CUSTOM_MIN_CM = 5;
+export const CUSTOM_MAX_CM = 1200;
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const clampCm = (v: unknown, dflt: number | null): number | null => {
+  if (!isNum(v)) return dflt;
+  return Math.min(CUSTOM_MAX_CM, Math.max(CUSTOM_MIN_CM, v));
+};
+const shortStr = (v: unknown, max: number): string | null => {
+  if (!isStr(v)) return null;
+  const t = v.trim();
+  return t ? t.slice(0, max) : null;
+};
+
+/** 一条自定义目录条目：认不出 id / 宽深 → null（丢掉）；其余字段洗成合法值或删掉。 */
+export function sanitizeCustomEntry(raw: unknown): Rec | null {
+  if (!isObj(raw) || !isStr(raw.id) || !ID_RE.test(raw.id)) return null;
+  const w = clampCm(raw.w, null),
+    d = clampCm(raw.d, null);
+  if (w === null || d === null) return null;
+  const o: Rec = {
+    id: raw.id,
+    cat: shortStr(raw.cat, 60) || '自定义',
+    name: shortStr(raw.name, 140) || '自定义家具',
+    w,
+    d,
+    h: clampCm(raw.h, 75) as number,
+    color: hexOk(raw.color) ? raw.color : '#8a7d6b',
+    kind: isStr(raw.kind) && /^[a-z][A-Za-z0-9]{0,31}$/.test(raw.kind) ? raw.kind : 'box',
+  };
+  for (const k of ['price', 'priceCA'])
+    if (isNum(raw[k]) && (raw[k] as number) >= 0 && (raw[k] as number) < 1e6) o[k] = raw[k];
+  if (isStr(raw.url) && /^https?:\/\//i.test(raw.url) && raw.url.length <= 2000) o.url = raw.url;
+  o.img =
+    isStr(raw.img) &&
+    raw.img.length <= 4096 &&
+    /^(https?:|data:image\/|blob:|\.{0,2}\/|[\w-]+\/)/i.test(raw.img) &&
+    !/["'()\\<>]/.test(raw.img)
+      ? raw.img
+      : null;
+  if (isStr(raw.note) && raw.note.length <= 400) o.note = raw.note;
+  if (isStr(raw.model) && ID_RE.test(raw.model)) o.model = raw.model;
+  return o;
+}
+
+/** 自定义目录：丢掉 null / 认不出的、同 id 只留第一条。返回 {list, dropped}。 */
+export function sanitizeCustomCat(raw: unknown): { list: Rec[]; dropped: number } {
+  const arr = Array.isArray(raw) ? raw : [];
+  const list: Rec[] = [];
+  const seen = new Set<string>();
+  for (const c of arr) {
+    const e = sanitizeCustomEntry(c);
+    if (!e || seen.has(e.id as string)) continue;
+    seen.add(e.id as string);
+    list.push(e);
+  }
+  return { list, dropped: arr.length - list.length };
+}
+
+/** 已摆的家具：没有坐标的丢掉（放不回图上）；uid 坏了 / 重复就重新编一个（不丢这件）；
+    ref 必须是合法 id，custom 走自定义条目的洗法，颜色必须 #hex。 */
+export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number } {
+  const arr = Array.isArray(raw) ? raw : [];
+  const list: Rec[] = [];
+  const used = new Set<number>();
+  const renumber: Rec[] = [];
+  for (const it of arr) {
+    if (!isObj(it) || !isNum(it.x) || !isNum(it.y)) continue;
+    const o: Rec = { ...it };
+    if (!isNum(o.uid) || used.has(o.uid as number)) renumber.push(o);
+    else used.add(o.uid as number);
+    if (o.ref !== undefined && !(isStr(o.ref) && ID_RE.test(o.ref))) delete o.ref;
+    if (o.custom !== undefined) {
+      const c = isObj(o.custom) ? sanitizeCustomEntry({ id: 'custom', ...o.custom }) : null;
+      if (c) {
+        delete c.id;
+        o.custom = c;
+      } else delete o.custom;
+    }
+    if (o.color !== undefined && !hexOk(o.color)) delete o.color;
+    if (o.rot !== undefined && !isNum(o.rot)) o.rot = 0;
+    if (o.lv !== undefined && !(isStr(o.lv) && o.lv.length <= 64)) delete o.lv;
+    list.push(o);
+  }
+  let next = Math.max(0, ...used) + 1;
+  for (const o of renumber) o.uid = next++;
+  return { list, dropped: arr.length - list.length };
+}
+
+/* =====================================================================
+   JSON Schema 片段（projectSchema 用）：与上面的字段表读同一组常量，改一处两边一起变。
+   ===================================================================== */
+const HEX_PATTERN = '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$';
+const S_HEX = { type: 'string', pattern: HEX_PATTERN };
+const S_WOOD_OR_HEX = { type: 'string', pattern: '^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})|wood:[a-z]{2,16})$' };
+const S_BASE = {
+  type: 'object',
+  required: ['c', 'h'],
+  properties: {
+    c: { anyOf: [{ enum: BASE_KEYS.slice() }, S_HEX] },
+    h: { type: 'number', minimum: 2, maximum: 30 },
+    st: { enum: ['flat', 'profile'] },
+  },
+};
+const S_WAINS = {
+  type: 'object',
+  required: ['st', 'h', 'c'],
+  properties: { st: { enum: WAINS_STYLES.slice() }, h: { type: 'number', minimum: 30, maximum: 200 }, c: S_HEX },
+};
+const S_TILE = {
+  type: 'object',
+  required: ['mat'],
+  properties: {
+    mat: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,40}$' },
+    h: { enum: TILE_HEIGHTS.slice() },
+    lay: { type: 'string', pattern: '^\\w{1,12}$' },
+    grout: { type: 'string', pattern: '^\\w{1,12}$' },
+  },
+};
+const S_PT = { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } };
+const S_PAPER = { type: 'string', pattern: '^paper:\\w{1,40}:\\d$' };
+const S_UPPER = {
+  type: 'object',
+  required: ['h'],
+  properties: {
+    h: { type: 'number', minimum: 0, maximum: 200 },
+    gap: { type: 'number', minimum: 0, maximum: 200 },
+    c: { anyOf: [{ const: 'same' }, S_HEX] },
+  },
+};
+const S_HW = { enum: HW_IDS.slice() };
+const S_RUN_LOOK = {
+  door: S_WOOD_OR_HEX,
+  panel: { enum: RUN_PANELS.slice() },
+  top: { enum: RUN_TOPS.slice() },
+  upper: S_UPPER,
+  hw: S_HW,
+};
+
+export function finishSchemaProps(): Record<string, Record<string, unknown>> {
+  return {
+    room: {
+      floor: {
+        type: 'object',
+        required: ['mat'],
+        properties: {
+          mat: { type: 'string', minLength: 1, maxLength: 40 },
+          angle: { type: 'number' },
+          lay: { enum: FLOOR_LAYS.slice() },
+        },
+      },
+      wallPaper: S_PAPER,
+      tile: S_TILE,
+      faces: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['a', 'b'],
+          properties: {
+            a: S_PT,
+            b: S_PT,
+            wall: {
+              anyOf: [
+                { type: 'object', required: ['color'], properties: { color: S_HEX } },
+                { type: 'object', required: ['paper'], properties: { paper: S_PAPER } },
+              ],
+            },
+            tile: { anyOf: [{ type: 'null' }, S_TILE] },
+            base: { anyOf: [{ type: 'null' }, S_BASE] },
+            wains: { anyOf: [{ type: 'null' }, S_WAINS] },
+          },
+        },
+      },
+      base: { anyOf: [{ type: 'null' }, S_BASE] },
+      ceil: { anyOf: [{ const: 'wall' }, S_HEX] },
+      wains: { anyOf: [{ type: 'null' }, S_WAINS] },
+      hw: S_HW,
+    },
+    door: {
+      color: { anyOf: [{ const: '' }, S_WOOD_OR_HEX] },
+      panel: { enum: DOOR_PANELS.slice() },
+      handle: { enum: DOOR_HANDLES.slice() },
+      hw: S_HW,
+    },
+    window: { muntin: { enum: MUNTINS.slice() } },
+    fixture: {
+      form: { enum: FIXTURE_FORMS.slice() },
+      wcm: { type: 'number', minimum: 20, maximum: 400 },
+      size: { type: 'string', pattern: '^\\d{2,3}x\\d{2,3}$' },
+      mount: { enum: ['hang'] },
+      cab: S_WOOD_OR_HEX,
+      glass: { enum: FX_GLASS.slice() },
+      frame: { enum: FX_FRAMES.slice() },
+      bowl: { enum: FX_BOWLS.slice() },
+      screen: { enum: FX_SCREENS.slice() },
+      shape: { enum: MIRROR_SHAPES.slice() },
+      msize: { type: 'string', pattern: '^(\\d{2,3}x\\d{2,3}|d\\d{2,3}|\\d{2,3})$' },
+      mz: { type: 'number', minimum: 40, maximum: 200 },
+      hw: S_HW,
+    },
+    run: S_RUN_LOOK,
+    kitchenLook: { type: 'object', properties: S_RUN_LOOK },
+  };
+}

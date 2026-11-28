@@ -20,6 +20,7 @@
    ===================================================================== */
 
 import type { Geom, Pt, Seg } from './primitives';
+import { FLOOR_LAYS, checkRoomFinishS27, finishIssues, finishSchemaProps } from './finish';
 
 export type WallKind = 'wall' | 'thin' | 'opening' | 'passage'; // opening=门洞(t:'d')，passage=开口(t:'o')，thin=细线(t:'i')
 /** 窗的开启方式。S22b 加：hung 提拉（北美单 / 双提拉，上下两扇）· tilt 内开内倒（中国 / 欧洲常见，单扇） */
@@ -169,9 +170,8 @@ export interface Wainscot {
   c: string;
 }
 
-export const BASE_KEYS = ['wall', 'white', 'door', 'black', 'floor', 'wains'] as const;
-export const WAINS_STYLES = ['panel', 'bead', 'batten'] as const;
-export const FLOOR_LAYS = ['s', 'b2', 'b3'] as const;
+/* S28-25：装修字段的常量与校验搬到 finish.ts（validate / sanitize / projectSchema 读同一张表），这里原样转出 */
+export { BASE_KEYS, WAINS_STYLES, FLOOR_LAYS, checkRoomFinishS27 } from './finish';
 
 export interface RoomFloor {
   mat: string;
@@ -1059,6 +1059,10 @@ export function validate(doc: unknown): ValidationError[] {
     }
   } else if (d.level !== undefined) fail('level', '没有 levels 却给了 level');
 
+  // S28-25：S26 / S27 的装修与外观字段（faces / 墙纸 / 墙砖 / 五金 / 门板 / 窗格 / 洁具形式 / 台面 / 吊柜 / 户型自带厨房）。
+  // 与 sanitizeDoc 同一张表：导入闸门与 loadDoc 先洗、再判断，所以这些坏值只会让 validate 报、不会让整份存档被拒
+  for (const e of finishIssues(d)) fail(e.path, e.message);
+
   return errs;
 }
 
@@ -1144,6 +1148,7 @@ export function checkGeoms(doc: unknown): ValidationError[] {
 }
 
 export function projectSchema(): object {
+  const FIN = finishSchemaProps();
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'MiniDen Project (schema v1)',
@@ -1190,6 +1195,8 @@ export function projectSchema(): object {
       runs: { type: 'array', items: { $ref: '#/definitions/run' } },
       outlets: { type: 'array', items: { $ref: '#/definitions/outlet' } },
       floorMat: { type: 'string', minLength: 1, maxLength: 40 },
+      kitchenLook: FIN.kitchenLook, // S26 M02 / S27e：户型自带厨房的柜门 / 台面 / 吊柜 / 拉手
+      floorAuto: { type: 'boolean' }, // S28-49：地板轮廓跟着墙走（自己画的户型；导入时丢掉导出那一刻的 floorOutline）
       stairs: { type: 'array', items: { $ref: '#/definitions/stair' } },
       dividers: {
         type: 'array',
@@ -1453,11 +1460,12 @@ export function projectSchema(): object {
           frame: { type: 'string' },
           glass: { type: 'number', minimum: 0, maximum: 1 },
           steel: { type: 'boolean' },
+          ...FIN.window,
           curtain: {
             type: 'object',
             required: ['style', 'color'],
             properties: {
-              style: { enum: ['drape', 'sheer', 'drapeSheer', 'roller'] },
+              style: { enum: CURTAIN_STYLES.slice() },
               color: { type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
               side: { enum: [1, -1] },
             },
@@ -1478,6 +1486,7 @@ export function projectSchema(): object {
           hinge: { enum: [0, 1] },
           side: { enum: [1, -1] },
           dark: { type: 'boolean' },
+          ...FIN.door,
         },
       },
       solid: {
@@ -1514,13 +1523,9 @@ export function projectSchema(): object {
             minItems: 3,
             items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
           },
-          floor: {
-            type: 'object',
-            required: ['mat'],
-            properties: { mat: { type: 'string', minLength: 1, maxLength: 40 }, angle: { type: 'number' } },
-          },
           src: { enum: ['user'] },
           wallColor: { type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
+          ...FIN.room, // S16 floor（S27b 加 lay）+ S26 / S27 的墙纸 / 墙砖 / 单面墙 / 踢脚线 / 天花 / 墙裙 / 五金（finish.ts）
         },
       },
       fixture: {
@@ -1528,9 +1533,7 @@ export function projectSchema(): object {
         required: ['id', 't', 'x1', 'y1', 'x2', 'y2'],
         properties: {
           id: { type: 'string' },
-          t: {
-            enum: ['counter', 'basin', 'toilet', 'tub', 'shower', 'mirror'],
-          },
+          t: { enum: FIXTURE_TYPES.slice() },
           x1: { type: 'number' },
           y1: { type: 'number' },
           x2: { type: 'number' },
@@ -1539,6 +1542,8 @@ export function projectSchema(): object {
           fa: { type: 'string' },
           open: { type: 'string' },
           rot: { type: 'number' },
+          src: { enum: ['user'] },
+          ...FIN.fixture,
         },
       },
       run: {
@@ -1575,6 +1580,7 @@ export function projectSchema(): object {
           },
           src: { enum: ['builtin', 'user'] },
           userIndex: { type: 'integer' },
+          ...FIN.run,
         },
       },
       stair: {
@@ -1624,36 +1630,4 @@ export function projectSchema(): object {
       },
     },
   };
-}
-
-/** S27b：踢脚线 / 天花 / 墙裙的校验（房间与单面墙共用：单面墙的 base / wains 还可以是 null = 这面不装） */
-export function checkRoomFinishS27(
-  e: Record<string, unknown>,
-  at: string,
-  fail: (path: string, msg: string) => void,
-  hexOk: (v: unknown) => boolean
-): void {
-  const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-  if (e.base !== undefined && e.base !== null) {
-    const b = e.base as Record<string, unknown>;
-    if (typeof b !== 'object') fail(`${at}.base`, '踢脚线必须是 {c, h, st?}');
-    else {
-      if (!((BASE_KEYS as readonly unknown[]).includes(b.c) || hexOk(b.c)))
-        fail(`${at}.base.c`, '踢脚线颜色必须是 wall / white / door / black / floor / wains 或 #hex');
-      if (!isNum(b.h) || (b.h as number) < 2 || (b.h as number) > 30) fail(`${at}.base.h`, '踢脚线高必须是 2–30 cm');
-      if (b.st !== undefined && b.st !== 'flat' && b.st !== 'profile')
-        fail(`${at}.base.st`, '踢脚线样式必须是 flat / profile');
-    }
-  }
-  if (e.ceil !== undefined && !(e.ceil === 'wall' || hexOk(e.ceil))) fail(`${at}.ceil`, '天花颜色必须是 wall 或 #hex');
-  if (e.wains !== undefined && e.wains !== null) {
-    const w = e.wains as Record<string, unknown>;
-    if (typeof w !== 'object') fail(`${at}.wains`, '墙裙必须是 {st, h, c}');
-    else {
-      if (!(WAINS_STYLES as readonly unknown[]).includes(w.st))
-        fail(`${at}.wains.st`, '墙裙样式必须是 panel / bead / batten');
-      if (!isNum(w.h) || (w.h as number) < 30 || (w.h as number) > 200) fail(`${at}.wains.h`, '墙裙高必须是 30–200 cm');
-      if (!hexOk(w.c)) fail(`${at}.wains.c`, '墙裙颜色必须是 #hex');
-    }
-  }
 }

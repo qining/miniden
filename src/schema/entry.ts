@@ -18,5 +18,7 @@ import * as Primitives from './primitives';
 import * as Project from './project';
 import * as Migrate from './migrate';
 import * as Levels from './levels';
+import * as Finish from './finish';
 
-(globalThis as { MINIDEN?: unknown }).MINIDEN = { Primitives, Project, Migrate, Levels };
+/* S28-25：Finish = 装修字段一张表（sanitizeDoc / sanitizeCustomCat / sanitizeItems），导入闸门与 loadDoc 先洗再判断 */
+(globalThis as { MINIDEN?: unknown }).MINIDEN = { Primitives, Project, Migrate, Levels, Finish };

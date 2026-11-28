@@ -20,10 +20,16 @@
 
 export const PLANS_KEY = 'planner_plans_v1';
 export const PLANS_SCHEMA = 1;
-/** 注册表容量上限：超过就按 updatedAt 淘汰最旧的非内置、非当前条目。
+/** 户型份数上限（新建 / 导入 / 恢复 / 复制的入口闸门）。
     上限存在的理由：注册表永远镜像进 localStorage（它必须能在 warm 完成前同步读到），
-    无上限就会变成「几百个空户型」把 LS 预算吃掉。 */
+    无上限就会变成「几百个空户型」把 LS 预算吃掉。
+    S28-28：到上限时**拒绝新建并告诉用户先删一份**，不再悄悄淘汰最久没用的那份
+    （以前 upsertPlan 每次都 trim：常试导入的人攒到 24 份，再导一次，最早认真画的那份就没了，存档还成了孤儿）。 */
 export const MAX_PLANS = 24;
+/** 只在读到一份畸形的大注册表时才裁（手改 / 两个标签页各自新建叠加到远超上限）：界面本身造不出这么多份。 */
+export const MAX_PLANS_HARD = 64;
+/** S28-04：每份户型的修订号键（只存 localStorage：几个字节，所有标签页同步读得到；不进主存） */
+export const revKeyFor = (id: string): string => 'planner_rev_v1:' + id;
 
 export type PlanOrigin = 'builtin' | 'imported' | 'blank';
 
@@ -114,13 +120,15 @@ export function normalizeRegistry(raw: unknown, builtinId: string, builtinName =
   return trimRegistry(withBuiltin);
 }
 
-/** 容量上限：淘汰最旧的非内置、非当前户型。内置与当前永远保留。 */
+/** 畸形注册表的兜底裁剪（超过 MAX_PLANS_HARD 才动）：淘汰最旧的非内置、非当前户型。内置与当前永远保留。
+    正常路径不经过这里 —— 新建 / 导入在入口按 MAX_PLANS 拒收（planLimitHit）。 */
 export function trimRegistry(reg: PlanRegistry): PlanRegistry {
-  if (reg.plans.length <= MAX_PLANS) return reg;
+  const MAX = MAX_PLANS_HARD;
+  if (reg.plans.length <= MAX) return reg;
   const keep = new Set<string>([reg.active]);
   for (const p of reg.plans) if (p.origin === 'builtin') keep.add(p.id);
   const droppable = reg.plans.filter((p) => !keep.has(p.id)).sort((a, b) => a.updatedAt - b.updatedAt);
-  const drop = new Set(droppable.slice(0, reg.plans.length - MAX_PLANS).map((p) => p.id));
+  const drop = new Set(droppable.slice(0, reg.plans.length - MAX).map((p) => p.id));
   return { ...reg, plans: reg.plans.filter((p) => !drop.has(p.id)) };
 }
 
@@ -153,7 +161,56 @@ export function upsertPlan(
   };
   if (meta.counts) next.counts = meta.counts;
   const plans = prev ? reg.plans.map((p) => (p.id === meta.id ? next : p)) : [...reg.plans, next];
-  return trimRegistry({ ...reg, active: meta.id, plans });
+  return { ...reg, active: meta.id, plans }; // S28-28：不在这里淘汰（调用方先用 planLimitHit 拒收）
+}
+
+/** S28-28：再加一份会不会超上限（已有的 id 不占新名额）。 */
+export function planLimitHit(reg: PlanRegistry, id?: string): boolean {
+  if (id && hasPlan(reg, id)) return false;
+  return reg.plans.length >= MAX_PLANS;
+}
+
+/** S28-28：缺省名 = 同前缀里最大的编号 + 1（以前用「这种户型有几份 + 1」：删掉 / 淘汰过之后会重名）。 */
+export function nextPlanName(reg: PlanRegistry, prefix: string): string {
+  let max = 0;
+  const re = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' (\\d{1,6})$');
+  for (const p of reg.plans) {
+    const m = re.exec(p.name);
+    if (m) max = Math.max(max, +m[1]);
+  }
+  return prefix + ' ' + (max + 1);
+}
+
+/** S28-04：注册表的三方合并。注册表是整份写的：两个标签页各自拿着一份内存里的注册表，
+    后写的那页会把前一页新建的户型从列表里抹掉（存档成了孤儿）。写之前先读一遍存储里的那份：
+      base = 这一页上次读到 / 写下的那份，mine = 这一页现在的，disk = 存储里现在的。
+    规则（按 id）：两边都有 → 我改过（与 base 不同）用我的，否则用存储里的；
+                  只有我有 → base 里也有 = 别的页删了 → 删；base 里没有 = 我新建的 → 留；
+                  只有存储里有 → base 里有 = 我删了 → 删；base 里没有 = 别的页新建的 → 留。
+    active 用我的（「这一页正在看哪份」）；我的 active 被别的页删掉时退回内置。 */
+export function mergeRegistry(base: PlanRegistry, mine: PlanRegistry, disk: PlanRegistry): PlanRegistry {
+  const key = (p: PlanMeta | null | undefined) => (p ? JSON.stringify(p) : '');
+  const bIds = new Map(base.plans.map((p) => [p.id, p]));
+  const mIds = new Map(mine.plans.map((p) => [p.id, p]));
+  const dIds = new Map(disk.plans.map((p) => [p.id, p]));
+  const out: PlanMeta[] = [];
+  const seen = new Set<string>();
+  for (const p of mine.plans) {
+    seen.add(p.id);
+    const d = dIds.get(p.id);
+    if (d) out.push(key(p) === key(bIds.get(p.id)) ? d : p);
+    else if (!bIds.has(p.id) || p.origin === 'builtin') out.push(p);
+  }
+  for (const d of disk.plans) {
+    if (seen.has(d.id)) continue;
+    if (!bIds.has(d.id) && !mIds.has(d.id)) out.push(d);
+  }
+  let active = mine.active;
+  if (!out.some((p) => p.id === active)) {
+    const b = out.find((p) => p.origin === 'builtin') || out[0];
+    active = b ? b.id : '';
+  }
+  return { v: PLANS_SCHEMA, active, plans: out };
 }
 
 /** 只更新时间/计数（切回去看一眼也算「最近用过」）。 */

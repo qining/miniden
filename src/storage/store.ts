@@ -275,9 +275,12 @@ export interface Store {
   set(k: string, v: string): void;
   remove(k: string): void;
   has(k: string): boolean;
-  /** 旧键专用：只读 localStorage，不迁移、不写、不进缓存。 */
+  /** 旧键专用：只读 localStorage，不迁移、不写、不进缓存。
+      S28-04 也用它读修订号：缓存里是这一页自己的视角，别的标签页写的只在 localStorage 里看得到。 */
   lsGet(k: string): string | null;
   lsRemove(k: string): void;
+  /** S28-04：只写 localStorage（修订号这种几个字节、所有标签页要同步读到的键）；不进主存、不进缓存。返回写没写成。 */
+  lsSet(k: string, v: string): boolean;
   flush(): Promise<StoreStats>;
   /** 主存的值和页面刚才同步读到的值不一样 → 通知（页面据此重新载入一次）。 */
   onHydrate(cb: (keys: string[]) => void): void;
@@ -578,6 +581,7 @@ export function createStore(o: StoreOptions): Store {
       return lsGetRaw(k) !== null;
     },
     lsGet: lsGetRaw,
+    lsSet: lsSetRaw,
     lsRemove(k) {
       try {
         ls?.removeItem(k);
