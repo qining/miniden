@@ -118,7 +118,7 @@ state.items ────→ STORE.set('planner_v1:'     + PLAN_ID)
 
 E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
   PLAN_FP = fnv(name + sc + floorpts + walls + doors.length)   ← 内置的 id 就是旧指纹 ⇒ 零迁移
-  注册表 = src/storage/plans.ts（纯函数，不碰浏览器 API）：plans[] + active + 上限 24
+  注册表 = src/storage/plans.ts（纯函数，不碰浏览器 API）：plans[] + active + 上限 24（S28-28：满了在入口拒收，不淘汰）
   旧单键（planner_doc_v1 / planner_v1 / planner_userGeo_v1）：只读兼容、不迁移、不删，
     走 STORE.lsGet / lsRemove；采用前 docMatchesPlan() 逐坐标核对，且只在内置户型下查
 ```
@@ -150,6 +150,14 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
    `set` / `remove` 时记，主存写成功**且写进去的就是当前最新值**时划掉；warm 时被记着的键以 LS 为准并回灌主存
    （删除同样记，否则删掉的东西会从主存里复活）。太大没镜像进 LS 的值不记（LS 里没有它，让 LS 赢等于删掉它）。
 
+**多标签页（S28b · S28-04，2026-11）**：同一份户型被两个标签页同时打开时，门面的七条红线管不到「另一页的内存状态整份写回」。
+补的是 app 侧的一层，不动门面语义：每份户型一个修订号 `planner_rev_v1:<户型id>`，**只在 localStorage**（`STORE.lsGet / lsSet`：
+几个字节、所有标签页同步读得到；主存缓存是这一页自己的视角，看不见别的页写的），写文档 / 家具之前比对、写成功加一；
+对不上 = 这一页过期（不写，提示重新载入），`storage` 事件让过期即时出现；内容一字不差就不写、不推修订号。
+与红线的关系：第 6 条「读不到 ≠ 不存在」—— 修订号不等 warm，读不到时两边都是 null、不判冲突；`warming` 闸门照旧排在修订号检查之前。
+注册表整份写同样会抹掉别的页新建的户型：写之前与 localStorage 里那份三方合并（`PLANS.mergeRegistry`，单测守着）。
+目录包注册表 `planner_packs_v1` 还没有这一层（同类问题，留给后续）。
+
 **目录是 app 数据，摆法才是用户数据**：280 条目录（商品/尺寸/价格/模型代码）在 `app.html` 里，
 与 localStorage 无关；localStorage 里只有「哪件商品摆在哪个坐标」。
 所以户型 JSON 带 `layout`（随文件走）：个人入口有，公开入口必须 `layout:null`（构建硬断言）。
@@ -166,6 +174,7 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
 |---|---|---|---|
 | `src/schema/primitives.ts` | 7.4KB | seg/arc/poly 原语、`expand()`（唯一 geom→段链出口）、弧工具 | 无 DOM、无 three |
 | `src/schema/project.ts` | 37.8KB | ProjectDoc 类型、`validate()`、`checkGeoms()`、id 分配（`nextId`） | 无 DOM |
+| `src/schema/finish.ts` | 26.8KB | **S28-25 装修 / 外观字段一张表**：validate 报 S26 / S27 新字段、`sanitizeDoc` 只丢坏字段、`sanitizeCustomCat / sanitizeItems`、projectSchema 片段（`finishSchemaProps`） | 无 DOM |
 | `src/schema/migrate.ts` | 17.5KB | 版本迁移链（legacy → v1）、`docToLegacy()` 与它的字节等价 oracle | 无 DOM |
 | `src/geo/import-common.ts` | 34.9KB | 共享归一化：单位推断、图层分类、共线墙带归并、形状分类、`buildDocFromRaw` | 无 DOM |
 | `src/geo/import-dxf.ts` | 8.9KB | DXF 实体 → RawGeo（含 bulge→arc） | 无 DOM |
@@ -412,7 +421,7 @@ dist(generic) 三份。新工具或新家具换个户型就坏 → 立刻红。
 | **carrier** | 承载门洞的那段 `'d'/'o'` 墙段；门拖动时它跟着走，门垛按增量平移 |
 | **CALIB** | `#calib` 校准视图：锁死旧版面板布局、只画几何、`effDoors()` 返回 `[]` |
 | **PLAN_FP** | 户型指纹（name+sc+floorpts+walls+doors.length 的 hash）。E26 后它就是**内置户型在注册表里的 id**，所以多户型落地不需要任何存档迁移 |
-| **PLAN_ID / PLAN_REG** | 当前户型的 id 与户型注册表（`planner_plans_v1`：plans[] + active，上限 24）。存档键 = `planner_doc_v1:<PLAN_ID>` / `planner_v1:<PLAN_ID>` |
+| **PLAN_ID / PLAN_REG** | 当前户型的 id 与户型注册表（`planner_plans_v1`：plans[] + active，上限 24、满了拒收）。修订号 `planner_rev_v1:<PLAN_ID>`（S28-04，只在 LS）。存档键 = `planner_doc_v1:<PLAN_ID>` / `planner_v1:<PLAN_ID>` |
 | **方案 / LAY** | 同一份户型的一套家具摆法（S24c）。`LAY = {cur, seq, list, other}`：当前方案的家具在 `state.items`，其余在 `other`；存在家具存档的 `lay` 字段 |
 | **plan-independent** | 换户型照样全绿的性质；入库 bench 的准入条件 |
 | **黄金截图 / golden** | `#ui:<state>` 规范态截图基线（8 态），本地 mine、CI 自建 generic |
