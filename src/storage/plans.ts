@@ -221,12 +221,21 @@ export function mergeRegistry(base: PlanRegistry, mine: PlanRegistry, disk: Plan
       · to 不在当前注册表里、而 from 在快照里（重做新建）→ 把快照里 to 那一条加回来；
         撤销方向上 to 不见了 = 别的标签页删了它 → 不复活；
       · active = to（在的话）；名字 / 计数 / 时间都用当前的。
-    from === to（同一份户型里的撤销）= 注册表除 active 外原样不动。 */
-export function undoRegistry(cur: PlanRegistry, snap: PlanRegistry, from: string, to: string): PlanRegistry {
+    from === to（同一份户型里的撤销）= 注册表除 active 外原样不动。
+    复核第 3 轮 R3-01：keepFrom = 撤销新建时 from 已被别的标签页写过（调用方按修订号判断）→ 不去掉 from、只切 active ——
+    共享注册表里去掉它，那边正在编辑的户型就从列表里消失、改动成了孤儿。 */
+export function undoRegistry(
+  cur: PlanRegistry,
+  snap: PlanRegistry,
+  from: string,
+  to: string,
+  keepFrom = false
+): PlanRegistry {
   let plans = cur.plans;
   if (from !== to) {
     const fromP = planById(cur, from);
-    if (!hasPlan(snap, from) && fromP && fromP.origin !== 'builtin') plans = plans.filter((p) => p.id !== from);
+    if (!keepFrom && !hasPlan(snap, from) && fromP && fromP.origin !== 'builtin')
+      plans = plans.filter((p) => p.id !== from);
     const toSnap = planById(snap, to);
     if (!plans.some((p) => p.id === to) && toSnap && hasPlan(snap, from)) plans = [...plans, toSnap];
   }
