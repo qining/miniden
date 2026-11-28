@@ -37,12 +37,23 @@
     --sel-bg:#3b342b; --sel-text:#f6f1e9;
     --danger-soft:rgba(224,108,90,.12); --danger-line:rgba(224,108,90,.45);
     --menu-bg:#25211b; --shadow-pop:0 10px 36px rgba(0,0,0,.5);
+    /* S28-08：暗色主题声明给浏览器 —— 原生控件（滚动条 / 下拉 / 数字框 / 复选框 / 滑杆）按暗色画，强调色用琥珀 */
+    color-scheme:dark; accent-color:var(--accent);
+    --scroll-thumb:#4a443b; --scroll-thumb-hover:#5d564b;
   }
   *{box-sizing:border-box; margin:0; padding:0;}
+  /* S28-67 → S28-08：表单控件继承正文字体与字色（body 先定 13px，按钮才不会继承到 16px）；各组件自己的字号 / 颜色照旧覆盖 */
+  button,input,select,textarea{font:inherit; color:inherit;}
+  /* S28-08：暗色细滚动条（8px）。Chrome / Safari 用 ::-webkit-scrollbar；Firefox 用标准属性（Chrome 121+ 见到标准属性会忽略 webkit 那套，所以只给不认 webkit 的浏览器） */
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:var(--scroll-thumb); border-radius:4px; border:2px solid transparent; background-clip:padding-box;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover); background-clip:padding-box;}
+  @supports not selector(::-webkit-scrollbar){ *{scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent;} }
   html,body{height:100%; overflow:hidden; user-select:none; -webkit-user-select:none;}
   input,textarea{user-select:text; -webkit-user-select:text;}
   body{
-    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; font-size:13px;   /* S28-67：正文 13px（R9 字号阶 11 / 12 / 13 / 14 / 16 / 20） */
     background:var(--bg); color:var(--text); display:flex; flex-direction:column;
   }
   /* ---------- top bar ---------- */
@@ -87,10 +98,12 @@
   .menu .setRow{display:flex; align-items:center; gap:8px; padding:5px 10px; flex-wrap:wrap;}
   .menu .setRow > label{min-width:84px; color:var(--muted); font-size:12px;}
   .menu .setNote{padding:2px 10px 6px; color:var(--muted); font-size:11px; line-height:1.5; white-space:normal;}
-  .menu input[type=text], .menu input:not([type]), .menu input[type=number], .menu select{background:var(--field-bg); border-color:var(--field-line); padding:4px 6px; font-size:12px;}
+  .menu input[type=text], .menu input:not([type]), .menu input[type=number], .menu input[type=url], .menu select{background:var(--field-bg);   /* S28-69：网址框（#cfUrl / #cfImg）同一个底色 */ border-color:var(--field-line); padding:4px 6px; font-size:12px;}
   #planName{width:150px;} #fxRate{width:70px;} #packSel{max-width:180px;}
   .menu .btn{padding:4px 10px; font-size:12px; height:28px;}
-  #planList .mi .pm{margin-left:auto; color:var(--muted); font-size:11px; padding-left:14px;}
+  #planList .mi .pm{margin-left:auto; color:var(--muted); font-size:11px; padding-left:14px; flex:none;}
+  #planList .mi .pn{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}   /* S28-68：长户型名省略号（悬停看全名），「家具 N」不被挤出菜单 */
+  .menu{overflow-x:hidden;}
   /* F3：画布左上的面包屑「户型 ▾ › 楼层 ▾ › 方案 ▾」 */
   #crumbs{position:absolute; left:12px; top:12px; z-index:9; display:flex; align-items:center; padding:2px; gap:0;
     background:var(--totals-bg); border:1px solid var(--line); border-radius:8px; max-width:calc(100% - 200px);}
@@ -116,7 +129,7 @@
   /* E23：撤销/重做不可用时「看得见但灰着」（不是隐藏）——隐藏会让用户以为功能不存在 */
   #undoSeg button:disabled, #wallbar .btn:disabled{opacity:.38; cursor:default;}
   #wallbar #wLen:disabled{opacity:.45;}
-  select,input[type=text],input[type=number],input[type=url]{
+  select,input[type=text],input[type=number],input[type=url],input:not([type]){   /* S28-08：不写 type 的输入框（#planName / #mpHex …）也走这一套，不再黑字压深底 / 白底 */
     background:var(--panel2); color:var(--text); border:1px solid var(--line);
     border-radius:6px; padding:6px 8px; font-size:13px; outline:none;
   }
@@ -157,17 +170,18 @@
   #segCtl.winOnly > :not(.lenRow){display:none !important;}
   #segCtl.drawOnly > .lenRow, #segCtl.drawOnly > #wOpenWin{display:none !important;}
   .swGrid{display:grid; grid-template-columns:repeat(4,1fr); gap:6px;}
-  .swGrid .sw{position:relative; aspect-ratio:1; border-radius:8px; border:1px solid rgba(255,255,255,.12); background:center/cover no-repeat; cursor:pointer; padding:0; font-size:10px; color:var(--muted);}
+  .swGrid .sw{position:relative; aspect-ratio:1; border-radius:8px; border:1px solid rgba(255,255,255,.12); background:center/cover no-repeat; cursor:pointer; padding:0; font-size:11px; color:var(--muted);}
   .swGrid .sw:hover{border-color:var(--muted);}
   .swGrid .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent);}
-  .swGrid .sw[aria-pressed=true]::after{content:'✓'; position:absolute; right:3px; top:3px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--on-fg); font-size:10px; font-weight:700; display:flex; align-items:center; justify-content:center;}
+  .swGrid .sw[aria-pressed=true]::after{content:'✓'; position:absolute; right:3px; top:3px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--on-fg); font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center;}
   .swGrid .sw.follow{border:1px dashed var(--muted); background:var(--panel2);}
-  .swGrid .sw.follow span{position:absolute; left:3px; bottom:3px; padding:0 4px; border-radius:4px; background:rgba(0,0,0,.62); color:#fff; font-size:10px; line-height:15px;}
+  .swGrid .sw.follow span{position:absolute; left:3px; bottom:3px; padding:0 4px; border-radius:4px; background:rgba(0,0,0,.62); color:#fff; font-size:11px; line-height:15px;}
   .swGrid.paint{grid-template-columns:repeat(7,1fr); gap:5px;} .swGrid.paint .sw{border-radius:6px;}
   .swGrid.frame{grid-template-columns:repeat(5,26px);} .swGrid.frame .sw{border-radius:5px;}
   .swGrid .sw.custom{background:conic-gradient(#e06c5a,#e0b341,#5cbf72,#5f9fd9,#a47ad9,#e06c5a);}
   .swCat{font-size:11px; color:var(--muted); grid-column:1/-1; margin:2px 0 -2px;}
   .vh{display:none !important;}
+  .ico{width:14px; height:14px; flex:none; vertical-align:-2px; margin-right:5px;}   /* S28-64：线性图标（量尺寸 / 拍效果图 / 吸管） */
   /* F1：装修 = 左栏换成房间列表；改户型 = 左栏收起（画布变宽） */
   body.deco #catalog > :not(#decoPanel):not(.panelHead):not(#matPicker){display:none !important;}
   body.deco #decoPanel{display:flex !important;}
@@ -179,7 +193,7 @@
   .roomRow:hover{background:var(--panel2);} .roomRow.on{background:var(--sel-bg); border-left-color:var(--accent);}
   .roomRow .rt{width:30px; height:30px; border-radius:6px; flex:none; background:center/cover; border:1px solid rgba(255,255,255,.12);}
   .roomRow .rn{flex:1; min-width:0;} .roomRow .rn small{display:block; color:var(--muted); font-size:11px;}
-  .roomRow .rw{width:12px; height:12px; border-radius:3px; flex:none; border:1px solid rgba(255,255,255,.2);}
+  .roomRow .rw{width:5px; height:30px; margin-left:-8px; border-radius:2px; flex:none; border:1px solid rgba(255,255,255,.22);}
   .dpPlace{display:grid; grid-template-columns:repeat(3,1fr); gap:6px;} .dpPlace .btn{justify-content:center;}
   .dpNote{font-size:11px; color:var(--muted); line-height:1.5;}
   #decoLbl{font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:0 1 auto;}
@@ -226,7 +240,7 @@
   .schemeGrid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; padding:4px 0 8px;}   /* QA Q04：minmax(0,…)，长描述不撑宽 */
   .schemeCard{display:flex; flex-direction:column; gap:2px; padding:4px; min-width:0; border-radius:8px; border:1px solid var(--line); background:var(--panel2); text-align:left;}
   .schemeCard svg{width:100%; height:auto; border-radius:5px; display:block;}
-  .schemeCard b{font-size:12px; font-weight:600;} .schemeCard small{font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .schemeCard b{font-size:12px; font-weight:600;} .schemeCard small{font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   .schemeCard.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);} .schemeCard.prev{border-color:#7fb8ff;}
   .applySheet .seg{flex-wrap:wrap;} .applySheet #schemeScope button{padding:4px 7px; white-space:nowrap;}   /* S28-01：范围三选一在 1280 宽的左栏里也排一行 */
   .applySheet{position:sticky; bottom:0; display:flex; flex-direction:column; gap:6px; padding:8px; margin-top:8px; border-top:1px solid var(--line); background:var(--menu-bg);}
@@ -236,13 +250,14 @@
   #schemeCard b{display:block; font-size:13px;} #schemeCard small{display:block; font-size:11px; color:var(--muted);} #schemeCard .ar{margin-left:auto; color:var(--muted);}
   body.calib #schemeCard{display:none !important;}
   body.pipette #svg2d, body.pipette #c3d{cursor:crosshair;}
-  .plFixedHead small{font-weight:400; color:var(--muted);} .decoUse .useBasis{display:block; font-size:10.5px; color:var(--muted);}
+  .plFixedHead small{font-weight:400; color:var(--muted);} .decoUse .useBasis{display:block; font-size:11px; color:var(--muted);}
   .mrow.c{min-height:40px; padding:4px 8px 4px 0; gap:8px; background:none; border-color:transparent; border-radius:6px;}
   .mrow.c:hover, .mrow.c[aria-expanded=true]{background:var(--panel2); border-color:var(--line);}
   .mrow.c.open{background:var(--sel-bg); border-color:var(--accent-line); box-shadow:inset 3px 0 0 var(--accent);}
   .mrow.c .rl{width:74px; flex:none; padding-left:8px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   .mrow.c .mt{width:28px; height:28px;}
   .mrow.c .nm, .mrow.c .sp{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;} .mrow.c .nm{line-height:16px;} .mrow.c .sp{line-height:14px;}   /* UX N06 / QA r2：名字和规格都最多折两行，不省略 */
+  .mrow .nm .nw{white-space:nowrap;}
   .mrow .chev{width:12px; flex:none; color:var(--muted); font-size:11px; text-align:center;}
   .exp{display:flex; flex-direction:column; gap:6px; margin:-4px 0 2px 8px; padding-left:8px; border-left:2px solid var(--line);}
   /* QA r3 / UX N06：笔记本宽度（≤1600）下右栏只有 255–290px —— 紧凑行的状态芯片缩成一个点（单独设置 = 琥珀实心，悬停看文字），行名列收窄、可折两行 */
@@ -252,21 +267,21 @@
     .mrow.c .rl{width:52px; white-space:normal; line-height:14px;}
   }
   .exp .irow > .il{width:36px;}
-  .swRow.lab{display:flex; flex-wrap:wrap; gap:3px;}
-  .swRow.lab > span{display:flex; flex-direction:column; align-items:center; gap:2px; width:30px; font-size:10px; color:var(--muted); white-space:nowrap;}
-  .swRow.lab > span > small{font-size:10px; max-width:30px; overflow:hidden; text-overflow:ellipsis;}
+  .swRow.lab{display:flex; flex-wrap:wrap; gap:6px 6px;}   /* S28-67：五金格宽 36、间距 6（以前 30 / 3，10px 标签挤成一串）；放不下就整格换到第二行 */
+  .swRow.lab > span{display:flex; flex-direction:column; align-items:center; gap:2px; width:36px; font-size:11px; color:var(--muted); white-space:nowrap;}
+  .swRow.lab > span > small{font-size:11px; max-width:36px; overflow:hidden; text-overflow:ellipsis;}
   .swRow.lab .sw{position:relative; width:26px; height:22px; border-radius:6px; border:1px solid var(--sw-line); padding:0;}
   .swRow.lab .sw[aria-checked=true]{outline:2px solid var(--accent); outline-offset:1px;}
   .swRow.lab .sw:disabled{opacity:.35; cursor:not-allowed;}
   .swRow.lab .sw.none{background:repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 6px) !important;}
   .swRow.lab .sw.more{background:conic-gradient(#d66,#dd6,#6d6,#6dd,#66d,#d6d,#d66);}
-  .swRow.lab .sw em{position:absolute; right:1px; bottom:0; font-style:normal; font-size:9px; line-height:10px; padding:0 2px; border-radius:3px; background:rgba(0,0,0,.55); color:#fff;}
+  .swRow.lab .sw em{position:absolute; right:1px; bottom:0; font-style:normal; font-size:11px; line-height:12px; padding:0 2px; border-radius:3px; background:rgba(0,0,0,.62); color:#fff;}
   .mrow .mt{width:var(--mat-thumb); height:var(--mat-thumb); flex:none; border-radius:6px; border:1px solid var(--sw-line); background:center/cover;}
   .mrow .mx{flex:1; min-width:0;}
   .mrow .lb{display:block; font-size:11px; color:var(--muted);}
   .mrow .nm{display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   .mrow .sp{display:block; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-  .mrow .st{font-size:10.5px; padding:1px 6px; border-radius:9px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; flex:none;}
+  .mrow .st{font-size:11px; padding:1px 6px; border-radius:9px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; flex:none;}
   .mrow .st.own{border-color:var(--accent-line); color:var(--accent);}
   .mrow .ar{color:var(--muted); flex:none;}
   #matPicker{position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; background:var(--panel);}
@@ -278,17 +293,17 @@
   #matPicker .mpTools{display:flex; gap:6px; padding:0 12px 6px;}
   #mpSearch{flex:1; min-width:0; height:28px; box-sizing:border-box; background:var(--field-bg, var(--panel2)); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:0 8px;}
   #mpTabs{display:flex; flex-wrap:wrap; gap:4px; padding:0 12px 6px;}
-  #mpTabs .chip, #mpTone button{height:22px; padding:0 8px; border-radius:11px; border:1px solid var(--line); background:none; color:var(--muted); font-size:11.5px; cursor:pointer;}
+  #mpTabs .chip, #mpTone button{height:22px; padding:0 8px; border-radius:11px; border:1px solid var(--line); background:none; color:var(--muted); font-size:12px; cursor:pointer;}
   #mpTabs .chip.on, #mpTone button.on{background:var(--sel-bg); color:var(--sel-text); border-color:var(--accent-line);}
   #mpTone{display:flex; align-items:center; gap:4px; padding:0 12px 8px;} #mpTone .tl{font-size:11px; color:var(--muted); margin-right:2px;} #mpTone .tsep{width:1px; height:14px; background:var(--line); margin:0 4px;}
   #mpBody{flex:1; overflow-y:auto; padding:6px 12px 12px; border-top:1px solid var(--line);}
-  .mpH{font-size:11px; color:var(--muted); margin:8px 0 4px;} .mpH.full{grid-column:1/-1;}
+  .mpH{font-size:11px; color:var(--muted); margin:8px 0 4px;} .mpH small{font-size:11px;}   /* S28-67：small 缺省是「再小一号」= 9.17px */ .mpH.full{grid-column:1/-1;}
   .mpStrip{display:flex; gap:5px; flex-wrap:wrap;} .mpStrip .mpTile{width:36px;} .mpStrip .mpTile .th{aspect-ratio:1;}
   .mpTile{position:relative; display:flex; flex-direction:column; gap:2px; min-width:0; padding:0; border:none; background:none; color:var(--text); text-align:left; cursor:pointer; font:inherit;}
   .mpTile .th{display:block; width:100%; aspect-ratio:4/3; border-radius:7px; border:1px solid var(--sw-line); background:center/cover; position:relative; box-sizing:border-box;}
-  .mpTile .nm{font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .mpTile .sp{font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-  .mpTile .bd{position:absolute; left:3px; bottom:3px; padding:0 4px; border-radius:4px; background:rgba(0,0,0,.62); color:#fff; font-size:10px; font-style:normal; line-height:15px;}
-  .mpTile .cnt{position:absolute; right:-3px; top:-5px; font-size:9.5px; font-style:normal; background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:0 3px; color:var(--muted);}
+  .mpTile .nm{font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .mpTile .sp{font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .mpTile .bd{position:absolute; left:3px; bottom:3px; padding:0 4px; border-radius:4px; background:rgba(0,0,0,.62); color:#fff; font-size:11px; font-style:normal; line-height:15px;}
+  .mpTile .cnt{position:absolute; right:-3px; top:-5px; font-size:11px; line-height:13px; font-style:normal; background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:0 3px; color:var(--muted);}
   .mpGrid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px;}
   .mpGrid.small{grid-template-columns:repeat(5,1fr); gap:6px;}
   .mpGrid.small .mpTile .th{aspect-ratio:1;} .mpGrid.small .mpTile .nm, .mpGrid.small .mpTile .sp{display:none;}
@@ -302,7 +317,7 @@
   .mpCustomBtn{margin-top:10px; width:100%;}
   #mpCustom{padding:8px 12px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px;}
   #mpCustom .mcH{display:flex; align-items:center; gap:8px;} #mpCustom .mcH span{flex:1; font-size:11px; color:var(--muted);}
-  #mpCustom label{display:grid; grid-template-columns:30px 1fr 38px; align-items:center; gap:6px; font-size:11.5px; color:var(--muted);}
+  #mpCustom label{display:grid; grid-template-columns:30px 1fr 38px; align-items:center; gap:6px; font-size:12px; color:var(--muted);}
   #mpCustom input[type=range]{-webkit-appearance:none; appearance:none; height:10px; border-radius:5px;}
   #mpHue{background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);}
   #mpCustom em{font-style:normal; font-size:11px; text-align:right;}
@@ -311,13 +326,13 @@
   #mpReadout{display:grid; grid-template-columns:36px 1fr auto; grid-template-rows:auto auto; align-items:center; column-gap:8px; padding:8px 12px; border-top:1px solid var(--line); min-height:56px; box-sizing:border-box;}
   #mpReadout .th{grid-row:1/3; width:36px; height:36px; border-radius:6px; border:1px solid var(--sw-line); background:center/cover;}
   #mpReadout .rn{font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-  #mpReadout small{grid-column:2/4; font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-  #mpReadout .tag{font-size:10.5px; padding:1px 6px; border-radius:9px; border:1px solid var(--preview-line); color:var(--preview-line);}
-  #mpScope{display:flex; align-items:center; gap:6px; padding:0 12px 6px; font-size:11px; color:var(--muted); flex-wrap:wrap;} #mpScope .tl{margin-right:2px;} #mpScope .scN{font-size:10.5px;}
+  #mpReadout small{grid-column:2/4; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  #mpReadout .tag{font-size:11px; padding:1px 6px; border-radius:9px; border:1px solid var(--preview-line); color:var(--preview-line);}
+  #mpScope{display:flex; align-items:center; gap:6px; padding:0 12px 6px; font-size:11px; color:var(--muted); flex-wrap:wrap;} #mpScope .tl{margin-right:2px;} #mpScope .scN{font-size:11px;}
   .isub{display:flex; flex-direction:column; gap:6px; margin-left:6px; padding-left:8px; border-left:2px solid var(--line);}
   .isub .irow > .il{width:40px;}
-  #roomWalls{display:flex; flex-direction:column; gap:4px;} #roomWalls .rwH{display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted);}
-  #roomWalls .rwH small{font-size:10.5px;}
+  #roomWalls{display:flex; flex-direction:column; gap:4px;} #roomWalls .rwH{display:flex; justify-content:space-between; font-size:12px; color:var(--muted);}
+  #roomWalls .rwH small{font-size:11px;}
   .rwRow{display:flex; align-items:center; gap:8px; width:100%; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--text); font:inherit; font-size:12px; text-align:left; cursor:pointer;}
   .rwRow:hover{border-color:var(--muted);} .rwSw{width:14px; height:14px; border-radius:3px; border:1px solid var(--sw-line); flex:none;} .rwT{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .rwX{color:var(--muted); padding:0 4px;} .rwX:hover{color:var(--danger);}
   .rwMore{align-self:flex-start;}
@@ -328,7 +343,7 @@
   .ic{display:flex; flex-direction:column; align-items:center; gap:2px; min-width:0; padding:5px 2px 4px; cursor:pointer; color:var(--muted); font:inherit;
     border:1px solid var(--line); border-radius:7px; background:var(--field-bg, var(--panel2));}
   .ic svg{width:30px; height:30px; fill:none; stroke:#cfc8bc; stroke-width:1.4;}
-  .ic span{font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
+  .ic span{font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;}
   .ic[aria-checked=true]{background:var(--sel-bg); border-color:var(--accent-line);}
   .ic[aria-checked=true] svg{stroke:var(--accent);} .ic[aria-checked=true] span{color:var(--sel-text);}
   .ic:disabled{opacity:.35; cursor:default;} .ic:focus-visible{outline:2px solid var(--accent-line);}
@@ -393,8 +408,7 @@
   #proTools #planSel{max-width:300px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px; font-size:12px;}
   #proTools #planName{width:150px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px; font-size:12px;}
   #proTools #packSel{max-width:230px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px; font-size:12px;}
-  #proTools #btnPackRemove:disabled{opacity:.45;}
-  #proTools #btnPackRemove.arm{border-color:var(--warn); color:var(--warn);}
+  #btnPackRemove.arm{border-color:var(--danger-line); color:var(--danger);}   /* S28-66：按钮搬进 ⚙ 设置后 #proTools 前缀就匹配不到了 */
   #btnPlanDel:disabled{opacity:.38; cursor:default;}
   #btnPlanDel.arm{background:var(--danger); border-color:var(--danger); color:#fff;}
   /* E26 首次引导卡：一次性，告诉新用户三条路。#calib / #ui: / bench 一律不出现（像素基线不动）。 */
@@ -410,6 +424,10 @@
   #firstRun .frNum{flex:0 0 22px; height:22px; border-radius:50%; background:var(--accent-soft); border:1px solid var(--accent-line); color:var(--accent); font-weight:700;   /* X16 */
     font-size:12px; display:flex; align-items:center; justify-content:center;}
   #firstRun .frBtns{display:flex; gap:8px; justify-content:flex-end; margin-top:12px; flex-wrap:wrap;}
+  #narrowTip{position:fixed; left:50%; top:56px; transform:translateX(-50%); z-index:66; display:flex; align-items:flex-start; gap:8px; width:min(520px, calc(100vw - 24px));
+    padding:10px 8px 10px 14px; border-radius:10px; background:var(--menu-bg); border:1px solid var(--warn-line); box-shadow:var(--shadow-pop); font-size:12px; line-height:1.55; color:var(--muted);}
+  #narrowTip b{display:block; color:var(--warn); font-size:13px; margin-bottom:2px;} #narrowTip .btn{flex:none;}
+  body.calib #narrowTip{display:none !important;}
   body.calib #proTools{display:none !important;}
   body.calib #inspBuild, body.calib #inspActs, body.calib #inspKicker{display:none !important;}
   body.calib #modeSeg, body.calib #saveState, body.calib #btnSettings, body.calib #btnHelp, body.calib #crumbs, body.calib #stageTR,
@@ -421,6 +439,10 @@
   #imgPrev{display:block; margin:8px auto; border:1px solid var(--field-line); background:var(--stage-bg); cursor:crosshair; max-width:100%;}
   #btnImgMove.on{background:var(--edit-on); color:var(--on-fg);}
   #btnTrace.on{background:var(--tool-on); color:var(--on-fg);}
+  /* S28-65：目录扩展包对话框（以前没有样式：静态占满宽、把 #main 推下去 300px）—— 与 #docModal 同一套遮罩 + 居中 */
+  #packModal{position:fixed; inset:0; background:rgba(8,9,12,var(--o-dim)); z-index:62; align-items:center; justify-content:center;}
+  #packDlg{width:560px; max-width:92vw; max-height:88vh; overflow:auto; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; padding:16px 24px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55);}
+  #packDlg h3{margin:0 0 12px; font-size:14px; color:var(--dlg-title);}
   #pdfDlg{width:520px; max-width:92vw; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; padding:16px 24px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55);}
   #pdfDlg h3{margin:0 0 12px; font-size:14px; color:var(--dlg-title);}
   #docModal{position:fixed; inset:0; background:rgba(8,9,12,var(--o-dim)); z-index:62; align-items:center; justify-content:center;}
@@ -460,10 +482,14 @@
   button.btn.primary:hover{background:var(--accent-hover); border-color:var(--accent-hover);}
   button.btn.ghost{background:none; border-color:transparent; color:var(--muted);}
   button.btn.ghost:hover, button.btn.ghost[aria-expanded=true]{background:var(--panel2); color:var(--text);}
-  button.btn.icon{min-width:32px; padding-left:0; padding-right:0; justify-content:center; font-size:15px;}
+  button.btn.icon{min-width:32px; padding-left:0; padding-right:0; justify-content:center; font-size:16px;}   /* S28-67：字号阶 11 / 12 / 13 / 14 / 16（以前 15） */
   button.btn.danger:hover{border-color:var(--danger-line); background:var(--danger-soft);}
   button.btn.danger.arm{background:var(--danger); border-color:var(--danger); color:#fff;}
-  .btn .kbd{font-size:11px; opacity:.7; font-weight:400; margin-left:4px;}
+  .btn .kbd{font-size:11px; opacity:.85; font-weight:400; margin-left:4px;}
+  /* S28-66：通用禁用态 —— 看得出点不动（以前通用的 .btn:disabled 没有样式：opacity 1、红字、手形光标） */
+  button.btn:disabled{opacity:.5; cursor:default;}
+  button.btn:disabled:hover{border-color:var(--line);}
+  button.btn.danger:disabled{color:var(--muted);}
   #btnWallEdit.on{background:var(--sel-bg); color:var(--sel-text); border-color:var(--accent-line);}
   #btnUnderlay.on, #btnTrace.on{background:var(--sel-bg); color:var(--sel-text); border-color:var(--accent-line);}
   #btnPT{background:var(--panel2); color:var(--text);}
@@ -487,7 +513,7 @@
     background:var(--line); transition:background .12s;}
   .splitter:hover::after, .splitter.dragging::after{background:var(--accent);}
   /* 面板收起后留一条可点开的竖条 */
-  .panelTab{width:24px; flex:none; background:var(--panel); border-right:1px solid var(--line);
+  .panelTab{width:24px; flex:none; background:var(--panel); border:none; border-right:1px solid var(--line); padding:0; border-radius:0;   /* S28-38：竖条是 <button>（以前是 div：键盘收起左栏后再也 Tab 不到它） */
     display:none; align-items:center; justify-content:center; cursor:pointer; user-select:none;
     color:var(--muted); font-size:11px; writing-mode:vertical-rl; letter-spacing:2px;}
   .panelTab:hover{color:var(--fg); background:var(--hover);}
@@ -523,10 +549,11 @@
   .catCard .nm2{font-size:12px; line-height:1.3; color:var(--fg);
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
   .catCard .sub{font-size:11px; color:var(--muted); margin-top:3px;
-    display:flex; justify-content:space-between; gap:6px;}
+    display:flex; justify-content:space-between; gap:2px 5px; flex-wrap:wrap;}
+  .catCard .sub > span{white-space:nowrap;}   /* S28-08：尺寸那一串不在中间断开（窄目录里放不下时价格整个换到下一行） */
   .catCard .sub b{color:var(--ok); font-weight:600; white-space:nowrap;}
   .catCard .sub b.builtin{color:var(--muted); font-weight:400;}
-  .catCard .sub i.packTag{font-style:normal; font-size:9px; color:var(--muted);
+  .catCard .sub i.packTag{font-style:normal; font-size:11px; color:var(--muted);
     border:1px solid var(--line); border-radius:4px; padding:0 3px; margin-left:4px;}
   .catGroup{border-bottom:1px solid var(--line);}
   .catGroup>h3{
@@ -581,6 +608,10 @@
     padding:6px 10px; border-radius:6px; pointer-events:none;
   }
   #wMsg:not(:empty){display:block;}
+  #toast{position:absolute; left:50%; bottom:56px; transform:translateX(-50%); z-index:9999; max-width:min(600px, calc(100% - 48px)); width:max-content;
+    padding:8px 14px; border-radius:8px; background:var(--menu-bg); border:1px solid var(--line); box-shadow:var(--shadow-pop); color:var(--text);
+    font-size:13px; line-height:1.5; text-align:center; pointer-events:none; opacity:0; transition:opacity .2s;}
+  body.calib #toast{display:none !important;}
   #bgGrid.noMinor .gMinor{display:none;}   /* S28-21：空白画布的细网格在屏幕上密过 6px 就收起 */
   #wMsg{color:var(--text);} #wMsg .wa{color:var(--muted);}   /* F5 §4.3：「状态 ｜ 操作」两段 —— 状态亮、操作说明暗 */
   #wMsg.err, #wMsg.err .wa{color:var(--danger);}
@@ -591,11 +622,17 @@
     background:var(--totals-bg); padding:8px 12px; border-radius:6px; border:1px solid var(--line);
   }
   #totals b{color:var(--ok);}
+  /* S28-79：画布右下角「＋ / − / 适配」（清单芯片上面；触控板 / 触屏 / 没有滚轮时也有看得见的缩放与「回到全貌」）；室内视角没有缩放，不显示 */
+  #zoomCtl{position:absolute; right:12px; bottom:52px; z-index:7; display:flex; flex-direction:column; gap:4px; align-items:stretch;}
+  #zoomCtl .btn{height:30px; min-width:30px; padding:0 6px; background:var(--totals-bg); justify-content:center; display:flex; align-items:center;}
+  #zoomCtl .btn.icon{font-size:16px; line-height:1;}
+  #zoomCtl #zoomFit{font-size:12px;}
+  body.calib #zoomCtl, body.v3dfp #zoomCtl{display:none !important;}
   /* F4（X32）：合计芯片可点 = 打开清单；提示行给它让位（--totW 由 updateTotals 写） */
   body:not(.calib) #totals{cursor:pointer; display:flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px;}
   body:not(.calib) #totals:hover, body:not(.calib) #totals:focus-visible{border-color:var(--accent-line);}
   body:not(.calib) #hint{max-width:calc(100% - 36px - var(--totW, 220px));}
-  .plLv{display:inline-block; font-size:10px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-right:2px;}
+  .plLv{display:inline-block; font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-right:2px;}
   #levelBar{display:flex; align-items:center;}
   #lvDrop{min-width:260px;}
   #lvBtns{display:flex; flex-direction:column; gap:2px; padding:0 4px;}
@@ -610,7 +647,7 @@
   #lvPanel .lvChk{display:flex; gap:6px; align-items:center;}
   #lvMove.on{background:var(--edit-on); color:var(--on-fg);}
   #svg2d.lvMoving{cursor:move;}
-  #lvDel.arm{background:#a83a3a; color:#fff;}
+  #lvDel.arm{background:var(--danger); border-color:var(--danger); color:#fff;}   /* S28-66：确认态的红统一 --danger */
   /* S24c：方案（画布右上角，与左上角的楼层条对称；三个视图都在） */
   #layBar{display:flex; align-items:center; min-width:0;}   /* F3：方案 = 面包屑第三段（S24c 原在画布右上） */
   #layShared{margin-left:6px; padding:1px 7px; border-radius:9px; border:1px solid var(--line); color:var(--muted); font-size:11px; white-space:nowrap; cursor:help;}   /* S28-34 */
@@ -628,7 +665,7 @@
   #layPanel .layActs{display:flex; flex-wrap:wrap; gap:6px;}
   #layPanel .layActs .btn{padding:4px 9px; font-size:12px;}
   #layPanel .btn:disabled{opacity:.38; cursor:default;}
-  #layDel.arm{background:#a83a3a; color:#fff;}
+  #layDel.arm{background:var(--danger); border-color:var(--danger); color:#fff;}
   #layPanel .layNote{color:var(--muted); font-size:11px; line-height:1.5;}
   /* F3：画布右上：2D = 量尺寸，3D = 场景 ▾ */
   #stageTR{position:absolute; right:12px; top:12px; z-index:9; display:flex; gap:6px; align-items:center;}
@@ -636,6 +673,7 @@
   #stageTR .seg, #stageTR .btn{background:var(--totals-bg);}
   #scenePanel{min-width:300px;}
   #scenePanel #btnPT{margin:4px 10px;}
+  #scenePanel #ptDiv{display:none;} body.v3dfp #scenePanel #ptDiv{display:block;}   /* S28-69：俯瞰里「拍一张效果图」藏着，它前面的分隔线一起藏（以前面板末尾挂一条空线） */
   #refPhoto{
     position:absolute; right:12px; top:12px; width:230px; border:1px solid var(--line); border-radius:6px;
     display:none; z-index:15; box-shadow:0 4px 20px rgba(0,0,0,.5);
@@ -647,6 +685,7 @@
     padding:0 12px 12px; overflow-y:auto; display:flex; flex-direction:column; gap:10px;
   }
   #props h3{font-size:13px;}
+  #props h3#pTitle{font-size:14px; font-weight:600;}   /* S28-67：facelift §5.2 检视面板标题 14 / 600 */
   #props .muted{color:var(--muted); font-size:12px; line-height:1.6;}
   #props .field{display:flex; align-items:center; gap:8px; font-size:13px;}
   #props .field label{width:58px; color:var(--muted); flex:none;}
@@ -680,16 +719,20 @@
   #plExport .btn{padding:2px 8px; font-size:11px;}
   #shopModal{position:fixed; inset:0; background:rgba(8,9,12,var(--o-dim)); z-index:62; align-items:center; justify-content:center;}
   #keysModal{position:fixed; inset:0; background:rgba(8,9,12,var(--o-dim)); z-index:63; align-items:center; justify-content:center;}
-  #keysDlg{width:760px; max-width:94vw; max-height:88vh; overflow:auto; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; padding:16px 24px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55);}
-  #keysDlg h3{margin:0 0 4px; font-size:14px; color:var(--dlg-title);}
-  #keysBody{display:grid; grid-template-columns:1fr 1fr; gap:4px 28px; margin:8px 0;}
-  #keysBody h4{grid-column:1/-1; margin:10px 0 2px; font-size:12px; color:var(--muted); font-weight:600;}
-  #keysBody .kr{display:flex; gap:10px; align-items:baseline; line-height:1.55;}
-  #keysBody .kk{flex:0 0 136px; text-align:right; white-space:nowrap;}
+  #keysDlg{width:680px; max-width:94vw; max-height:88vh; overflow:auto; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; padding:0 24px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55);}
+  #keysDlg h3{margin:0; font-size:14px; color:var(--dlg-title); flex:1;}
+  /* S28-65：单栏（键名 | 说明）；标题行带 × 吸顶、「关闭」吸底 —— 1280×800 下以前「关闭」在视口外、也没有 × */
+  #keysDlg .kHead{position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; height:52px; padding:0; background:var(--dlg-bg);}
+  #keysDlg .kFoot{position:sticky; bottom:0; margin:0; padding:10px 0 14px; background:var(--dlg-bg); border-top:1px solid var(--dlg-line);}
+  #keysBody{display:grid; grid-template-columns:1fr; gap:2px; margin:4px 0 8px;}
+  #keysBody h4{position:sticky; top:52px; margin:10px 0 2px; padding:2px 0 6px; font-size:12px; color:var(--muted); font-weight:600; background:var(--dlg-bg);}
+  #keysBody .kr{display:grid; grid-template-columns:184px 1fr; gap:12px; align-items:baseline; line-height:1.55;}
+  #keysBody .kk{text-align:right; white-space:nowrap;}
   #keysBody kbd{display:inline-block; min-width:14px; padding:0 5px; margin-left:2px; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; background:var(--panel2); font:11px/1.6 ui-monospace,Menlo,monospace; text-align:center;}
   #hint a.keysLink{color:var(--accent,#e0a458); cursor:pointer; text-decoration:underline; pointer-events:auto; white-space:nowrap;}   /* #hint 整块 pointer-events:none，链接自己要接点击 */
   /* S24a（research/13 U4）：提示行能收起（只留「? 全部快捷键」，记住）；窄屏只留第一行（第二行是次要的，都在快捷键表里） */
   #hint a.hintX{margin-left:8px; cursor:pointer; pointer-events:auto; color:var(--muted); text-decoration:none; padding:0 3px;}
+  #hint .hk{white-space:nowrap;}   /* S28-68：「? 快捷键 ×」是一个整体，窄屏下不把 × 单独挤到下一行 */
   #hint.hintMin .h1, #hint.hintMin .h2, #hint.hintMin .hsep{display:none;}
   @media (max-width:1500px){ #hint .h2{display:none;} }
   #shopDlg{width:560px; max-width:92vw; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; padding:16px 24px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55);}
@@ -699,7 +742,7 @@
   #placedList h3{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
   #curBox{margin-left:auto; display:flex; align-items:center; gap:6px;}
   .seg.tiny button{padding:2px 8px; font-size:11px;}
-  #fxBox{font-size:10.5px; color:var(--muted); display:flex; align-items:center; gap:3px;}
+  #fxBox{font-size:11px; color:var(--muted); display:flex; align-items:center; gap:3px;}
   #fxBox input{width:46px; padding:2px 4px; font-size:11px; background:var(--fx-input); color:var(--fg);
     border:1px solid var(--line); border-radius:6px;}
   .plRow .plPrice{margin-left:auto; font-size:11px; color:var(--ok); flex:none; padding-right:4px;}
@@ -708,11 +751,12 @@
   .decoLvHead{margin:6px 0 2px 6px; font-size:11px; font-weight:600; color:var(--text);}   /* S28-01：装修用量按层分组 */
   .plRow.missRow{color:var(--warn); font-size:11px; line-height:1.45;} .plRow.missRow .dot{background:transparent; border:1px dashed var(--warn);}   /* S28-03 */
   .plPrevNote{margin:8px 6px 2px; font-size:11px; line-height:1.45; color:var(--muted);}   /* S28a 复核第 2 轮：预览中，用量按不含预览列 */
-  .catItem .price.builtin{color:var(--muted); font-size:10px;}
+  .catItem .price.builtin{color:var(--muted); font-size:11px;}
 
   .plRow{display:flex; align-items:center; gap:6px; font-size:12px; padding:4px 6px; border-radius:6px; cursor:pointer;}
   .plRow:hover,.plRow.sel{background:var(--panel2);}
-  .plRow .dot{width:10px;height:10px;border-radius:3px;flex:none;}
+  .plRow .dot{width:10px;height:10px;border-radius:3px;flex:none; border:1px solid rgba(255,255,255,.32);}   /* S28-68：深色家具（黑电视 / 黑桌）的色点在深底上也看得见 */
+  .plRow .pn{text-wrap:pretty;}
   .plRow .x{margin-left:auto; color:var(--muted); cursor:pointer; padding:0 4px;}
   .plRow .x:hover{color:var(--danger);}
   /* svg styles */
@@ -732,6 +776,9 @@
   /* F5 / X26：房间名加一圈底色光晕 —— 地板色调亮了之后字压在纹理上也读得出（校准视图不加：像素基线） */
   body:not(.calib) .roomlabel{paint-order:stroke; stroke:rgba(18,16,13,.82); stroke-width:3px; stroke-linejoin:round;}
   body:not(.calib) .roomlabel{fill:#b3b9c0;} body:not(.calib) .roomlabel tspan.dim{stroke-width:1.4px; stroke:rgba(18,16,13,.7); fill:#a3aab2;}   /* UX X49：地板画出来以后名字和尺寸字提亮一档 */
+  /* S28-36：按屏幕尺寸的字号（变量由 labelScaleUI 按 getScreenCTM().a 写在 #svg2d 上：缩放只改字号，不重建 2D） */
+  body:not(.calib) .roomlabel{font-size:var(--lblRoom, 13px);} body:not(.calib) .roomlabel tspan.dim{font-size:var(--lblDim, 11px);}
+  #furn text.fl.fitHide{display:none;} #furn .furn.hov text.fl.fitHide, #furn .furn.sel text.fl.fitHide{display:inline;}
   body:not(.calib) .roomlabel.onLight{fill:#2a2622; stroke:rgba(255,255,255,.55);} body:not(.calib) .roomlabel.onLight tspan.dim{fill:#3d3832; stroke:rgba(255,255,255,.5);}   /* UX X61：浅色地板上用深字 */   /* UX X49：小字的光晕按字号收窄，不然糊成一团 */
   .dimlabel{fill:var(--drw-dimlabel); font-size:9.5px; text-anchor:middle;}
   .furn{cursor:grab;}
@@ -848,6 +895,8 @@
     <button class="btn primary" id="frStart">用<span class="bwWord">示例户型</span>开始</button>
   </div>
 </div>
+<!-- S28-79：窗口小于 1000px（平板竖屏、浏览器放大 200%）时弹一次可关的提示（research/10 §3 承诺的「请用大屏」）；关掉后记住 -->
+<div id="narrowTip" style="display:none" role="note"><span><b>窗口有点窄</b>MiniDen 按 1280px 以上的桌面屏幕设计：现在两侧面板会把画布挤得很小。放大窗口，或者先收起左右两栏（面板上的「收起」）；画布右下角的 ＋ / − / 适配、两指捏合都能缩放。</span><button class="btn ghost icon" id="narrowTipX" type="button" title="知道了（以后不再提示）" aria-label="关闭这条提示">×</button></div>
 <div id="wallbar" style="display:none">
   <div class="seg" id="wtoolSeg">
     <button data-t="select" class="on" title="选择：点墙、门、窗、楼梯来调整它">选择</button>
@@ -987,7 +1036,7 @@
   </div>
   <div class="dxfBtns">
     <button class="btn" id="dxfCancel">取消</button>
-    <button class="btn" id="dxfOk">导入（新建一份户型）</button>
+    <button class="btn primary" id="dxfOk">导入（新建一份户型）</button>
   </div>
 </div></div>
 <div id="pdfModal" style="display:none"><div id="pdfDlg">
@@ -1010,7 +1059,7 @@
   </div>
   <div class="dxfBtns">
     <button class="btn" id="pdfCancel">取消</button>
-    <button class="btn" id="pdfOk">导入（新建一份户型）</button>
+    <button class="btn primary" id="pdfOk">导入（新建一份户型）</button>
   </div>
 </div></div>
 <div id="imgModal" style="display:none"><div id="imgDlg">
@@ -1037,14 +1086,14 @@
   <div class="dxfNote" id="imgNote">导入将<b>新建一份户型并切过去</b>（当前户型与它的改动保留在左上角「户型 ▾」列表里，随时切得回），新户型里已摆家具为空；图片成为底图，之后可用「移动底图」摆位。未标定时按 1px = 1cm 处理（不推荐，请用图上已知距离标定）。</div>
   <div class="dxfBtns">
     <button class="btn" id="imgCancel">取消</button>
-    <button class="btn" id="imgOk">导入（新建一份户型）</button>
+    <button class="btn primary" id="imgOk">导入（新建一份户型）</button>
   </div>
 </div></div>
 <div id="keysModal" style="display:none"><div id="keysDlg">
-  <h3>键盘与鼠标</h3>
+  <div class="kHead"><h3>键盘与鼠标</h3><button class="btn ghost icon" id="keysX" type="button" title="关闭（Esc）" aria-label="关闭">×</button></div>
   <div class="muted">平面图、3D 俯瞰、室内三个视图一个口径：WASD 管镜头，方向键挪选中的东西；Shift = 约束 / 大一步，Alt = 不吸附，Ctrl/⌘ = 命令。按 <kbd>?</kbd> 打开 / 关闭这张表。</div>
   <div id="keysBody"></div>
-  <div class="dxfBtns"><button class="btn" id="keysClose">关闭</button></div>
+  <div class="dxfBtns kFoot"><button class="btn" id="keysClose">关闭</button></div>
 </div></div>
 <div id="shopModal" style="display:none"><div id="shopDlg">
   <h3>采购清单（纯文本）</h3>
@@ -1057,7 +1106,7 @@
   <div id="docInfo"></div>
   <div class="dxfBtns">
     <button class="btn" id="docCancel">取消</button>
-    <button class="btn" id="docOk">恢复（新建一份户型）</button>
+    <button class="btn primary" id="docOk">恢复（新建一份户型）</button>
   </div>
 </div></div>
 <div id="packModal" style="display:none"><div id="packDlg">
@@ -1065,7 +1114,7 @@
   <div id="packInfo"></div>
   <div class="dxfBtns">
     <button class="btn" id="packCancel">取消</button>
-    <button class="btn" id="packOk">加载这个包</button>
+    <button class="btn primary" id="packOk">加载这个包</button>
   </div>
 </div></div>
 <div id="ptModal" style="display:none"><div id="ptDlg">
@@ -1091,7 +1140,7 @@
   </div>
 </div></div>
 <div id="main">
-  <div class="panelTab" id="catTab" title="展开家具目录">家具目录 ▸</div>
+  <button class="panelTab" id="catTab" type="button" title="展开家具目录">家具目录 ▸</button>
   <div id="catalog">
     <div class="panelHead"><span class="ttl">家具目录</span>
       <button class="xbtn" id="catCollapse" title="收起面板">收起 ◂</button></div>
@@ -1205,19 +1254,20 @@
     <div id="modeNote" style="display:none"><b>改户型要在 2D 平面里画</b><span>3D 里能看、能选中，但画墙、开门窗要回到平面图。</span>
       <div class="mnBtns"><button class="btn" id="mnStay">留在 3D</button><button class="btn primary" id="mnGo2d">切到 2D 平面</button></div></div>
     <div id="stageTR">
-      <div class="seg" id="measSeg"><button id="btnMeas">📏 量尺寸</button><button id="btnMeasClr" style="display:none">清除测量</button></div>
+      <div class="seg" id="measSeg"><button id="btnMeas"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="5" width="13" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 5.2v2.6M6.8 5.2v1.6M9.4 5.2v2.6M12 5.2v1.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>量尺寸</button><button id="btnMeasClr" style="display:none">清除测量</button></div>
       <button class="btn" id="btnScene" aria-expanded="false" style="display:none" title="场景：灯光、白天 / 夜晚、窗外环境">☀ 场景 ▾</button>
       <div id="scenePanel" class="menu" style="display:none">
         <div class="setRow"><label>灯光</label><div class="seg sm" id="lampSeg"><button id="lampOn" class="on">开</button><button id="lampOff">关</button></div></div>
         <div class="setRow"><label>时间</label><div class="seg sm" id="dnSeg"><button id="dnDay" class="on">白天</button><button id="dnNight">夜晚</button></div></div>
         <div class="setRow"><label>窗外</label><div class="seg sm" id="envSeg" title="窗外环境"><button id="envCity" class="on">城市</button><button id="envSub">郊野</button><button id="envSea">海景</button><button id="envForest">山林</button><button id="envPark">庭院</button></div></div>
-        <div class="mdiv"></div>
-        <button class="btn" id="btnPT" style="display:none" title="慢慢渲染一张带真实光影的照片（真实的反射、软阴影；要等一会儿）">📷 拍一张效果图…</button>
+        <div class="mdiv" id="ptDiv"></div>
+        <button class="btn" id="btnPT" style="display:none" title="慢慢渲染一张带真实光影的照片（真实的反射、软阴影；要等一会儿）"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 4.5l1.1-2h3l1.1 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>拍一张效果图…</button>
       </div>
     </div>
-    <div id="hint"><span class="h1">拖 = 移动 · R = 转 15° · ⌘D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></div>
+    <div id="hint"><span class="h1">拖 = 移动 · R = 转 15° · ⌘D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span></div>
     <div id="wMsg"></div>
     <div id="totals"></div>
+    <div id="zoomCtl" role="group" aria-label="缩放"><button class="btn icon" id="zoomIn" type="button" title="放大（滚轮往前 / 两指张开）" aria-label="放大">＋</button><button class="btn icon" id="zoomOut" type="button" title="缩小（滚轮往后 / 两指捏拢）" aria-label="缩小">−</button><button class="btn" id="zoomFit" type="button" title="适配：整个户型放回画布里（F）">适配</button></div>
     <div id="loading3d" style="display:none">
       <div class="spin"></div><span id="loadTxt">正在生成 3D 场景…</span>
     </div>
@@ -1285,7 +1335,7 @@
     </div>
     </div>
   </div>
-  <div class="panelTab" id="propsTab" title="展开右栏">◂ 检视 / 清单</div>
+  <button class="panelTab" id="propsTab" type="button" title="展开右栏">◂ 检视 / 清单</button>
 </div>
 
 <script src="lib/three.min.js"></script>
@@ -4447,7 +4497,7 @@ function planSelectUI(){
       const b=document.createElement('button'); b.className='mi'+(p.id===PLAN_ID?' on':''); b.dataset.plan=p.id;
       const tag = p.origin==='builtin' ? '示例' : p.origin==='imported' ? '导入' : '';
       b.innerHTML='<span class="pn"></span><span class="pm"></span>';
-      b.querySelector('.pn').textContent=(p.id===PLAN_ID?'✓ ':'')+p.name;
+      b.querySelector('.pn').textContent=(p.id===PLAN_ID?'✓ ':'')+p.name; b.title=p.name;
       b.querySelector('.pm').textContent=tag+(p.counts ? (tag?' · ':'')+'家具 '+p.counts.items : '');
       b.onclick=()=>{ closeMenus(); if(p.id===PLAN_ID) return; sel.value=p.id; sel.dispatchEvent(new Event('change', {bubbles:true})); };
       pl.appendChild(b);
@@ -5192,10 +5242,10 @@ function fit2DToContent(){
   } else {
     /* F1：画布四角有浮层（左上面包屑、右上量尺寸 / 场景、左下提示、右下清单芯片）——取景时上下各让出它们的高度，
        户型不被盖住（以前只留 1.2ft 的边：改户型时左栏收起、户型放大，墙角正好落在面包屑底下，点不到手柄） */
-    const PT=56, PB=64, PX=24, cw=(x1-x0)+0.6*S, ch=(y1-y0)+0.6*S;
-    const k=Math.max(cw/Math.max(80, r.width-2*PX), ch/Math.max(80, r.height-PT-PB));
+    const PT=56, PB=64, PL=24, PR=56, cw=(x1-x0)+0.6*S, ch=(y1-y0)+0.6*S;   // S28-79：右边多让出「＋ / − / 适配」那一列
+    const k=Math.max(cw/Math.max(80, r.width-PL-PR), ch/Math.max(80, r.height-PT-PB));
     const w=r.width*k, h=r.height*k;
-    vb={x:cx-w/2, y:cy - (PT + (r.height-PT-PB)/2)*k, w, h};
+    vb={x:cx - (PL + (r.width-PL-PR)/2)*k, y:cy - (PT + (r.height-PT-PB)/2)*k, w, h};
   }
   svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   /* 按屏幕尺寸恒定的叠加层（量尺寸标注 / 编辑手柄）在绘制时除以当时的 getScreenCTM().a：
@@ -5505,10 +5555,43 @@ function drawBlankGrid(root){
   gridZoomUI();
 }
 function gridZoomUI(){
+  labelScaleUI();   // S28-36：标签按屏幕尺寸（取景 / 滚轮 / 捏合 / 重标定都走这里）
   const g=svg.querySelector('#bgGrid'); if(!g) return;
   let px=0; try{ px=blankGridSteps().minor*pxPerFt(); }catch(e){}
   g.classList.toggle('noMinor', px>0 && px<6);
 }
+/* S28-36：2D 标签按屏幕尺寸画 —— 房间名 ≥ 11px、房间尺寸 ≥ 10px、家具名 ≥ 9px（换算 = 用户单位 × getScreenCTM().a）。
+   只改 #svg2d 上的三个 CSS 变量和家具名的「放得下」标记，不重建 2D；放不下的家具名只在悬停 / 选中时显示。
+   calib 视图不受影响（那几条规则都挂在 body:not(.calib) 上；calib 里也没有家具）。 */
+const LBL_ROOM_PX=11, LBL_DIM_PX=10, LBL_FURN_PX=9;
+function labelScaleUI(){
+  if(CALIB || !svg) return;
+  const m=svg.getScreenCTM(); if(!m || !(m.a>0)) return;
+  const a=m.a, ff=LBL_FURN_PX/a;
+  const up=v=>(Math.ceil(v*1000)/1000)+'px';   // 往上取整：写成字符串时不许掉到下限以下
+  svg.style.setProperty('--lblRoom', up(Math.max(13, LBL_ROOM_PX/a)));
+  svg.style.setProperty('--lblDim', up(Math.max(11, LBL_DIM_PX/a)));
+  svg.style.setProperty('--lblFurn', up(ff));
+  for(const t of svg.querySelectorAll('#furn text.fl')){
+    const fs=Math.max(+t.dataset.fs||0, ff);
+    t.classList.toggle('fitHide', !((+t.dataset.em||0)*fs <= (+t.dataset.w||0)*0.94 && fs*1.15 <= (+t.dataset.d||0)));
+  }
+}
+/* 家具名的颜色按底色挑：亮底用深字（以前一律半透明白字：压在白色 / 原木家具上 1.1–1.3:1） */
+function cssRGB(c){
+  c=String(c||'').trim();
+  let m=c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if(m){ let h=m[1]; if(h.length===3) h=h.replace(/./g, x=>x+x); return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)]; }
+  m=c.match(/rgba?\(([^)]+)\)/); if(m){ const a=m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [a[0],a[1],a[2]]; }
+  return [138,125,107];
+}
+function relLum(rgb){ const f=v=>{ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); }; return 0.2126*f(rgb[0])+0.7152*f(rgb[1])+0.0722*f(rgb[2]); }
+function labelInkOn(col){
+  const L=relLum(cssRGB(col)), dark=(L+0.05)/(relLum([27,24,21])+0.05), light=1.05/(L+0.05);
+  return dark>=light ? {fill:'#1b1815', halo:'rgba(255,255,255,.5)'} : {fill:'#ffffff', halo:'rgba(0,0,0,.45)'};
+}
+/* 字宽估算（em）：中日文 1、拉丁大写 0.66、其余 0.56 —— 不用 getComputedTextLength（2D 藏着时量出来是 0） */
+function textEm(s){ let w=0; for(const ch of String(s)) w += /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 1 : /[A-ZÅÄÖ]/.test(ch) ? 0.66 : 0.56; return w; }
 /* S14 + S15：点位的 2D 图例（建筑电气 / 给排水 / 暖通平面图的惯例符号，按类别着色）：
      电源 = 贴墙的圆 + 两道平行短线（联数 = 并排几个圆；USB 标「U」、防水标「G」、240V 标「240」）；开关 = 「S」；
      同轴 = 方框「TV」；网线 = 三角；上水 = 阀箱 + 冷 / 热两点；下水 = 管口（双圈）；地漏 = 方格；燃气 = 圆 + 斜杠；
@@ -6401,7 +6484,7 @@ function build2D(){
     if(!CALIB && floorLightAt(L.p[0], L.p[1])) t.classList.add('onLight');
     const t1=el('tspan',{x:lx,dy:0},t); t1.textContent=L.t;
     const dtxt = (CALIB ? (L.d || '') : (L.wd ? fmtLen2(L.wd, L.dp) : (L.d || '')));
-    if(dtxt){ const t2=el('tspan',{x:lx,dy:14,class:'dim'},t); t2.textContent=dtxt; }
+    if(dtxt){ const t2=el('tspan',{x:lx,dy:CALIB?14:'1.27em',class:'dim'},t); t2.textContent=dtxt; }   // S28-36：行距跟着（按屏幕尺寸放大的）字号走；calib 照旧 14
   }
   for(const D of DIMTXT){
     el('text',{x:D.p[0]*S,y:D.p[1]*S,class:'dimlabel',transform:`rotate(${D.rot} ${D.p[0]*S} ${D.p[1]*S})`},root).textContent=D.t;
@@ -6415,7 +6498,7 @@ function build2D(){
       const t1=el('tspan',{x:lx,dy:0},t); t1.textContent=r.label;
       // S16：识别过轮廓的房间显示面积（地板用量的依据）；否则沿用导入时读到的「宽 × 深」
       const sub = r.poly ? fmtArea(roomArea(r)) : (r.wd && r.dp ? fmtLen2(r.wd, r.dp) : '');
-      if(sub){ const t2=el('tspan',{x:lx,dy:14,class:'dim'},t); t2.textContent=sub; }
+      if(sub){ const t2=el('tspan',{x:lx,dy:CALIB?14:'1.27em',class:'dim'},t); t2.textContent=sub; }
     }
   }
   // 家具层
@@ -6806,11 +6889,16 @@ function furnShape(it, spec){
     el('image',{href:spec.img, x:-wp/2, y:-dp/2, width:wp, height:dp, preserveAspectRatio:'xMidYMid slice', opacity:.9},body);
   }
   // 标签（旋转过半时反转，保证文字不倒置）
-  if(!isRug && wf>1.6){
-    const r=((it.rot%360)+360)%360;
-    const t = el('text',{x:0,y:3,'text-anchor':'middle','font-size':Math.min(10, wp/6),fill:'rgba(255,255,255,.85)',
-      transform:(r>90&&r<270)?'rotate(180)':''},g);
-    t.textContent = (spec.name||'').split(' ')[0];
+  if(!isRug && (wf>1.6 || !CALIB)){
+    /* S28-36：字号 = max(原来的 min(10, 宽/6), 屏幕 9px)（CSS 变量 --lblFurn 跟着缩放变，不重建）；放不下 = 只在悬停 / 选中时显示；
+       字色按底色挑（亮底深字、暗底白字，各带一圈反色光晕） */
+    const r=((it.rot%360)+360)%360, nm=(spec.name||'').split(' ')[0], fs0=Math.min(10, wp/6), ink=labelInkOn(col);
+    const t = el('text',{x:0,y:3,'text-anchor':'middle','font-size':fs0,fill:ink.fill, class:'fl',
+      style:`font-size:max(${fs0.toFixed(2)}px, var(--lblFurn, 0px)); stroke:${ink.halo}; stroke-width:.2em; paint-order:stroke; stroke-linejoin:round`,
+      'dominant-baseline':'middle', transform:(r>90&&r<270)?'rotate(180)':''},g);
+    t.setAttribute('y', 0);
+    t.dataset.fs=fs0.toFixed(3); t.dataset.w=wp.toFixed(2); t.dataset.d=dp.toFixed(2); t.dataset.em=textEm(nm).toFixed(3);
+    t.textContent = nm;
   }
   return g;
 }
@@ -7075,7 +7163,7 @@ function drawFurniture(){
       // 转过半圈时跟件名一样翻 180°（不然字倒着）。字框用实测 getBBox：中日文字体的上下伸部比西文大，按字号估会压字；
       // 2D 视图隐藏时量不到（高度 0）才退回按字号估
       const dp=cm2ft(spec.d)*S, fs=Math.min(9, cm2ft(spec.w)*S/5), rr=((it.rot%360)+360)%360, flip=rr>90&&rr<270;
-      const t=el('text',{x:0, y:0, 'text-anchor':'middle', 'font-size':fs, fill:'rgba(255,255,255,.78)', class:'zLbl'}, g);
+      const t=el('text',{x:0, y:0, 'text-anchor':'middle', 'font-size':fs, fill:labelInkOn(itemColor(it)).fill, 'fill-opacity':.85, class:'zLbl'}, g);   // S28-36：字色按底色挑
       t.textContent='离地 '+fmtLen(itemZ(it));
       const tbox=(e, f, y0)=>{ let b=null; try{ b=e.getBBox(); }catch(_){}
         return (b && b.height>0) ? {top:b.y, bot:b.y+b.height} : {top:y0-1.06*f, bot:y0+0.3*f}; };
@@ -7177,8 +7265,14 @@ function drawFurniture(){
     gl.textContent='已选 '+selIds.length+' 件';
   }
   updatePointBlocked();   // S15：家具一动，「被挡住」就要重算
+  /* S28-36：选中的件名字总显示（放不下也显示）；放得下的判据按当前屏幕尺寸重算一遍 */
+  for(const u of selUids()){ const g=gFurn.querySelector(`.furn[data-uid="${u}"]`); if(g) g.classList.add('sel'); }
+  labelScaleUI();
   updateTotals(); updatePlacedList(); updateProps();
 }
+/* S28-36：悬停那件的名字显示（CSS :hover 之外再挂一个类：触屏 / 脚本派发的指针事件也认） */
+svg.addEventListener('pointerover', ev=>{ const g=ev.target && ev.target.closest && ev.target.closest('#furn .furn'); if(g) g.classList.add('hov'); });
+svg.addEventListener('pointerout', ev=>{ const g=ev.target && ev.target.closest && ev.target.closest('#furn .furn'); if(g && !(ev.relatedTarget && g.contains(ev.relatedTarget))) g.classList.remove('hov'); });
 
 /* ===== 长度单位 =====
    'cm' → 公制厘米；'ft' → 英尺+英寸（美国房产惯例，13'2" 这种写法）。
@@ -7405,18 +7499,75 @@ svg.addEventListener('pointerup', ev=>{
   drag=null;
   if(guides) drawFurniture();   // S18：距离标注只在拖动中显示
 });
-svg.addEventListener('wheel', ev=>{
-  ev.preventDefault();
-  const pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
-  const mx = pt.x, my = pt.y;
-  const k = ev.deltaY>0 ? 1.1 : 1/1.1;
-  vb.w*=k; vb.h*=k;
-  vb.x = mx - (mx-vb.x)*k; vb.y = my - (my-vb.y)*k;
+/* S28-09 / S28-79：2D 缩放只有这一个入口 —— 滚轮、触控板、ctrl+滚（捏合手势）、Safari 的 gesture、两指捏合、画布右下角「＋ / −」都走它。
+   k > 1 = 拉远；(clientX, clientY) 那一点在屏幕上不动（没给就是画布中心） */
+function zoom2DAt(k, clientX, clientY){
+  if(!(k>0) || !isFinite(k)) return;
+  const ctm=svg.getScreenCTM(); if(!ctm) return;
+  if(clientX==null){ const r=svg.getBoundingClientRect(); clientX=r.left+r.width/2; clientY=r.top+r.height/2; }
+  const k2 = Math.max(2*S/vb.w, Math.min(2000*S/vb.w, k));   // 夹住：最近一屏约 2ft 宽、最远约 2000ft 宽
+  const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+  vb.w*=k2; vb.h*=k2;
+  vb.x = pt.x - (pt.x-vb.x)*k2; vb.y = pt.y - (pt.y-vb.y)*k2;
   svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  view2DChanged();
+}
+function pan2DBy(dxPx, dyPx){
+  const ctm=svg.getScreenCTM(); if(!ctm) return;
+  vb.x += dxPx/ctm.a; vb.y += dyPx/ctm.d;
+  svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+}
+/* 视野缩放变了：按屏幕尺寸恒定的东西跟着改（不重建整张 2D） */
+function view2DChanged(){
   if(wallEdit.on) drawWallEdit();   // 手柄按屏幕尺寸恒定，缩放后需重绘
   if(meas.on) drawMeasure();        // 量尺寸标注同理（bug 猎 #47：以前只重绘了手柄，标注跟着缩放跑）
-  gridZoomUI();                     // S28-21：空白画布的细网格太密就收起
+  gridZoomUI();                     // S28-21：空白画布的细网格太密就收起；S28-36：标签字号也在这里跟着屏幕尺寸改
+}
+/* 滚轮增量按 deltaMode 换算成像素（按行 ×16、按页 ×画布高） */
+function wheelPx(ev, d){ return ev.deltaMode===1 ? d*16 : ev.deltaMode===2 ? d*((svg.getBoundingClientRect().height)||800) : d; }
+const WHEEL_K = 0.0015, PINCH_K = 0.01;   // 鼠标一格（100px）≈ ×1.16；ctrl+滚（触控板捏合）每 px 1%
+svg.addEventListener('wheel', ev=>{
+  ev.preventDefault();
+  const dx=wheelPx(ev, ev.deltaX), dy=wheelPx(ev, ev.deltaY);
+  if(ev.ctrlKey){ zoom2DAt(Math.exp(dy*PINCH_K), ev.clientX, ev.clientY); return; }   // 触控板两指捏合（浏览器发成 ctrl+wheel）
+  if(Math.abs(dx) > Math.abs(dy)){ pan2DBy(dx, dy); return; }                          // 横着滑 = 平移（以前横滑也落进「放大」）
+  if(dy) zoom2DAt(Math.exp(dy*WHEEL_K), ev.clientX, ev.clientY);                       // 按幅度缩放（以前每个事件固定 ×1.1：触控板轻轻一滑 ×17）
 },{passive:false});
+/* Safari：触控板捏合走 gesture 事件（不是 ctrl+wheel） */
+let _gest = null;
+svg.addEventListener('gesturestart', ev=>{ ev.preventDefault(); _gest = ev.scale||1; });
+svg.addEventListener('gesturechange', ev=>{ ev.preventDefault(); if(_gest==null) _gest=1; const sc=ev.scale||1; zoom2DAt(_gest/sc, ev.clientX, ev.clientY); _gest=sc; });
+svg.addEventListener('gestureend', ev=>{ ev.preventDefault(); _gest=null; });
+/* S28-79：两指捏合（触屏 / 平板）：按两指距离之比缩放、按中点平移；捏合期间别的指针处理（拖家具 / 平移 / 框选）一概不接 */
+const _ptrs = new Map(); let _pinch = null;
+function pinchDist(){ const a=[..._ptrs.values()]; return Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y); }
+function pinchMid(){ const a=[..._ptrs.values()]; return [(a[0].x+a[1].x)/2, (a[0].y+a[1].y)/2]; }
+svg.addEventListener('pointerdown', ev=>{
+  if(ev.pointerType!=='touch') return;
+  _ptrs.set(ev.pointerId, {x:ev.clientX, y:ev.clientY});
+  if(_ptrs.size===2){
+    if(drag){ drag=null; const mq=gSel && gSel.querySelector('rect.marquee'); if(mq) mq.remove(); document.querySelectorAll('.furn.dragging').forEach(e=>e.classList.remove('dragging')); }   // 第二根手指落下 = 捏合，第一根手指起的平移 / 框选 / 拖动作废
+    _pinch = {d:pinchDist() || 1, m:pinchMid(), k:1};
+  }
+  if(_pinch){ ev.stopImmediatePropagation(); ev.preventDefault(); }
+}, true);
+svg.addEventListener('pointermove', ev=>{
+  if(!_ptrs.has(ev.pointerId)) return;
+  _ptrs.set(ev.pointerId, {x:ev.clientX, y:ev.clientY});
+  if(!_pinch || _ptrs.size<2) return;
+  ev.stopImmediatePropagation(); ev.preventDefault();
+  const d=pinchDist(), m=pinchMid();
+  const want = _pinch.d / Math.max(1, d);      // viewBox 宽 = 起手时 × 两指距离之比
+  zoom2DAt(want/_pinch.k, _pinch.m[0], _pinch.m[1]); _pinch.k = want;
+  pan2DBy(_pinch.m[0]-m[0], _pinch.m[1]-m[1]); _pinch.m = m;
+}, true);
+const _ptrEnd = ev=>{
+  if(!_ptrs.has(ev.pointerId)) return;
+  _ptrs.delete(ev.pointerId);
+  if(_pinch){ ev.stopImmediatePropagation(); if(!_ptrs.size) _pinch=null; }
+};
+svg.addEventListener('pointerup', _ptrEnd, true);
+svg.addEventListener('pointercancel', _ptrEnd, true);
 
 /* S9 渐进披露（R9 §4）：pro 工具行（导入/导出 + 底图）收进第二层；
    量尺寸/编辑墙体留在表层 —— ADR-0006：homeowner 主路径不能藏 */
@@ -7433,9 +7584,12 @@ function menuOf(id){ return MENUS[id] ? $(MENUS[id]) : null; }
 function placeMenu(btn, m){
   const r=btn.getBoundingClientRect(), right = r.left > window.innerWidth*0.55;
   m.style.top = Math.round(r.bottom+4)+'px';
-  if(btn.id==='cfOpen'){ m.style.top = Math.round(Math.max(56, r.top - m.offsetHeight - 6))+'px'; }   // 目录底部的按钮：往上弹
+  if(btn.id==='cfOpen'){   // 目录底部的按钮：往上弹；S28-69：和目录栏同宽、左缘对齐（以前 300 宽，露出后面的卡片）
+    const cr=$('#catalog').getBoundingClientRect(); if(cr.width>0){ m.style.width=Math.round(cr.width)+'px'; m.style.maxWidth='none'; }
+    m.style.top = Math.round(Math.max(56, r.top - m.offsetHeight - 6))+'px'; }
   const w = m.offsetWidth || 260;
   let x = right ? r.right - w : r.left;
+  if(btn.id==='cfOpen'){ const cr=$('#catalog').getBoundingClientRect(); if(cr.width>0) x=cr.left; }
   x = Math.max(6, Math.min(x, window.innerWidth - w - 6));
   m.style.left = Math.round(x)+'px';
   if(btn.id!=='cfOpen'){ m.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 16)+'px'; m.style.overflowY='auto'; }
@@ -7477,7 +7631,7 @@ document.addEventListener('pointerdown', e=>{
 }, true);
 window.addEventListener('resize', ()=>{ if(openMenuId){ const b=$('#'+openMenuId), m=menuOf(openMenuId); if(b && m) placeMenu(b, m); } });
 for(const id of ['btnImportAny','btnImportDxf','btnImportPdf','btnImportImg','btnBackup','btnImportDoc','btnExportDoc','btnExport','miPT',
-  'miFirstRun','miKeys','miTaskDeco','miTaskImport','miTaskList','btnPlanNew','crumbImport','btnImgMove','btnPackImport','btnSaveJson','btnLoadJson'])
+  'miFirstRun','miKeys','miTaskDeco','miTaskImport','miTaskList','btnPlanNew','crumbImport','btnImgMove','btnPackImport','btnSaveJson','btnLoadJson','btnPT'])   // S28-39：「拍一张效果图…」打开对话框时场景菜单一起收起（关对话框后焦点回到「场景 ▾」）
   { const el=$('#'+id); if(el) el.addEventListener('click', ()=>setTimeout(closeMenus, 0)); }
 // 「改户型 → 底图 ▾」里的勾
 function underlayMenuUI(){
@@ -7504,7 +7658,14 @@ $('#miTaskDeco').addEventListener('click', ()=>{ if(typeof enterArea==='function
 $('#miTaskImport').addEventListener('click', ()=>$('#btnImportAny').click());
 $('#miTaskList').addEventListener('click', ()=>{ if(typeof showPropsTab==='function') showPropsTab('list'); else { const pl=$('#placedList'); if(pl) pl.scrollIntoView({block:'start'}); } });
 $('#crumbImport').addEventListener('click', ()=>$('#btnImportAny').click());
-$('#miPT').addEventListener('click', ()=>{ if(state.view!=='fp') setView('fp'); setTimeout(()=>{ const b=$('#btnPT'); if(b) b.click(); }, 0); });
+/* S28-06：从 2D / 俯瞰点「拍一张效果图」→ 进室内后先沿最长的视线看出去（以前对话框直接开在当时那个朝向上，常常正对一面墙） */
+var ptLookOutPending = false;
+function fpFaceLongest(){
+  if(!three || three.camMode!=='fp') return;
+  const d=fpLookOut(three.cam.position.x, three.cam.position.z);
+  three.fpYaw=Math.atan2(d.x, d.z); three.fpPitch=0; fpAim();
+}
+$('#miPT').addEventListener('click', ()=>{ if(state.view!=='fp'){ ptLookOutPending=true; setView('fp'); } setTimeout(()=>{ const b=$('#btnPT'); if(b) b.click(); }, 0); });
 /* 「导入户型图…」：一个入口，按扩展名分流到 CAD / PDF / 照片三条现有的导入路径（X10） */
 $('#btnImportAny').addEventListener('click', ()=>$('#fileAny').click());
 $('#fileAny').addEventListener('change', ev=>{
@@ -7569,6 +7730,17 @@ $('#frBlank').onclick=()=>{ $('#frBlank').blur(); closeFirstRun(); createBlankPl
 $('#frImport').onclick=()=>{ $('#frImport').blur(); closeFirstRun(); $('#btnImportAny').click(); };
 document.querySelectorAll('.bwWord').forEach(e=>{ e.textContent=BUILTIN_WORD; });
 if(firstRunEligible()) $('#firstRun').style.display='block';
+/* S28-79：窄窗口提示（< 1000px）：弹一次，关掉记住；校准 / 黄金截图 / 测试台不弹 */
+const NARROW_KEY = 'md_narrowTip';
+function narrowTipUI(){
+  const e=$('#narrowTip'); if(!e) return;
+  let off = CALIB || IMGONLY || /^#ui:/.test(location.hash) || !!window.__MINIDEN_BENCH__;
+  if(!off){ try{ off = STORE.get(NARROW_KEY)==='1'; }catch(_){} }
+  e.style.display = (!off && window.innerWidth < 1000) ? 'flex' : 'none';
+}
+$('#narrowTipX').onclick=()=>{ try{ STORE.set(NARROW_KEY, '1'); }catch(e){} $('#narrowTip').style.display='none'; };
+window.addEventListener('resize', narrowTipUI);
+narrowTipUI();
 window.addEventListener('keydown', ev=>{
   const tag=ev.target.tagName;
   /* E23：撤销/重做快捷键。口径见 undoKeyBlocked()：自由文本框里 Ctrl+Z 留给浏览器撤销打字，
@@ -10616,8 +10788,11 @@ function fpLookOut(fx,fz){
   }
   return best || fpFaceDir(fx,fz);
 }
+/* S28-06：「沿用历史取景」只给带校准底图的内置户型（个人入口：黄金图与 calib 都以它为基线）；
+   示例 / 空白 / 导入的户型一律按户型本身取景（2D 首帧铺满、俯瞰按包围盒、室内站在离墙最远处沿最长视线看出去） */
+function legacyFraming(){ return CALIB || (!docImported() && !!CAL().img); }
 function fpHomePos(){
-  if(!docImported()) return null;                 // 内置户型沿用历史锚点
+  if(legacyFraming()) return null;                 // 带校准底图的内置户型沿用历史锚点
   const fp = floorPts() || [];
   if(fp.length<3) return null;
   let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
@@ -13480,9 +13655,9 @@ function ptBuild(onProgress){
   const t0 = performance.now();
   const S = ptCollect();
   if(!S) return null;
-  onProgress && onProgress('收集三角形 '+S.nTri.toLocaleString());
+  onProgress && onProgress('收集三角形 '+fmtNum(S.nTri));
   const B = ptBuildBVH(S.nTri, S.cen, S.bmn, S.bmx);
-  onProgress && onProgress('BVH '+B.nodeCnt.toLocaleString()+' 节点');
+  onProgress && onProgress('BVH '+fmtNum(B.nodeCnt)+' 节点');
   // 按 BVH 顺序重排三角形，叶子就能直接用连续区间，省一张索引纹理
   const P = new Float32Array(S.nTri*12), A = new Float32Array(S.nTri*12);
   for(let i=0;i<S.nTri;i++){
@@ -14316,7 +14491,7 @@ function ptRender(samples, ptOpts){
       const eta = frac>0.004 ? Math.max(0, el/frac - el) : 0;
       const fmt = (v)=> v>=60 ? Math.floor(v/60)+'分'+String(Math.round(v%60)).padStart(2,'0')+'秒' : v.toFixed(0)+'秒';
       lbl.textContent = '光线追踪 '+(frac*100).toFixed(1)+'%（'+spp+'/'+samples+' spp · 已用 '+fmt(el)+
-        (eta>1?' · 约剩 '+fmt(eta):'')+' · '+PT.nTri.toLocaleString()+' 三角形 / '+PT.nLight+' 光源'+
+        (eta>1?' · 约剩 '+fmt(eta):'')+' · '+fmtNum(PT.nTri)+' 三角形 / '+PT.nLight+' 光源'+
         (denoiseOn?' · 降噪开':'')
         +(perTile>0?' · '+perTile.toFixed(0)+'ms/块 @'+TX+'x'+TX:'')+'）'
         +(weakGPU? ' ⚠ 单块仍需 '+weakGPU+'ms，这台机器建议降到快速预览档' : '');
@@ -23930,9 +24105,14 @@ function priceOf(spec, cur){
   }
   return null;
 }
+/* S28-81：数字格式不跟浏览器区域走（以前卡片 / 合计用浏览器区域、单价写死 en-US：de-DE 下同一行里「US$1,257.00 … US$2.514」）。
+   UI_LOCALE 先定 en-US；做完 E11 多语言后跟着界面语言 */
+var UI_LOCALE = 'en-US';
+var NUM_FMT = new Intl.NumberFormat(UI_LOCALE);
+function fmtNum(v){ return NUM_FMT.format(v); }
 function fmtMoney(v, cur){
   cur = cur || curNow();
-  return CUR_SYM[cur] + Math.round(v).toLocaleString();
+  return CUR_SYM[cur] + fmtNum(Math.round(v));
 }
 function fmtPrice(spec, cur){
   if(isBuiltIn(spec)) return '房子自带';
@@ -24410,7 +24590,7 @@ function shoppingFloors(){
   return out;
 }
 /* 清单里的单价带分（69.99 不能写成 70）；界面合计那一行照旧取整（两边按四舍五入对得上） */
-function fmtMoney2(v, cur){ cur=cur||curNow(); return CUR_SYM[cur] + v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function fmtMoney2(v, cur){ cur=cur||curNow(); return CUR_SYM[cur] + v.toLocaleString(UI_LOCALE, {minimumFractionDigits:2, maximumFractionDigits:2}); }
 function shoppingTitle(){
   const d=new Date(), ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
   return (currentDoc().name || '我的户型') + layoutTag(' · ') + ' · 采购清单 · ' + ds + ' · ' + CUR_SYM[curNow()];
@@ -24503,6 +24683,80 @@ function buildKeysPanel(){
 function keysPanelOpen(){ return $('#keysModal').style.display==='flex'; }
 function toggleKeysPanel(on){ const v = on==null ? !keysPanelOpen() : !!on; if(v) buildKeysPanel(); $('#keysModal').style.display = v ? 'flex' : 'none'; }
 $('#keysClose').onclick=()=>toggleKeysPanel(false);
+$('#keysX').onclick=()=>toggleKeysPanel(false);   // S28-65：标题行的 ×（1280×800 下「关闭」在表的最下面）
+/* ---------- S28-39：对话框的键盘口径（快捷键表 / 效果图 / 照片 / 导入 dxf · pdf · 图片 / 恢复 / 目录包 / 清单文本） ----------
+   打开 = role=dialog + aria-modal、焦点进到框里第一个能操作的东西；Tab 在框里转圈；Esc = 取消；关上 = 焦点回到打开它的按钮
+   （那个按钮在已经收起的菜单里 → 回到菜单的按钮；在另一个已经关上的对话框里 → 回到打开那个对话框的按钮）。
+   开 / 关靠 MutationObserver 盯 style.display：各处 `style.display='flex' / 'none'` 一行都不用改。 */
+const DLG_IDS = ['keysModal','ptModal','photoModal','dxfModal','pdfModal','imgModal','docModal','packModal','shopModal'];
+const DLG_CANCEL = {keysModal:'#keysClose', ptModal:'#ptCancel', dxfModal:'#dxfCancel', pdfModal:'#pdfCancel', imgModal:'#imgCancel', docModal:'#docCancel', packModal:'#packCancel', shopModal:'#shopClose'};
+let dlgPress = null, dlgPressT = 0;   // 最近一次按下 / 用键盘激活的按钮（很多按钮点完就 blur()，打开对话框时 activeElement 已经是 body）
+document.addEventListener('pointerdown', e=>{ const b=e.target && e.target.closest && e.target.closest('button, [role=button], a[href], a.keysLink'); if(b){ dlgPress=b; dlgPressT=Date.now(); } }, true);
+document.addEventListener('keydown', e=>{ const a=document.activeElement; if((e.key==='Enter' || e.key===' ') && a && a.matches && a.matches('button, [role=button], a[href]')){ dlgPress=a; dlgPressT=Date.now(); } }, true);
+const dlgOpener = new Map();
+function dlgShown(m){ return !!m && !!m.style.display && m.style.display!=='none'; }
+function dlgFocusables(box){
+  return [...box.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter(e=>!e.disabled && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden');
+}
+function dlgTop(){
+  let top=null, z=-1;
+  for(const id of DLG_IDS){ const m=document.getElementById(id); if(!dlgShown(m)) continue; const zi=+getComputedStyle(m).zIndex||0; if(zi>=z){ z=zi; top=m; } }
+  return top;
+}
+/* 焦点要还给一个看得见的按钮：本身看得见就是它；在收起的菜单里 → 菜单的按钮；在关上的对话框里 → 打开那个对话框的按钮 */
+function dlgVisibleOpener(el, depth){
+  depth = depth||0;
+  if(!el || !el.isConnected || depth>5) return null;
+  const host = el.closest(DLG_IDS.map(x=>'#'+x).join(','));
+  if(host && !dlgShown(host)) return dlgVisibleOpener(dlgOpener.get(host.id), depth+1);
+  if(el.getClientRects().length && getComputedStyle(el).visibility!=='hidden') return el;
+  const menu = el.closest('.menu, #layPanel');
+  if(menu && typeof MENUS!=='undefined'){ const id=Object.keys(MENUS).find(k=>$(MENUS[k])===menu); if(id) return dlgVisibleOpener($('#'+id), depth+1); }
+  return null;
+}
+function dlgOnOpen(m){
+  const box = m.firstElementChild || m;
+  box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+  const h = box.querySelector('h3');
+  if(h){ if(!h.id) h.id = m.id+'Title'; box.setAttribute('aria-labelledby', h.id); }
+  else if(!box.getAttribute('aria-label')) box.setAttribute('aria-label', m.id==='photoModal' ? '效果图' : '对话框');
+  const prev = document.activeElement;
+  const opener = (prev && prev!==document.body && !m.contains(prev)) ? prev : (dlgPress && Date.now()-dlgPressT < 180000 ? dlgPress : null);
+  dlgOpener.set(m.id, opener);
+  /* 从菜单项打开的（「? → 键盘与鼠标」「文件 → 拍一张效果图…」…）：那个菜单的事做完了，收起（关对话框后焦点回到菜单的按钮）。
+     别的路径打开时菜单照旧开着（S23：工具行开着按 ? 看快捷键，Esc 只关快捷键表） */
+  if(opener && typeof openMenuId!=='undefined' && openMenuId){ const om=menuOf(openMenuId);
+    if(om && om.contains(opener) && (opener===prev || Date.now()-dlgPressT < 1500)) closeMenus(); }
+  if(!m.contains(document.activeElement)){ const f=dlgFocusables(box); if(f.length) f[0].focus({preventScroll:true}); else { box.tabIndex=-1; box.focus({preventScroll:true}); } }
+}
+function dlgOnClose(m){
+  const a = document.activeElement;
+  if(a && a!==document.body && !m.contains(a)) return;   // 关的时候焦点已经去了别处（比如点了一个输入框）：不抢
+  const el = dlgVisibleOpener(dlgOpener.get(m.id));
+  if(el) el.focus({preventScroll:true}); else if(a && m.contains(a)) a.blur();
+}
+for(const id of DLG_IDS){
+  const m=document.getElementById(id); if(!m) continue;
+  let was = dlgShown(m);
+  new MutationObserver(()=>{ const now=dlgShown(m); if(now===was) return; was=now; if(now) dlgOnOpen(m); else dlgOnClose(m); }).observe(m, {attributes:true, attributeFilter:['style']});
+}
+window.addEventListener('keydown', ev=>{
+  const m = dlgTop(); if(!m) return;
+  if(ev.key==='Escape'){
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const c = DLG_CANCEL[m.id] && $(DLG_CANCEL[m.id]);
+    if(c) c.click(); else m.style.display='none';
+    return;
+  }
+  if(ev.key==='Tab'){
+    const f = dlgFocusables(m.firstElementChild || m); if(!f.length){ ev.preventDefault(); return; }
+    const i = f.indexOf(document.activeElement);
+    if(i<0){ ev.preventDefault(); f[ev.shiftKey ? f.length-1 : 0].focus(); }
+    else if(!ev.shiftKey && i===f.length-1){ ev.preventDefault(); f[0].focus(); }
+    else if(ev.shiftKey && i===0){ ev.preventDefault(); f[f.length-1].focus(); }
+  }
+}, true);
 /* 面板开着 = 键盘归它：窗口捕获阶段最先拿到事件（主监听器、室内走路、V、移动底图 / 这一层的方向键、Ctrl+Z 都排在它后面），
    Esc / ? 关面板，其余按键一律吞掉（Tab 留给焦点在面板里走）。以前只挡住了主监听器的后半段：开着面板按 W 照样走、
    Esc 先被工具行 / 量尺寸吃掉（S23 审查） */
@@ -24520,7 +24774,7 @@ window.addEventListener('keydown', ev=>{
 }, true);
 $('#keysModal').onclick=e=>{ if(e.target.id==='keysModal') toggleKeysPanel(false); };
 document.addEventListener('click', e=>{ const a=e.target && e.target.closest && e.target.closest('.keysLink'); if(a){ e.preventDefault(); toggleKeysPanel(true); } });
-function applyHintMin(){ const h=$('#hint'); if(!h) return; const on=!!panelState().hintMin; h.classList.toggle('hintMin', on);
+function applyHintMin(){ const h=$('#hint'); if(!h) return; const on=!!panelState().hintMin; h.classList.toggle('hintMin', on); toastPlace();
   const x=h.querySelector('.hintX'); if(x){ x.textContent = on ? '›' : '×'; x.title = on ? '展开这行提示' : '收起这行提示（按 ? 照样能打开快捷键表）'; } }
 document.addEventListener('click', e=>{ const x=e.target && e.target.closest && e.target.closest('#hint .hintX'); if(!x) return;
   e.preventDefault(); const p=panelState(); p.hintMin=!p.hintMin; panelSave(p); applyHintMin(); });
@@ -24729,16 +24983,18 @@ function setView(v){
   state.view = v;
   const in3 = is3D(), fp = (v === 'fp');
   document.body.classList.toggle('v3d', in3);   // S24e：3D 视图的顶栏在笔记本宽度下收紧（见 body.v3d 那几条样式）
+  document.body.classList.toggle('v3dfp', fp);   // S28-79：室内视角没有 ＋ / − / 适配
   if(lvMove && v!=='2d') setLvMove(false);   // S17b：整层拖只在平面图里
   $('#btn2d').classList.toggle('on', v==='2d');
   $('#btnDoll').classList.toggle('on', v==='doll');
   $('#btnFP').classList.toggle('on', fp);
   $('#svg2d').style.display = v==='2d'?'block':'none';
   $('#c3d').style.display = in3?'block':'none';
+  if(v==='2d') labelScaleUI();   // S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次
   $('#hint').innerHTML = v==='2d'
-    ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a>'
-    : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a>'
-          : '<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a>');
+    ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
+    : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
+          : '<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>');
   // F3：灯光 / 昼夜 / 窗外收进画布右上的「☀ 场景 ▾」（只在 3D）；量尺寸在同一个角（只在 2D）
   $('#btnScene').style.display = in3?'':'none';
   if(!in3 && openMenuId==='btnScene') closeMenus();
@@ -24763,6 +25019,7 @@ function setView(v){
         geoDirty3D=false; sync3D();
         if(fp && pendingFP){ const q=pendingFP; pendingFP=null; fpJumpTo(q[0], q[1]); }
         else setCamMode(fp ? 'fp' : 'doll');
+        if(ptLookOutPending){ ptLookOutPending=false; if(fp) fpFaceLongest(); }
       }catch(e){ console.error(e); $('#loadTxt').textContent='3D 场景生成失败：'+e.message; }
       setTimeout(hide3DLoading, 80);
     }, 40);
@@ -24802,15 +25059,20 @@ function applyPanels(){
 }
 function setPanel(which, hidden){
   const p = panelState();
+  const box = $(which === 'cat' ? '#catalog' : '#props'), tab = $(which === 'cat' ? '#catTab' : '#propsTab');
+  const a = document.activeElement, inBox = !!a && a!==document.body && box.contains(a), onTab = a===tab;
   p[which === 'cat' ? 'catHid' : 'prHid'] = !!hidden;
   panelSave(p); applyPanels();
+  /* S28-38：焦点跟着走 —— 收起时焦点在面板里 → 落到展开竖条上（回车就能展开回来）；从竖条展开 → 落到「收起」按钮上 */
+  if(hidden && inBox && tab) tab.focus({preventScroll:true});
+  else if(!hidden && onTab){ const c=$(which === 'cat' ? '#catCollapse' : '#propsCollapse'); if(c) c.focus({preventScroll:true}); }
 }
 let _fitT = null;
 function fitCanvasSoon(){
   // 3D 画布本身挂了 ResizeObserver，会自己跟；这里只需要重画按屏幕尺寸定的叠加层
   clearTimeout(_fitT);
   _fitT = setTimeout(()=>{
-    if(state.view === '2d'){ drawFurniture(); drawMeasure(); if(wallEdit.on) drawWallEdit(); }
+    if(state.view === '2d'){ drawFurniture(); drawMeasure(); if(wallEdit.on) drawWallEdit(); labelScaleUI(); }
     if(three) requestRender();
   }, 70);
 }
@@ -24857,6 +25119,10 @@ window.addEventListener('resize', fitCanvasSoon);
 
 /* 量尺寸 */
 $('#btnMeas').onclick=()=>{ $('#btnMeas').blur(); meas.on ? measEnd() : measStart(); };
+/* S28-79：画布右下角 ＋ / − / 适配（适配 = F） */
+$('#zoomIn').onclick=()=>zoomBy(1/1.25);
+$('#zoomOut').onclick=()=>zoomBy(1.25);
+$('#zoomFit').onclick=()=>frameAll();
 $('#btnMeasClr').onclick=()=>{ $('#btnMeasClr').blur(); measClear(); };
 /* E23 撤销/重做按钮 */
 $('#btnUndo').onclick=()=>{ $('#btnUndo').blur(); undoStep(); };
@@ -24961,7 +25227,7 @@ function decoPanelUI(){
   for(const r of rooms){
     const mat = r.floor && floorPreset(r.floor.mat) ? r.floor.mat : lvMat, fp=floorPreset(mat), u=floorSwatch(mat);
     const b=document.createElement('button'); b.className='roomRow'+(wallEdit.sel && wallEdit.sel.kind==='room' && wallEdit.sel.id===r.id ? ' on' : ''); b.dataset.room=r.id;
-    b.innerHTML='<span class="rt"></span><span class="rn"></span><span class="rw"></span>';
+    b.innerHTML='<span class="rt"></span><span class="rw"></span><span class="rn"></span>';   // S28-64：「地 | 墙」——墙色是贴在地面缩略图右边的一根竖条（以前行末 12×12 的方块，白墙时一列像没勾的复选框）
     b.querySelector('.rt').style.background = u ? `url(${u}) center/cover` : (fp ? fp.tint : '#555');
     const own=roomSharedWith(r);   // S28-03
     b.querySelector('.rn').innerHTML=escTxt(roomFallbackName(r))+'<small>'+escTxt(own ? '和'+roomFallbackName(own)+'是同一块 · 先画分区线' : (r.floor ? '' : '跟全屋 · ')+(fp ? fp.name : '')+(r.poly ? ' · '+fmtArea(roomArea(r)) : ''))+'</small>';
@@ -25107,7 +25373,7 @@ function syncPointCtl(kind, o){
   const gang=def.gang||1, nSel=$('#olN');
   for(const op of nSel.options) op.disabled = +op.value>gang;
   if(+nSel.value>gang) nSel.value='1';
-  nSel.style.display = gang>1 ? '' : 'none';
+  { const row=nSel.closest('.irow'); (row||nSel).style.display = gang>1 ? '' : 'none'; }   // S28-69：「联数」整行跟着藏
   const planar = o && (o.host==='floor' || o.host==='ceiling');
   $('#olH').disabled = !!planar || (!o && (mSel.value==='floor' || mSel.value==='ceiling'));
 }
@@ -25409,6 +25675,9 @@ $('#wDone').onclick=()=>{ $('#wDone').blur(); commitPendingDraw(); setWallEdit(f
   { const l=document.createElement('button'); l.id='decoDimLink'; l.className='decoLink'; l.textContent='改门宽、开向、窗台窗高 → 改户型';
     l.onclick=()=>{ l.blur(); enterArea('build'); }; ib.appendChild(l); }
   wrap($('#fxType'), '类型'); wrap($('#olKind'), '类型'); wrap($('#olMount'), '装在'); wrap($('#runModule'), '放模块');
+  /* S28-69：插座表单四行一个口径（标签列 56px + 控件）：以前「联数」没有标签、「离地」是另一种行 */
+  wrap($('#olN'), '联数');
+  { const hl=$('#olH').closest('label'); if(hl){ if(hl.firstChild && hl.firstChild.nodeType===3) hl.firstChild.textContent=''; hl.classList.remove('wlbl'); hl.style.display='flex'; hl.style.alignItems='center'; hl.style.gap='6px'; wrap(hl, '离地'); } }
   wrap($('#rmFloor'), '地板'); wrap($('#rmAngle'), '铺贴方向');
   $('#runModule').options[0].textContent='不放';
   // 房间：全屋地板放最上面
@@ -25819,7 +26088,13 @@ function mpCustomOpen(){
   $('#mpHue').value=h; $('#mpSat').value=s; $('#mpLight').value=l;
   $('#mpHex').value=cur.toUpperCase(); $('#mpSw').style.background=cur;   // QA S11：打开时就是当前颜色（不先按取整后的 HSL 预览一个略偏的色）
   for(const id of ['mpHue','mpSat','mpLight']) $('#'+id).nextElementSibling.textContent = $('#'+id).value + (id==='mpHue' ? '°' : '%');
+  mpPaintTracks();   // S28-69：一打开就画浓淡 / 明暗两条轨道（以前要先拖一下，之前是两根白条）
   p.scrollIntoView({block:'nearest'});
+}
+function mpPaintTracks(){
+  const h=+$('#mpHue').value, sa=+$('#mpSat').value, l=+$('#mpLight').value;
+  $('#mpSat').style.background=`linear-gradient(90deg, ${hslToHex(h,0,l)}, ${hslToHex(h,100,l)})`;
+  $('#mpLight').style.background=`linear-gradient(90deg, #000, ${hslToHex(h,sa,50)}, #fff)`;
 }
 function mpCustomSync(fromHex){
   let hex;
@@ -25827,8 +26102,7 @@ function mpCustomSync(fromHex){
     if(hex.length===4) hex='#'+hex[1]+hex[1]+hex[2]+hex[2]+hex[3]+hex[3]; const [h,s,l]=hexToHsl(hex); $('#mpHue').value=h; $('#mpSat').value=s; $('#mpLight').value=l; }
   else { hex=hslToHex(+$('#mpHue').value, +$('#mpSat').value, +$('#mpLight').value); $('#mpHex').value=hex.toUpperCase(); }
   $('#mpSw').style.background=hex;
-  $('#mpSat').style.background=`linear-gradient(90deg, ${hslToHex(+$('#mpHue').value,0,+$('#mpLight').value)}, ${hslToHex(+$('#mpHue').value,100,+$('#mpLight').value)})`;
-  $('#mpLight').style.background=`linear-gradient(90deg, #000, ${hslToHex(+$('#mpHue').value,+$('#mpSat').value,50)}, #fff)`;
+  mpPaintTracks();
   for(const id of ['mpHue','mpSat','mpLight']) $('#'+id).nextElementSibling.textContent = $('#'+id).value + (id==='mpHue' ? '°' : '%');
   mpPreview(hex);
   return hex;
@@ -25841,6 +26115,13 @@ function mrowMake(id, label, slotFn){
   b.onclick=()=>{ b.blur(); const s=slotFn(); if(!s) return; if(MP.slot && MP.row===b){ mpClose(); return; } mpOpen(s, b); };
   return b;
 }
+/* S28-68：材质行的名字里全角括号那一段不在中间断行（1920 宽时紧凑行名字列只有 63px：「白墙（缺 / 省）」） */
+function setNmText(el, text){
+  el.textContent='';
+  for(const part of String(text).split(/(（[^）]*）)/)){ if(!part) continue;
+    if(/^（/.test(part)){ const sp=document.createElement('span'); sp.className='nw'; sp.textContent=part; el.appendChild(sp); }
+    else el.appendChild(document.createTextNode(part)); }
+}
 function mrowPaint(b){
   if(!b || !b._slot || !b.classList.contains('mrow')) return;
   const s=b._slot(); if(!s){ b.style.display='none'; return; } b.style.display='';
@@ -25849,7 +26130,7 @@ function mrowPaint(b){
   const id = isPrev ? MP.previewing : s.get();
   const it = (id===s.first.id) ? s.first : (s.items().find(x=>x.id===id) || (/^#/.test(id) ? {id, name:'自定义 '+id, color:id} : s.first));
   const mt=b.querySelector('.mt'); mpPaintThumb(mt, it, 72, 72);
-  b.querySelector('.nm').textContent = it.name + (isPrev ? '（预览中）' : '');
+  setNmText(b.querySelector('.nm'), it.name + (isPrev ? '（预览中）' : ''));
   b.querySelector('.sp').textContent = b._spec ? b._spec(it, s) : (it===s.first ? (s.first.spec||'') : (it.spec||''));   // S27b：子行的值写进规格那一行
   const st=b.querySelector('.st'); const chip = s.chip ? s.chip() : null;
   st.style.display = chip ? '' : 'none'; if(chip){ st.textContent=chip[0]; st.title=chip[0]; st.classList.toggle('own', !!chip[1]); }
@@ -26917,7 +27198,7 @@ function roomHasHardware(r){
   hr._paint=(b)=>{ const r=selRoom(); if(!r) return; const k=r.hw, mt=b.querySelector('.mt');
     const hk = k && HW_KEYS.find(x=>x[0]===k);   // S28-25 ⑤：陌生的五金色（手改过的文件）不许让检视面板抛错 —— 按缺省画
     mt.style.background = hk ? hk[2] : 'linear-gradient(135deg,rgba(246,248,250,.55),rgba(141,148,154,.55))';
-    b.querySelector('.nm').textContent = k ? hwName(k) : '缺省（铬）'; b.querySelector('.sp').textContent='龙头 · 把手 · 拉手 · 边框'; };
+    setNmText(b.querySelector('.nm'), k ? hwName(k) : '缺省（铬）'); b.querySelector('.sp').textContent='龙头 · 把手 · 拉手 · 边框'; };
   // 洁具：五金 / 淋浴玻璃与边框 / 马桶座圈 / 浴缸淋浴屏 / 镜子形状与尺寸与离地
   const host=$('#fxCtl'); if(!host) return;
   const mk=(id, label, inner)=>{ const row=document.createElement('div'); row.className='irow'+(inner ? '' : ' col'); row.id=id+'Row';
@@ -27360,7 +27641,7 @@ function pip2DTarget(ev, p0){
 (function pipInit(){
   // 模式条：「⧉ 吸管 Alt」排在「画台面」后面
   const seg=$('#decoToolSeg');
-  if(seg){ const b=document.createElement('button'); b.type='button'; b.dataset.t='pipette'; b.title='吸管：点一个东西吸取它的材质，再点同类的东西粘贴（「选择」工具里按住 Alt 临时用）'; b.innerHTML='⧉ 吸管 <span class="kbd">Alt</span>';
+  if(seg){ const b=document.createElement('button'); b.type='button'; b.dataset.t='pipette'; b.title='吸管：点一个东西吸取它的材质，再点同类的东西粘贴（「选择」工具里按住 Alt 临时用）'; b.innerHTML='<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 13.4l.9-2.8 5.6-5.6 1.9 1.9-5.6 5.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8.2 4.1l3.7 3.7M10.1 5.9l1.6-1.6a1.6 1.6 0 0 0-2.3-2.3l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>吸管 <span class="kbd">Alt</span>';   // S28-64：滴管图标（⧉ 通常是「复制 / 新窗口」）
     b.onclick=(ev)=>{ ev.stopPropagation(); b.blur(); pipSet(!PIP.on); }; seg.appendChild(b); }
   const svg=$('#svg2d');
   if(svg) svg.addEventListener('pointerdown', ev=>{
@@ -27394,10 +27675,10 @@ function pip2DTarget(ev, p0){
 (function schemeEntryInit(){
   const dp=$('#decoPanel'); if(!dp) return;
   const c=document.createElement('button'); c.type='button'; c.id='schemeCard';
-  c.innerHTML='<span class="bars">'+SCHEMES.slice(0,5).map(x=>'<i style="background:'+(x.accent||x.cab[0])+'"></i>').join('')+'</span><span><b>☀ 整屋配色</b><small>6 套 · 悬停预览，套用一步撤销</small></span><span class="ar">▸</span>';
+  c.innerHTML='<span class="bars">'+SCHEMES.slice(0,5).map(x=>'<i style="background:'+(x.accent||x.cab[0])+'"></i>').join('')+'</span><span><b>整屋配色</b><small>6 套 · 悬停预览，套用一步撤销</small></span><span class="ar">▸</span>';
   c.onclick=()=>{ c.blur(); mpOpen(MAT_SLOTS.scheme(), null); };
   dp.insertBefore(c, dp.firstChild);
-  const lv=$('#lvFloorL'); if(lv){ const a=document.createElement('button'); a.type='button'; a.className='decoLink'; a.id='schemeLink'; a.textContent='☀ 试一套整屋配色 ▸';
+  const lv=$('#lvFloorL'); if(lv){ const a=document.createElement('button'); a.type='button'; a.className='decoLink'; a.id='schemeLink'; a.textContent='试一套整屋配色 ▸';   // S28-64：☀ 留给「场景（灯光 / 昼夜）」
     a.onclick=()=>{ a.blur(); mpOpen(MAT_SLOTS.scheme(), null); }; lv.parentNode.insertBefore(a, lv.nextSibling); }
 })();
 (function groutInit(){
@@ -27585,7 +27866,7 @@ function inspBuildUI(){
   if(s){
     if(isWin){ title='窗 · '+winStyleLabel(e); }
     else if(kind==='w'){ const g=selWallSeg(); title=(g ? ({w:'墙',i:'细墙',d:'门洞',o:'通道'})[g.t]||'墙' : '墙')+(g ? ' · 长 '+lenLabel(Math.hypot(g.x2-g.x1,g.y2-g.y1)) : ''); }
-    else if(kind==='door'){ const dd=selDoor(); title=(dd ? DK_NAMES[dd.kind]+'门 · 宽 '+lenLabel(Math.hypot(dd.x2-dd.x1,dd.y2-dd.y1)) : '门'); }
+    else if(kind==='door'){ const dd=selDoor(); title=(dd ? DK_NAMES[dd.kind]+'门 · 宽 '+doorLenToUI(Math.hypot(dd.x2-dd.x1,dd.y2-dd.y1))+' '+doorLenUnit() : '门'); }   // S28-69：与「门宽」框同一种取整（以前标题 70.1、框里 70）
     else if(kind==='room'){ const r=selRoom(); title=r ? roomFallbackName(r)+(r.poly ? ' · '+fmtArea(roomArea(r)) : '') : '房间'; }
     else if(kind==='face'){ const F=selFace(); title=F ? faceName(F.r, F.a, F.b) : '墙面'; }
     else if(kind==='kitchen'){ title='厨房（户型自带）'; }
@@ -27640,6 +27921,7 @@ function setCamMode(m){
   $('#btnDoll').classList.toggle('on', m==='doll' && is3D());
   $('#btnFP').classList.toggle('on', inFP);
   $('#btnPT').style.display = inFP?'inline-block':'none';
+  document.body.classList.toggle('v3dfp', inFP);   // S28-69 / S28-79：场景面板的分隔线、画布右下角的缩放按钮跟着
   const {cam, controls} = three;
   if(m==='fp'){
     if(!three.fpPos){ const home=fpHomePos();
@@ -27655,7 +27937,7 @@ function setCamMode(m){
     controls.enabled=false;
     cam.fov=68; cam.updateProjectionMatrix();
     fpAim();
-    $('#hint').innerHTML='<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a>';
+    $('#hint').innerHTML='<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
   } else {
     if(three.camMode!=='doll'){ three.fpPos=cam.position.clone();
       three.fpDir=controls.target.clone().sub(cam.position).normalize(); }
@@ -27665,21 +27947,50 @@ function setCamMode(m){
     controls.maxPolarAngle=Math.PI/2-0.02;
     cam.fov=55; cam.updateProjectionMatrix();
     // S17：多层时当前层可能还没画墙 → 用 floorPts()（空楼层沿用相邻楼层的轮廓），不要退回内置户型的机位（对着 y=0）
-    const frame = docImported() ? (importedFloorPts() || (hasLevelsNow() ? floorPts() : null)) : null;
-    if(frame){
-      // 导入户型：相机对准文档几何包围盒（内置户型保持原机位不动，基线不变）
-      let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-      for(const p of frame){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1]; }
-      const cx=(x0+x1)/2, cz=(y0+y1)/2, sz=Math.max(x1-x0, y1-y0, 8);
-      const e=curElev();   // S17：娃娃屋对准当前层（多层时不在 y=0）
-      cam.position.set(cx, sz*1.15+3+e, cz+sz*1.15); controls.target.set(cx, e, cz);
-    } else {
+    const fr = legacyFraming() ? null : dollFrame();
+    if(fr){ cam.position.copy(fr.pos); controls.target.copy(fr.target); }   // S28-06：按包围盒算（F 也走这里）
+    else {
       cam.position.set(28, 42, 50); controls.target.set(26,0,20);
     }
-    $('#hint').innerHTML='<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a>';
+    $('#hint').innerHTML='<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
   }
   applyBackdrop(); applyLightMode(); applyLevelVisibility();
   controls.update(); requestRender();
+}
+/* S28-06：俯瞰机位 = 当前层地板的包围盒 + 层高：从南边斜上方（约 49°）看，二分找最近的距离，使地板四角、墙顶四角都落在画布里
+   （左右各让 24px、上面让出面包屑那一行、下面让出提示行）。窗口宽窄不同、户型大小不同都按画布实际纵横比算 */
+function dollFrame(){
+  if(!three) return null;
+  const fb = floorPts(); if(!fb || fb.length<3) return null;
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+  for(const p of fb){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<z0)z0=p[1]; if(p[1]>z1)z1=p[1]; }
+  if(!(x1>x0) || !(z1>z0)) return null;
+  const e=curElev(), top=e+(DOC.ceilingH||CEIL_H);
+  const target=new THREE.Vector3((x0+x1)/2, e, (z0+z1)/2);
+  const dir=new THREE.Vector3(0.04, 1.15, 1).normalize();
+  const cv=three.canvas, W=cv.clientWidth||cv.parentElement.clientWidth||1200, H=cv.clientHeight||cv.parentElement.clientHeight||800;
+  const c=new THREE.PerspectiveCamera(55, W/H, 0.1, 1e6);
+  const xl=1-2*24/W, yt=1-2*64/H, yb=-1+2*56/H;
+  const pts=[]; for(const y of [e, top]) for(const [x,z] of [[x0,z0],[x1,z0],[x1,z1],[x0,z1]]) pts.push(new THREE.Vector3(x,y,z));
+  const fits=(D)=>{ c.position.copy(target).addScaledVector(dir, D); c.up.set(0,1,0); c.lookAt(target); c.updateMatrixWorld(true);
+    for(const p of pts){ const v=p.clone().project(c); if(v.z>1 || Math.abs(v.x)>xl || v.y>yt || v.y<yb) return false; } return true; };
+  let lo=2, hi=2000; if(!fits(hi)) return null;
+  for(let i=0;i<40;i++){ const m=(lo+hi)/2; if(fits(m)) hi=m; else lo=m; }
+  return {pos: target.clone().addScaledVector(dir, hi), target};
+}
+/* S28-09：俯瞰拉近拉远（滚轮 / 触控板 / 画布右下角 ＋ −）：相机到目标的距离 × k */
+function dolly3D(k){
+  if(!three || three.camMode==='fp' || !(k>0) || !isFinite(k)) return;
+  const {cam, controls}=three, off=cam.position.clone().sub(controls.target), d=off.length();
+  const nd=Math.max(1, Math.min(1500, d*k));
+  cam.position.copy(controls.target).addScaledVector(off.normalize(), nd);
+  controls.update(); requestRender();
+}
+/* 画布右下角「＋ / − / 适配」：2D 缩放 viewBox、俯瞰拉近拉远；适配 = F */
+function zoomBy(k){
+  if(CALIB) return;
+  if(state.view==='2d') zoom2DAt(k);
+  else if(state.view==='doll'){ if(three && three.photo){ photoBusy('视角'); return; } dolly3D(k); }
 }
 /* 第一人称：只改朝向，站立位置不动（OrbitControls 是绕目标公转，会把人挪走） */
 function fpAim(){
@@ -28176,15 +28487,24 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
   const end=e=>{ if(drag){ drag=null; try{ canvas.releasePointerCapture(e.pointerId); }catch(_){} } };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
-  canvas.addEventListener('wheel', e=>{     // 滚轮=前后走，而不是拉远拉近
-    if(!three || three.camMode!=='fp' || !is3D()) return;
-    e.preventDefault();
-    if(photoFrozen('走动')) return;
-    e.preventDefault();
-    three.cam.position.addScaledVector(fpForward(), (e.deltaY>0?-1:1)*0.55);
-    three.cam.position.y=eyeY();
-    fpAim();
-  }, {passive:false});
+  /* S28-09：3D 滚轮按幅度换算（以前室内每个事件走 0.55ft、俯瞰 OrbitControls 每个事件拉 5% —— 触控板一滑几十个小事件：室内冲出 5m、俯瞰拉远 4.7 倍）。
+     捕获阶段接住，OrbitControls 自己的滚轮处理不再收到（它只看正负号）。室内 = 前后走（距离与 Δy 成正比，鼠标一格 ≈ 0.55ft 不变）；
+     俯瞰 = 按幅度拉近拉远（与 2D 同一个系数）；纯横向两边都不动；ctrl+滚（触控板捏合）按捏合系数 */
+  canvas.addEventListener('wheel', e=>{
+    if(!three || !is3D()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const dx=wheelPx(e, e.deltaX), dy=wheelPx(e, e.deltaY);
+    if(!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) return;
+    if(three.camMode==='fp'){
+      if(photoFrozen('走动')) return;
+      three.cam.position.addScaledVector(fpForward(), -dy*(e.ctrlKey ? 0.02 : 0.0055));
+      three.cam.position.y=eyeY();
+      fpAim();
+      return;
+    }
+    if(three.photo){ photoBusy('视角'); return; }
+    dolly3D(Math.exp(dy*(e.ctrlKey ? PINCH_K : WHEEL_K)));
+  }, {passive:false, capture:true});
 })();
 /* 漫游走动 */
 const fpKeys={};
@@ -28269,12 +28589,29 @@ $('#photoModal').onclick=(e)=>{ if(e.target.id==='photoModal') e.target.style.di
 /* 底图对照 */
 let _toastTimer=null;
 function toast(msg, ms){   // 非阻塞提示（headless 下 window.alert 会永久阻塞页面）
+  /* S28-66：挂进画布（#stage），摆在左下角提示行 / 编辑提示的上方（以前 fixed 在窗口底边，三种宽度下都压住「? 快捷键」3.5–8 秒）；
+     菜单底色 + 描边 + 阴影（设计 token），role=status 给读屏 */
   let t=document.getElementById('toast');
-  if(!t){ t=document.createElement('div'); t.id='toast';
-    t.style.cssText='position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(20,24,30,.92);color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;z-index:9999;pointer-events:none;opacity:0;transition:opacity .2s';
-    document.body.appendChild(t); }
-  t.textContent=msg; t.style.opacity='1';
+  const host=$('#stage') || document.body;
+  if(!t){ t=document.createElement('div'); t.id='toast'; t.setAttribute('role','status'); t.setAttribute('aria-live','polite'); host.appendChild(t); }
+  else if(t.parentElement!==host) host.appendChild(t);
+  t.textContent=msg; t.style.opacity = msg ? '1' : '0';
+  toastPlace();
   clearTimeout(_toastTimer); _toastTimer=setTimeout(()=>{ t.style.opacity='0'; }, ms||3500);
+}
+/* 竖直位置：画布底边往上，让过横向上和它重叠的那些角落元素（提示行 / 编辑提示 / 清单芯片） */
+function toastPlace(){
+  const t=document.getElementById('toast'), st=$('#stage'); if(!t || !st || !t.textContent) return;
+  t.style.bottom='10px';
+  const sr=st.getBoundingClientRect(), tr=t.getBoundingClientRect();
+  let top=sr.bottom;
+  for(const sel of ['#hint', '#wMsg', '#totals']){
+    const e=$(sel); if(!e || !e.getClientRects().length) continue;
+    const cs=getComputedStyle(e); if(cs.display==='none' || cs.visibility==='hidden') continue;
+    const r=e.getBoundingClientRect(); if(r.height<1 || r.right<=tr.left || r.left>=tr.right) continue;
+    top=Math.min(top, r.top);
+  }
+  t.style.bottom=Math.round(sr.bottom-top+8)+'px';
 }
 function underlayNoteUI(on){ const n=$('#underlayNote'); if(n) n.style.display = on && !CALIB ? 'flex' : 'none'; }
 /* S28-22：这份户型真的带一张原户型图（个人入口的校准底图）。自动叠、#underlayNote、「叠原户型图对照」都以它为前提 */
@@ -29267,6 +29604,7 @@ if(location.search.indexOf('testgeo')>=0){  // 无痕测试种子（不写入存
   const _sg=saveGeo; saveGeo=()=>{};
 }
 build2D();
+if(!legacyFraming()) fit2DToContent();   // S28-06：首帧就铺满（以前沿用历史 viewBox：示例户型挤在左上角、只占画布约 72%）
 if(!load()){ state.items=[]; refresh(); } else { refresh(); }   // 默认空白户型，不预置家具
 layoutBarUI();
 buildCatalog();
