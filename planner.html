@@ -242,6 +242,7 @@
   .schemeCard svg{width:100%; height:auto; border-radius:5px; display:block;}
   .schemeCard b{font-size:12px; font-weight:600;} .schemeCard small{font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   .schemeCard.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);} .schemeCard.prev{border-color:#7fb8ff;}
+  @media (max-height:760px){ .schemeGrid{grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px;} }   /* S28d 复核 F1：矮窗口（1280×800 的窗口视口 713 高）三列两排，第三排不再被吸底的套用区盖住 */
   .applySheet .seg{flex-wrap:wrap;} .applySheet #schemeScope button{padding:4px 7px; white-space:nowrap;}   /* S28-01：范围三选一在 1280 宽的左栏里也排一行 */
   .applySheet{position:sticky; bottom:0; display:flex; flex-direction:column; gap:6px; padding:8px; margin-top:8px; border-top:1px solid var(--line); background:var(--menu-bg);}
   .applySheet .asT{font-size:12px; font-weight:600;} .applySheet .asF{display:flex; align-items:center; gap:8px;} .applySheet .asN{flex:1; font-size:11px; color:var(--muted);}
@@ -517,6 +518,7 @@
     display:none; align-items:center; justify-content:center; cursor:pointer; user-select:none;
     color:var(--muted); font-size:11px; writing-mode:vertical-rl; letter-spacing:2px;}
   .panelTab:hover{color:var(--fg); background:var(--hover);}
+  .panelTab:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}   /* S28d 复核 F2：往里画（竖条满高、右边紧挨着画布，外扩的焦点环被盖住） */
   .panelTab.show{display:flex;}
   #propsTab{border-right:none; border-left:1px solid var(--line);}
   .panelHead{display:flex; align-items:center; gap:8px; padding:8px 10px 0 10px;}
@@ -729,7 +731,8 @@
   #keysBody .kr{display:grid; grid-template-columns:184px 1fr; gap:12px; align-items:baseline; line-height:1.55;}
   #keysBody .kk{text-align:right; white-space:nowrap;}
   #keysBody kbd{display:inline-block; min-width:14px; padding:0 5px; margin-left:2px; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; background:var(--panel2); font:11px/1.6 ui-monospace,Menlo,monospace; text-align:center;}
-  #hint a.keysLink{color:var(--accent,#e0a458); cursor:pointer; text-decoration:underline; pointer-events:auto; white-space:nowrap;}   /* #hint 整块 pointer-events:none，链接自己要接点击 */
+  #hint .keysLink{color:var(--accent,#e0a458); cursor:pointer; text-decoration:underline; pointer-events:auto; white-space:nowrap;   /* #hint 整块 pointer-events:none，链接自己要接点击 */
+    background:none; border:0; padding:0; margin:0; border-radius:2px; font:inherit; line-height:normal; vertical-align:baseline;}   /* S28d 复核 F3：是 <button>（以前是没有 href 的 <a>：Tab 不到、关快捷键表后焦点回不来） */
   /* S24a（research/13 U4）：提示行能收起（只留「? 全部快捷键」，记住）；窄屏只留第一行（第二行是次要的，都在快捷键表里） */
   #hint a.hintX{margin-left:8px; cursor:pointer; pointer-events:auto; color:var(--muted); text-decoration:none; padding:0 3px;}
   #hint .hk{white-space:nowrap;}   /* S28-68：「? 快捷键 ×」是一个整体，窄屏下不把 × 单独挤到下一行 */
@@ -1264,7 +1267,7 @@
         <button class="btn" id="btnPT" style="display:none" title="慢慢渲染一张带真实光影的照片（真实的反射、软阴影；要等一会儿）"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 4.5l1.1-2h3l1.1 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>拍一张效果图…</button>
       </div>
     </div>
-    <div id="hint"><span class="h1">拖 = 移动 · R = 转 15° · ⌘D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span></div>
+    <div id="hint"><span class="h1">拖 = 移动 · R = 转 15° · ⌘D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span></div>
     <div id="wMsg"></div>
     <div id="totals"></div>
     <div id="zoomCtl" role="group" aria-label="缩放"><button class="btn icon" id="zoomIn" type="button" title="放大（滚轮往前 / 两指张开）" aria-label="放大">＋</button><button class="btn icon" id="zoomOut" type="button" title="缩小（滚轮往后 / 两指捏拢）" aria-label="缩小">−</button><button class="btn" id="zoomFit" type="button" title="适配：整个户型放回画布里（F）">适配</button></div>
@@ -7526,10 +7529,12 @@ function view2DChanged(){
 /* 滚轮增量按 deltaMode 换算成像素（按行 ×16、按页 ×画布高） */
 function wheelPx(ev, d){ return ev.deltaMode===1 ? d*16 : ev.deltaMode===2 ? d*((svg.getBoundingClientRect().height)||800) : d; }
 const WHEEL_K = 0.0015, PINCH_K = 0.01;   // 鼠标一格（100px）≈ ×1.16；ctrl+滚（触控板捏合）每 px 1%
+/* ctrl+滚：触控板捏合每个事件只有几 px；Windows 上 ctrl+鼠标滚轮一格是 100 px —— 按捏合系数会 ×2.72。单个事件夹到 ±20 px（一格 ≈ ×1.22） */
+function pinchDy(dy){ return Math.max(-20, Math.min(20, dy)); }
 svg.addEventListener('wheel', ev=>{
   ev.preventDefault();
   const dx=wheelPx(ev, ev.deltaX), dy=wheelPx(ev, ev.deltaY);
-  if(ev.ctrlKey){ zoom2DAt(Math.exp(dy*PINCH_K), ev.clientX, ev.clientY); return; }   // 触控板两指捏合（浏览器发成 ctrl+wheel）
+  if(ev.ctrlKey){ zoom2DAt(Math.exp(pinchDy(dy)*PINCH_K), ev.clientX, ev.clientY); return; }   // 触控板两指捏合（浏览器发成 ctrl+wheel）
   if(Math.abs(dx) > Math.abs(dy)){ pan2DBy(dx, dy); return; }                          // 横着滑 = 平移（以前横滑也落进「放大」）
   if(dy) zoom2DAt(Math.exp(dy*WHEEL_K), ev.clientX, ev.clientY);                       // 按幅度缩放（以前每个事件固定 ×1.1：触控板轻轻一滑 ×17）
 },{passive:false});
@@ -7546,7 +7551,11 @@ svg.addEventListener('pointerdown', ev=>{
   if(ev.pointerType!=='touch') return;
   _ptrs.set(ev.pointerId, {x:ev.clientX, y:ev.clientY});
   if(_ptrs.size===2){
-    if(drag){ drag=null; const mq=gSel && gSel.querySelector('rect.marquee'); if(mq) mq.remove(); document.querySelectorAll('.furn.dragging').forEach(e=>e.classList.remove('dragging')); }   // 第二根手指落下 = 捏合，第一根手指起的平移 / 框选 / 拖动作废
+    if(drag){   // 第二根手指落下 = 捏合：第一根手指起的平移 / 框选作废；已经拖开的家具 / 墙体照常落定（存档 + 几何同步），不然内存和撤销环改了、存档还是旧的
+      const d=drag;
+      if(d.mode!=='pan' && d.mode!=='marquee'){ if(wallEdit.on){ if(!wallEditUp(ev)) drag=null; } else if(d.moved) save(); }
+      drag=null; const mq=gSel && gSel.querySelector('rect.marquee'); if(mq) mq.remove(); document.querySelectorAll('.furn.dragging').forEach(e=>e.classList.remove('dragging'));
+      if(!wallEdit.on && d.moved) drawFurniture(); }
     _pinch = {d:pinchDist() || 1, m:pinchMid(), k:1};
   }
   if(_pinch){ ev.stopImmediatePropagation(); ev.preventDefault(); }
@@ -7590,7 +7599,7 @@ function placeMenu(btn, m){
   const w = m.offsetWidth || 260;
   let x = right ? r.right - w : r.left;
   if(btn.id==='cfOpen'){ const cr=$('#catalog').getBoundingClientRect(); if(cr.width>0) x=cr.left; }
-  x = Math.max(6, Math.min(x, window.innerWidth - w - 6));
+  if(btn.id!=='cfOpen') x = Math.max(6, Math.min(x, window.innerWidth - w - 6));   /* S28d 复核 F5：#customForm 和目录栏左缘对齐（不再夹到 6 px，右边多出 6 px 压到分隔条） */
   m.style.left = Math.round(x)+'px';
   if(btn.id!=='cfOpen'){ m.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 16)+'px'; m.style.overflowY='auto'; }
 }
@@ -24691,8 +24700,11 @@ $('#keysX').onclick=()=>toggleKeysPanel(false);   // S28-65：标题行的 ×（
 const DLG_IDS = ['keysModal','ptModal','photoModal','dxfModal','pdfModal','imgModal','docModal','packModal','shopModal'];
 const DLG_CANCEL = {keysModal:'#keysClose', ptModal:'#ptCancel', dxfModal:'#dxfCancel', pdfModal:'#pdfCancel', imgModal:'#imgCancel', docModal:'#docCancel', packModal:'#packCancel', shopModal:'#shopClose'};
 let dlgPress = null, dlgPressT = 0;   // 最近一次按下 / 用键盘激活的按钮（很多按钮点完就 blur()，打开对话框时 activeElement 已经是 body）
-document.addEventListener('pointerdown', e=>{ const b=e.target && e.target.closest && e.target.closest('button, [role=button], a[href], a.keysLink'); if(b){ dlgPress=b; dlgPressT=Date.now(); } }, true);
-document.addEventListener('keydown', e=>{ const a=document.activeElement; if((e.key==='Enter' || e.key===' ') && a && a.matches && a.matches('button, [role=button], a[href]')){ dlgPress=a; dlgPressT=Date.now(); } }, true);
+document.addEventListener('pointerdown', e=>{ const b=e.target && e.target.closest && e.target.closest('button, [role=button], a[href]'); dlgPress=b||null; dlgPressT=Date.now(); }, true);
+window.addEventListener('keydown', e=>{ const a=document.activeElement; if((e.key==='Enter' || e.key===' ') && a && a.matches && a.matches('button, [role=button], a[href]')){ dlgPress=a; dlgPressT=Date.now(); } else dlgPress=null; }, true);
+/* S28d 复核 R1-03：按下的不是按钮（画布空白处）/ 按了别的键（? 这类快捷键）就清掉 —— 不然按 ? 打开的快捷键表关掉后，焦点会还给几分钟前点过、
+   早已主动 blur 的按钮，再按空格就误触发它。窗口捕获阶段、注册在 ? 的处理器之前（它会 stopImmediatePropagation）。
+   选文件这类中间隔着系统对话框的路径（点按钮 → 选文件 → 弹确认框）没有别的输入，照旧认那个按钮 */
 const dlgOpener = new Map();
 function dlgShown(m){ return !!m && !!m.style.display && m.style.display!=='none'; }
 function dlgFocusables(box){
@@ -24717,6 +24729,7 @@ function dlgVisibleOpener(el, depth){
 }
 function dlgOnOpen(m){
   const box = m.firstElementChild || m;
+  try{ for(const k of Object.keys(fpKeys)) fpKeys[k]=false; }catch(_){}   /* 室内正走着弹出对话框：先停下（键盘归对话框） */
   box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
   const h = box.querySelector('h3');
   if(h){ if(!h.id) h.id = m.id+'Title'; box.setAttribute('aria-labelledby', h.id); }
@@ -24764,7 +24777,9 @@ window.addEventListener('keydown', ev=>{
   const inField=['INPUT','SELECT','TEXTAREA'].includes(ev.target.tagName);
   if(keysPanelOpen()){
     if(ev.key==='Escape' || ev.key==='?') toggleKeysPanel(false);
-    if(ev.key!=='Tab'){ ev.preventDefault(); ev.stopImmediatePropagation(); }
+    /* S28d 复核 R1-04：焦点在表里的按钮（× / 关闭）上按 Enter / 空格 = 按这个按钮：不阻止默认动作（按钮靠它激活），只不再往后传 */
+    const onBtn = (ev.key==='Enter' || ev.key===' ') && ev.target && ev.target.tagName==='BUTTON' && $('#keysModal').contains(ev.target);
+    if(ev.key!=='Tab'){ if(!onBtn) ev.preventDefault(); ev.stopImmediatePropagation(); }
     return;
   }
   if(ev.key==='?' && !inField && !modalOpen()){
@@ -24992,9 +25007,9 @@ function setView(v){
   $('#c3d').style.display = in3?'block':'none';
   if(v==='2d') labelScaleUI();   // S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次
   $('#hint').innerHTML = v==='2d'
-    ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
-    : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
-          : '<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>');
+    ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
+    : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
+          : '<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>');
   // F3：灯光 / 昼夜 / 窗外收进画布右上的「☀ 场景 ▾」（只在 3D）；量尺寸在同一个角（只在 2D）
   $('#btnScene').style.display = in3?'':'none';
   if(!in3 && openMenuId==='btnScene') closeMenus();
@@ -27432,7 +27447,7 @@ function schemeRender(body){
   const h=document.createElement('div'); h.className='mpH'; h.innerHTML='6 套方案 <small style="float:right">悬停 = 整套预览</small>'; body.appendChild(h);
   const grid=document.createElement('div'); grid.className='schemeGrid';
   for(const sc of SCHEMES){ const b=document.createElement('button'); b.type='button'; b.className='schemeCard'+(SCHEME_UI.sel===sc.id ? ' on' : '')+(MP.previewing===sc.id ? ' prev' : ''); b.dataset.id=sc.id;
-    b.innerHTML=schemeSvg(sc)+'<b></b><small></small>'; b.querySelector('b').textContent=sc.name; b.querySelector('small').textContent=sc.desc;
+    b.innerHTML=schemeSvg(sc)+'<b></b><small></small>'; b.querySelector('b').textContent=sc.name; b.querySelector('small').textContent=sc.desc; b.title=sc.name+' · '+sc.desc;
     b.onmouseenter=()=>{ clearTimeout(MP.hoverT); MP.hoverT=setTimeout(()=>{ mpPreview(sc.id); grid.querySelectorAll('.schemeCard').forEach(x=>x.classList.toggle('prev', x.dataset.id===sc.id)); { const at=body.querySelector('.asT'); if(at){ at.textContent='预览中：'+sc.name+'（'+(SCHEME_UI.scope==='room' ? '这个房间' : !hasLevelsNow() ? '整套房子' : SCHEME_UI.scope==='house' ? '整栋' : levelName(curLevelId()))+'）· 移开鼠标 = 恢复'; at.classList.add('prev'); } } }, 150); };   // QA Q10 / UX O02：预览说明写在套用区（toast 会盖住提示行）
     b.onclick=()=>{ b.blur(); clearTimeout(MP.hoverT); SCHEME_UI.sel=sc.id; schemeRender(body); };
     grid.appendChild(b); }
@@ -27937,7 +27952,7 @@ function setCamMode(m){
     controls.enabled=false;
     cam.fov=68; cam.updateProjectionMatrix();
     fpAim();
-    $('#hint').innerHTML='<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
+    $('#hint').innerHTML='<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
   } else {
     if(three.camMode!=='doll'){ three.fpPos=cam.position.clone();
       three.fpDir=controls.target.clone().sub(cam.position).normalize(); }
@@ -27952,7 +27967,7 @@ function setCamMode(m){
     else {
       cam.position.set(28, 42, 50); controls.target.set(26,0,20);
     }
-    $('#hint').innerHTML='<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><a class="keysLink">? 快捷键</a><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
+    $('#hint').innerHTML='<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
   }
   applyBackdrop(); applyLightMode(); applyLevelVisibility();
   controls.update(); requestRender();
@@ -28497,13 +28512,13 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
     if(!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) return;
     if(three.camMode==='fp'){
       if(photoFrozen('走动')) return;
-      three.cam.position.addScaledVector(fpForward(), -dy*(e.ctrlKey ? 0.02 : 0.0055));
+      three.cam.position.addScaledVector(fpForward(), e.ctrlKey ? -pinchDy(dy)*0.02 : -dy*0.0055);
       three.cam.position.y=eyeY();
       fpAim();
       return;
     }
     if(three.photo){ photoBusy('视角'); return; }
-    dolly3D(Math.exp(dy*(e.ctrlKey ? PINCH_K : WHEEL_K)));
+    dolly3D(Math.exp(e.ctrlKey ? pinchDy(dy)*PINCH_K : dy*WHEEL_K));
   }, {passive:false, capture:true});
 })();
 /* 漫游走动 */
@@ -28512,6 +28527,7 @@ const FP_CODE={KeyW:'w', KeyA:'a', KeyS:'s', KeyD:'d', ArrowUp:'arrowup', ArrowD
 window.addEventListener('keydown', e=>{
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) return;
   if(!three || three.camMode!=='fp' || !is3D()) return;
+  if(modalOpen()) return;                        // 对话框（aria-modal）开着：键盘归对话框，不在背后走动
   if(three.photo) return;                        // 光追进行中不接走动（进度条上已经写了「取消」这条路）
   const k=FP_CODE[e.code] || e.key.toLowerCase();
   fpKeys.shift = e.shiftKey;                     // S23 K2：Shift = 跑（以前走动按键表里没有 Shift，fpKeys.shift 永远是空的）
@@ -28605,7 +28621,7 @@ function toastPlace(){
   t.style.bottom='10px';
   const sr=st.getBoundingClientRect(), tr=t.getBoundingClientRect();
   let top=sr.bottom;
-  for(const sel of ['#hint', '#wMsg', '#totals']){
+  for(const sel of ['#hint', '#wMsg', '#totals', '#zoomCtl']){
     const e=$(sel); if(!e || !e.getClientRects().length) continue;
     const cs=getComputedStyle(e); if(cs.display==='none' || cs.visibility==='hidden') continue;
     const r=e.getBoundingClientRect(); if(r.height<1 || r.right<=tr.left || r.left>=tr.right) continue;
@@ -29556,6 +29572,12 @@ $('#btnPackRemove').onclick=()=>{
 };
 packSelectUI();
 /* 导出图片 */
+/* 导出用的 2D 克隆：页面 CSS 不跟着走 —— 只在悬停 / 选中时才显示的家具名（.fitHide，S28-36）直接删掉，不然在导出图里整段溢出到件外 */
+function export2DClone(){
+  const clone = svg.cloneNode(true);
+  clone.querySelectorAll('text.fl.fitHide').forEach(t=>t.remove());
+  return clone;
+}
 $('#btnExport').onclick=()=>{
   if(is3D() && three){
     const a=document.createElement('a'); a.href=three.renderer.domElement.toDataURL('image/png');
@@ -29563,7 +29585,7 @@ $('#btnExport').onclick=()=>{
   }
   // 序列化时内嵌样式（页面CSS不会随SVG导出）
   const r=svg.getBoundingClientRect();
-  const clone = svg.cloneNode(true);
+  const clone = export2DClone();
   const st = document.createElementNS(NS,'style');
   st.textContent = `.wall{stroke:#0c0d0f;stroke-linecap:square}.glass{stroke:#7fb8ff}
     .roomlabel{fill:#8b929b;font-size:13px;text-anchor:middle}.roomlabel tspan.dim{font-size:11px;fill:#6b727b}
