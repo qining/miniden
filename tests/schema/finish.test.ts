@@ -10,6 +10,7 @@ import {
   sanitizeDoc,
   sanitizeCustomCat,
   sanitizeCustomEntry,
+  imgOk,
   sanitizeItems,
   HW_IDS,
 } from '../../src/schema/finish';
@@ -408,6 +409,37 @@ describe('自定义目录 / 已摆家具（S28-25 ③）', () => {
       url: 'https://x.y/z',
       img: 'https://x.y/a.jpg',
     });
+  });
+  /* S28b 复核第 1 轮 R1-01：用户在「自定义家具」里合法填写的图片地址不能在刷新时被当成坏值洗掉 ——
+     本地文件（file://）、带括号的网址（维基百科的文件名常见）、几 KB 的 data: 图都要留着；渲染端负责转义 */
+  it('图片地址：file:// / 带括号 / 带引号空格 / 大 data: 图都留着；javascript: / 尖括号 / 控制字符 / 超大的才丢', () => {
+    const keep = [
+      'file:///Users/x/Pictures/sofa.png',
+      'https://upload.wikimedia.org/wikipedia/commons/a/ab/Sofa_(IKEA).jpg',
+      "https://x.y/O'Brien chair.jpg",
+      'data:image/png;base64,' + 'A'.repeat(6000),
+      'img/sofa.png',
+      './a.png',
+      'no-such-image-xyz.png',
+    ];
+    for (const u of keep) {
+      expect(imgOk(u)).toBe(true);
+      expect(sanitizeCustomEntry({ id: 'custom_i', name: 'x', w: 50, d: 50, img: u })!.img).toBe(u);
+    }
+    const drop = [
+      'javascript:alert(1)',
+      'https://x.y/a.png"><img src=x onerror=alert(1)>',
+      'https://x.y/a\n.png',
+      'data:text/html,<b>',
+      'vbscript:x',
+      'data:image/png;base64,' + 'A'.repeat(1600000),
+      'https://x.y/' + 'a'.repeat(9000),
+      42,
+    ];
+    for (const u of drop) {
+      expect(imgOk(u)).toBe(false);
+      expect(sanitizeCustomEntry({ id: 'custom_i', name: 'x', w: 50, d: 50, img: u })!.img).toBe(null);
+    }
   });
   it('已摆家具：没有坐标的丢掉、uid 坏了 / 重复的重新编号（不丢）；颜色、ref、内联自定义件洗掉坏值', () => {
     const r = sanitizeItems([

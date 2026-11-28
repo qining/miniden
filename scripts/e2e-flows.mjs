@@ -4025,6 +4025,76 @@ export const FLOWS = [
     },
   },
   {
+    name: 's28b-two-tabs',
+    title:
+      'S28-04 同一份户型开两个标签页（同一个 profile、真实点击 + 真实刷新）：旧页最后写也不盖掉新页 · 过期提示 · 过期页不许改名 · 提示条不挡「户型 ▾」',
+    run: async (t) => {
+      const st = `({items:state.items.length, stale:planStale, save:document.querySelector('#saveState .t').textContent,
+        bar:(()=>{const b=document.getElementById('staleBar'); return b && getComputedStyle(b).display!=='none' ? b.querySelector('.st1').textContent : '';})(),
+        name:(PLANS.planById(PLAN_REG, PLAN_ID)||{}).name, pid:PLAN_ID})`;
+      await t.step('旧页（A）先摆一件');
+      await t.click('.catCard');
+      await t.waitFor(`state.items.length===1`, 8000, 'A 摆了一件');
+      await t.step('同一个 profile 再开一个标签页（B，新页）');
+      const B = await t.openTab();
+      try {
+        const b0 = await B.eval(st);
+        t.assert('s28b-tabs-b-sees-a', b0.items === 1 && !b0.stale, JSON.stringify(b0));
+        await t.step('B：真实点击摆两件');
+        await B.click('.catCard');
+        await B.waitFor(`state.items.length===2`, 8000, 'B 摆了第二件');
+        await B.click('.catCard');
+        await B.waitFor(`state.items.length===3`, 8000, 'B 摆了第三件');
+        const b1 = await B.eval(st);
+        await t.step('切回 A：B 一写，A 立刻进入过期提示');
+        await t.front();
+        await t.waitFor(`planStale`, 8000, 'A 过期');
+        const a1 = await t.eval(st);
+        t.assert(
+          's28b-tabs-a-stale-bar',
+          /在另一个标签页里改过/.test(a1.bar) && /另一页改过/.test(a1.save) && /已(自动)?保存/.test(b1.save),
+          'A：' + a1.bar + ' / ' + a1.save + ' · B：' + b1.save
+        );
+        await t.step('A（旧页）最后写：再摆一件、打开「户型 ▾」');
+        await t.click('.catCard');
+        await t.waitFor(`state.items.length===2`, 8000, 'A 内存里多了一件');
+        await t.click('#crumbPlan');
+        await t.waitFor(`getComputedStyle(document.querySelector('#planMenu')).display!=='none'`, 5000, '户型 ▾ 打开');
+        const cover = await t.eval(
+          `(()=>{const r=document.querySelector('#planList .mi'); if(!r) return 'no-row'; const b=r.getBoundingClientRect();
+            const h=document.elementFromPoint(b.x+b.width/2, b.y+b.height/2); return h && r.contains(h) ? 'ok' : ('covered by '+(h && (h.id||h.className)));})()`
+        );
+        t.assert('s28b-tabs-stale-bar-not-over-menu', cover === 'ok', cover);
+        await t.shot('s28b-tabs-a-stale-menu');
+        await t.step('A：在户型 ▾ 里改名 → 拒绝（先重新载入）');
+        await t.type('#planName', '旧页改的名字');
+        await t.click('#btnPlanRename');
+        await t.waitFor(`/重新载入/.test(document.querySelector('#toast').textContent)`, 5000, '改名被拒的提示');
+        const a2 = await t.eval(st);
+        t.assert(
+          's28b-tabs-a-no-rename',
+          a2.name !== '旧页改的名字' && !(/已(自动)?保存/.test(a2.save) && /已(自动)?保存/.test(b1.save)),
+          JSON.stringify(a2)
+        );
+        await t.key('Escape', 'Escape', 27);
+        await t.step('真实刷新两页：都是 B 存下的 3 件、名字没被改');
+        await B.front();
+        await B.reload();
+        const b2 = await B.eval(st);
+        await t.front();
+        await t.reload();
+        const a3 = await t.eval(st);
+        t.assert(
+          's28b-tabs-new-tab-kept',
+          b2.items === 3 && a3.items === 3 && !a3.stale && b2.name === b0.name && a3.name === b0.name,
+          'B ' + JSON.stringify(b2) + ' · A ' + JSON.stringify(a3)
+        );
+      } finally {
+        await B.close();
+      }
+    },
+  },
+  {
     name: 'demo-full',
     ciSkip: true,
     title:

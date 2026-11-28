@@ -603,6 +603,143 @@ async function runEntry(entry) {
     /** 真实导入用的目录包（仓库自带的示例包，无个人数据） */
     fixturePack: [join(root, 'examples', 'packs', 'demo-side-tables.json')],
     fixtureLayout: [join(root, 'examples', 'layouts', 'demo-layout.json')],
+    /** 把这一页切到前台（后台标签不提交帧，Input.dispatchMouseEvent 的确认就回不来；两个标签页的流程每次动手前先切） */
+    async front() {
+      await cdp('Page.bringToFront');
+      await sleep(150);
+    },
+    /** S28b 复核 R1-05：同一个 profile 再开一个标签页（同一个入口），给多标签页流程用。
+       返回一个精简的驱动：eval / waitFor / click（真实鼠标 + 遮挡检查）/ reload / front / close。
+       每条流程开头的 ensureSingleTab 会把它关掉；流程自己也要 close。 */
+    async openTab() {
+      const url = await ev('location.href');
+      const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
+      let info = null;
+      for (let i = 0; i < 40 && !info; i++) {
+        await sleep(150);
+        const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+        info = list.find((x) => x.id === targetId) || null;
+      }
+      if (!info) throw new Error('第二个标签页没开出来');
+      const ws2 = new WebSocket(info.webSocketDebuggerUrl);
+      await new Promise((res, rej) => {
+        ws2.onopen = res;
+        ws2.onerror = () => rej(new Error('第二个标签页的 CDP 连不上'));
+      });
+      let n = 0;
+      const pend = new Map();
+      ws2.onmessage = (m) => {
+        const d = JSON.parse(m.data);
+        if (d.method === 'Page.javascriptDialogOpening')
+          call('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+        if (d.id && pend.has(d.id)) {
+          const f = pend.get(d.id);
+          pend.delete(d.id);
+          if (d.error) f.rej(new Error(d.error.message));
+          else f.res(d.result);
+        }
+      };
+      const call = (method, params = {}, ms = 30000) =>
+        new Promise((res, rej) => {
+          const id = ++n;
+          const timer = setTimeout(() => {
+            if (!pend.has(id)) return;
+            pend.delete(id);
+            rej(new Error(`第二个标签页 CDP 调用超时（${method}）`));
+          }, ms);
+          pend.set(id, {
+            res: (v) => {
+              clearTimeout(timer);
+              res(v);
+            },
+            rej: (e) => {
+              clearTimeout(timer);
+              rej(e);
+            },
+          });
+          ws2.send(JSON.stringify({ id, method, params }));
+        });
+      const ev2 = async (expression) => {
+        const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        if (r.exceptionDetails)
+          throw new Error('第二个标签页表达式异常: ' + String(r.exceptionDetails.text).slice(0, 200));
+        return r.result ? r.result.value : undefined;
+      };
+      const tab = {
+        eval: ev2,
+        async waitFor(expr, ms = 8000, why = expr) {
+          const t0 = Date.now();
+          for (;;) {
+            let v;
+            try {
+              v = await ev2(`(()=>{try{return Boolean(${expr})}catch(e){return false}})()`);
+            } catch {
+              v = false;
+            }
+            if (v) return true;
+            if (Date.now() - t0 > ms) throw new Error('第二个标签页等待超时（' + ms + 'ms）：' + why);
+            await sleep(120);
+          }
+        },
+        async ready() {
+          await tab.waitFor(
+            `window.MINIDEN_STORE && typeof state!=='undefined' && document.querySelector('#svg2d') && document.querySelectorAll('.catCard').length>0`,
+            20000,
+            '第二个标签页就绪'
+          );
+          await ev2(`(()=>{const b=document.querySelector('#frStart'); if(b && b.offsetParent) b.click();})()`);
+          await sleep(300);
+        },
+        async front() {
+          await call('Page.bringToFront');
+          await sleep(150);
+        },
+        async click(sel) {
+          const r = await ev2(
+            `(()=>{const e=document.querySelector(${JSON.stringify(sel)}); if(!e) return null; const b=e.getBoundingClientRect();
+              if(b.width<1||b.height<1) return null; const x=b.x+b.width/2, y=b.y+b.height/2, h=document.elementFromPoint(x,y);
+              return {x, y, ok: !!h && (h===e || e.contains(h)), top: h ? (h.id || h.className || h.tagName) : ''};})()`
+          );
+          if (!r) throw new Error('第二个标签页：元素不可见 ' + sel);
+          if (!r.ok) throw new Error('第二个标签页：点击目标被盖住 ' + sel + ' → ' + r.top);
+          const m = (type, extra) =>
+            call(
+              'Input.dispatchMouseEvent',
+              Object.assign({ type, x: Math.round(r.x), y: Math.round(r.y) }, extra || {})
+            );
+          await m('mouseMoved');
+          await m('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
+          await m('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
+          return r;
+        },
+        async reload() {
+          await call('Page.reload', { ignoreCache: true });
+          await sleep(500);
+          await tab.ready();
+        },
+        async close() {
+          try {
+            ws2.close();
+          } catch {
+            /* 已经关了 */
+          }
+          await cdp('Target.closeTarget', { targetId }).catch(() => {});
+        },
+      };
+      await call('Page.enable');
+      await call('Runtime.enable');
+      await call('Emulation.setDeviceMetricsOverride', {
+        width: 1500,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await call('Page.bringToFront');
+      await call('Page.navigate', { url });
+      await sleep(500);
+      await tab.ready();
+      return tab;
+    },
     /** 写一份临时包文件并返回路径：「第二次导入」类场景（升级 / 同版本换内容）需要真实的文件选择 */
     tmpPack(name, obj) {
       const dir = join(root, 'work', 'e2e-tmp');
