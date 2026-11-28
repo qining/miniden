@@ -8,6 +8,7 @@ import {
   MAX_PLANS_HARD,
   PLANS_KEY,
   mergeRegistry,
+  undoRegistry,
   nextPlanName,
   planLimitHit,
   revKeyFor,
@@ -272,6 +273,44 @@ describe('S28-04 修订号键 / 注册表三方合并', () => {
     const base = reg(FP, meta('a'));
     const mine = upsertPlan(base, { id: 'n', name: '新', origin: 'blank', now: 5 });
     expect(serializeRegistry(mergeRegistry(base, mine, base))).toBe(serializeRegistry(mine));
+  });
+});
+
+/* S28b 复核第 2 轮 R2-01：撤销 / 重做不整份采用快照里的注册表 */
+describe('undoRegistry：撤销只回这一步涉及的户型', () => {
+  const meta = (id: string, name = id) => ({ id, name, origin: 'blank' as const, createdAt: 1, updatedAt: 1 });
+  const reg = (active: string, ...plans: ReturnType<typeof meta>[]) =>
+    normalizeRegistry({ v: 1, active, plans }, FP, '内置');
+  it('撤销新建：去掉新建的那份；别的标签页之后新建的留着；别的页改的名字不改回去', () => {
+    const snap = reg('a', meta('a', '甲'));
+    const cur = reg('n', meta('a', '甲（别的页改）'), meta('n'), meta('o'));
+    const out = undoRegistry(cur, snap, 'n', 'a');
+    expect(out.plans.map((p) => p.id).sort()).toEqual([FP, 'a', 'o'].sort());
+    expect(planById(out, 'a')!.name).toBe('甲（别的页改）');
+    expect(out.active).toBe('a');
+  });
+  it('重做新建：把那一条加回来，别的页新建的仍在', () => {
+    const snap = reg('n', meta('a'), meta('n', '新'));
+    const cur = reg('a', meta('a'), meta('o'));
+    const out = undoRegistry(cur, snap, 'a', 'n');
+    expect(out.plans.map((p) => p.id).sort()).toEqual([FP, 'a', 'n', 'o'].sort());
+    expect(planById(out, 'n')!.name).toBe('新');
+    expect(out.active).toBe('n');
+  });
+  it('同一份户型里的撤销：注册表原样（名字用当前的）', () => {
+    const snap = reg('a', meta('a', '旧名'));
+    const cur = reg('a', meta('a', '新名'), meta('o'));
+    expect(serializeRegistry(undoRegistry(cur, snap, 'a', 'a'))).toBe(serializeRegistry(cur));
+  });
+  it('撤销方向上回去的那份已被别的页删掉：不复活；内置不会被去掉', () => {
+    const snap = reg('a', meta('a'));
+    const cur = reg('n', meta('n'));
+    const out = undoRegistry(cur, snap, 'n', 'a');
+    expect(hasPlan(out, 'a')).toBe(false);
+    expect(hasPlan(out, 'n')).toBe(false);
+    expect(out.active).toBe(FP);
+    const keep = undoRegistry(reg(FP, meta('a')), reg('a', meta('a')), FP, 'a');
+    expect(hasPlan(keep, FP)).toBe(true);
   });
 });
 

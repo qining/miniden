@@ -465,4 +465,23 @@ describe('自定义目录 / 已摆家具（S28-25 ③）', () => {
     ]).list.map((i) => i.uid);
     expect(new Set(dup).size).toBe(2);
   });
+  /* S28b 复核第 2 轮 N1：整条留着、但子字段被洗掉 / 夹值的也要计数（确认框「N 处设置认不出」）；缺省补上的、合法的不算 */
+  it('子字段被洗掉 / 夹值计入 fixed；合法条目与缺省补齐是 0', () => {
+    const cc = sanitizeCustomCat([
+      { id: 'custom_a', name: 'a', w: 99999, d: -3, color: 'red', url: 'javascript:x', img: 'javascript:y' },
+      { id: 'custom_b', name: '柜', w: 60, d: 40, h: 75, color: '#123456', kind: 'box', price: 0, img: null },
+      { id: 'custom_c', name: 'c', w: 60, d: 40 },
+    ]);
+    expect(cc.dropped).toBe(0);
+    expect(cc.fixed).toBe(5); // w 夹到 1200、d 夹到 5、颜色、链接、图片
+    const it = sanitizeItems([
+      { uid: 1, x: 1, y: 1, ref: 'bad id!', color: 'url(x)' },
+      { uid: 2, x: 1, y: 1, ref: 'kivik', color: '#abc', rot: 90, lv: 'L2' },
+      { uid: 3, x: 1, y: 1, custom: { name: 'z', w: 50, d: 50, color: 'zz' }, rot: 'x' },
+      { uid: 3, x: 2, y: 2 }, // 重复编号：重新编号，不算认不出
+    ]);
+    expect(it.dropped).toBe(0);
+    expect(it.fixed).toBe(4); // ref、color、custom.color、rot
+    expect(sanitizeItems([{ uid: 1, x: 0, y: 0, custom: 'nope' }]).fixed).toBe(1);
+  });
 });

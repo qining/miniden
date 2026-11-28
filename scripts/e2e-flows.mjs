@@ -4077,6 +4077,36 @@ export const FLOWS = [
           JSON.stringify(a2)
         );
         await t.key('Escape', 'Escape', 27);
+        /* 复核第 2 轮 N2 / N4：以前只看了「户型 ▾」第一行 —— 方案 ▾、楼层 ▾ 和装修 / 改户型模式下的面包屑都被提示条盖住过 */
+        await t.step('A（过期）：方案 ▾、楼层 ▾，装修 / 改户型模式下的面包屑和「量尺寸」都点得到');
+        const hitJs = (sels) =>
+          `(()=>{const bad=[]; for(const s of ${JSON.stringify(sels)}) for(const el of document.querySelectorAll(s)){
+            const r=el.getBoundingClientRect(); if(!r.width||!r.height) continue;
+            const h=document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+            if(!h||!(h===el||el.contains(h))) bad.push(s+'→'+(h&&(h.id||h.className))); } return bad.join('、')||'ok';})()`;
+        await t.click('#layBtn');
+        await t.waitFor(`getComputedStyle(document.querySelector('#layPanel')).display!=='none'`, 5000, '方案 ▾ 打开');
+        const cLay = await t.eval(hitJs(['#layList > *', '#layName', '#layDup', '#layNew']));
+        await t.key('Escape', 'Escape', 27);
+        await t.click('#crumbLevel');
+        await t.waitFor(`getComputedStyle(document.querySelector('#lvDrop')).display!=='none'`, 5000, '楼层 ▾ 打开');
+        const cLv = await t.eval(hitJs(['#lvBtns button', '#lvAddUp', '#lvMore']));
+        await t.key('Escape', 'Escape', 27);
+        const crumbs = ['#crumbPlan', '#crumbLevel', '#layBtn', '#btnMeas'];
+        await t.click('#modeDeco');
+        await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+        const cDeco = await t.eval(hitJs(crumbs));
+        await t.shot('s28b-tabs-a-stale-deco');
+        await t.click('#btnWallEdit');
+        await t.waitFor(`wallEdit.on && wallEdit.area==='build'`, 5000, '进改户型');
+        const cBuild = await t.eval(hitJs(crumbs));
+        await t.click('#modeFurn');
+        await t.waitFor(`!wallEdit.on`, 5000, '回到摆家具');
+        t.assert(
+          's28b-tabs-stale-bar-not-over-crumbs',
+          [cLay, cLv, cDeco, cBuild].every((x) => x === 'ok'),
+          '方案 ▾ ' + cLay + ' · 楼层 ▾ ' + cLv + ' · 装修 ' + cDeco + ' · 改户型 ' + cBuild
+        );
         await t.step('真实刷新两页：都是 B 存下的 3 件、名字没被改');
         await B.front();
         await B.reload();

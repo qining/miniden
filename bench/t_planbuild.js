@@ -17421,6 +17421,13 @@ async function runPBTest() {
         const ph2 = document.createElement('div');
         queueThumb(ph2, { id: 'x', img: 'https://x.y/a.png") ; color: red; background: url("b.png', color: '#123456' });
         const bg2 = ph2.style.backgroundImage;
+        /* 复核第 2 轮 R2-02：注入串整串留在一个 url("…") 里（转义后是一条合法的 background-image，读得回来）；
+           不转义时 'url(' + 串 + ')' 不合法、浏览器整条丢掉 → 读回空串。另对 cssUrl 的返回值逐字比对 */
+        const injRaw = 'https://x.y/a.png") ; color: red; background: url("b.png';
+        const injOk =
+          /^url\("/.test(bg2) &&
+          /b\.png"\)$/.test(bg2) &&
+          cssUrl(injRaw) === 'url("https://x.y/a.png\\") ; color: red; background: url(\\"b.png")';
         /* 认不出的（javascript:）当场不收、说出来，不让用户以为存进去了 */
         Q('#cfName').value = '坏图 rv1';
         Q('#cfW').value = '60';
@@ -17439,7 +17446,7 @@ async function runPBTest() {
           JSON.stringify(before) === JSON.stringify(imgs) &&
             JSON.stringify(after) === JSON.stringify(imgs) &&
             /Sofa_\(IKEA\)\.jpg/.test(bg) &&
-            !/red/.test(ph2.style.color) &&
+            injOk &&
             refused,
           '刷新前 ' +
             before.map((u) => (u ? u.slice(0, 24) : u)).join(' | ') +
@@ -17739,7 +17746,8 @@ async function runPBTest() {
             customCat: [],
           })
         );
-        for (let i = 0; i < 6; i++) await tick();
+        /* f.text() 是异步的：个人入口 t_planbuild.html 整套跑时 6 拍偶尔不够（S28b 复核第 2 轮整套跑首次瞬态）—— 等到提示出来，最多 40 拍 */
+        for (let i = 0; i < 40 && lastToast64() === '·'; i++) await tick();
         const tLay = lastToast64();
         const okL =
           LAY.list.length === nL + 1 &&
@@ -17760,6 +17768,207 @@ async function runPBTest() {
         }
       } catch (e) {
         T('pb-s28b-rv1-layout-import-bad-uid', false, 'EXC ' + e.message);
+      }
+
+      /* 64.11 S28b 复核第 2 轮：
+         R2-01 撤销 / 重做不整份采用快照里的注册表（别的标签页新建的户型不从列表里消失；过期页撤销不把别的页改的名字改回去）；
+         N2 / N3 / N4 过期提示条与空白卡不挡「楼层 ▾」「方案 ▾」，装修 / 改户型模式下不压面包屑和「量尺寸」；
+         N1 自定义条目 / 已摆家具的子字段被洗掉或夹值也计入「N 处设置认不出」 */
+      const otherTabNew11 = (id, name) => {
+        const old = lsRaw(PLANS.PLANS_KEY);
+        const reg = JSON.parse(old);
+        reg.plans.push({ id, name, origin: 'blank', createdAt: Date.now(), updatedAt: Date.now() });
+        const nv = JSON.stringify(reg);
+        localStorage.setItem(PLANS.docKeyFor(id), JSON.stringify(SCHEMA.Project.blankDoc(name)));
+        localStorage.setItem(PLANS.PLANS_KEY, nv);
+        window.dispatchEvent(new StorageEvent('storage', { key: PLANS.PLANS_KEY, oldValue: old, newValue: nv }));
+      };
+      const purge11 = (ids) => {
+        for (const id of ids) {
+          localStorage.removeItem(PLANS.docKeyFor(id));
+          try {
+            STORE.remove(PLANS.docKeyFor(id));
+          } catch (e) {}
+        }
+        const keep = (p) => !ids.includes(p.id);
+        PLAN_REG = Object.assign({}, PLAN_REG, { plans: PLAN_REG.plans.filter(keep) });
+        STORE.set(PLANS.PLANS_KEY, PLANS.serializeRegistry(PLAN_REG));
+        regBase = PLAN_REG;
+      };
+      const diskIds11 = () => JSON.parse(lsRaw(PLANS.PLANS_KEY)).plans.map((p) => p.id);
+      try {
+        /* 同一份户型里的撤销：别的页之后新建的那份留着 */
+        await home64();
+        addItem(furn64);
+        await tick();
+        otherTabNew11('pother11a', '另一页新建 11a');
+        await tick();
+        const memA = PLANS.hasPlan(PLAN_REG, 'pother11a');
+        undoStep();
+        await tick();
+        const keptA = diskIds11().includes('pother11a') && PLANS.hasPlan(PLAN_REG, 'pother11a');
+        /* 撤销新建：去掉这一页新建的那份，别的页新建的留着；重做：加回来，别的页的仍在 */
+        Q('#btnPlanNew').click();
+        await tick();
+        const pN = PLAN_ID;
+        otherTabNew11('pother11b', '另一页新建 11b');
+        await tick();
+        undoStep();
+        await tick();
+        const d1 = diskIds11();
+        const undoOk = PLAN_ID === base64 && d1.includes('pother11b') && d1.includes('pother11a') && !d1.includes(pN);
+        redoStep();
+        await tick();
+        const d2 = diskIds11();
+        const redoOk = PLAN_ID === pN && d2.includes('pother11b') && d2.includes(pN);
+        T(
+          'pb-s28b-rv2-undo-keeps-other-tab-plans',
+          memA && keptA && undoOk && redoOk,
+          '内存里有=' +
+            memA +
+            ' · 撤销摆放后仍在=' +
+            keptA +
+            ' · 撤销新建=' +
+            undoOk +
+            '（' +
+            d1.length +
+            ' 份）· 重做=' +
+            redoOk
+        );
+        if (PLANS.hasPlan(PLAN_REG, pN)) await delPlan64(pN);
+        await home64();
+        purge11(['pother11a', 'pother11b']);
+        planSelectUI();
+        await tick();
+      } catch (e) {
+        T('pb-s28b-rv2-undo-keeps-other-tab-plans', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 过期页撤销：不把别的页改的名字改回去 */
+        await home64();
+        addItem(furn64);
+        await tick();
+        const rk = PLANS.revKeyFor(base64),
+          rev0 = lsRaw(rk);
+        const old = lsRaw(PLANS.PLANS_KEY);
+        const reg = JSON.parse(old);
+        const name0 = reg.plans.find((p) => p.id === base64).name;
+        reg.plans.find((p) => p.id === base64).name = '别的页改的名 11';
+        const nv = JSON.stringify(reg);
+        localStorage.setItem(PLANS.PLANS_KEY, nv);
+        localStorage.setItem(rk, '77.othertab');
+        window.dispatchEvent(new StorageEvent('storage', { key: PLANS.PLANS_KEY, oldValue: old, newValue: nv }));
+        window.dispatchEvent(new StorageEvent('storage', { key: rk, oldValue: rev0, newValue: '77.othertab' }));
+        await tick();
+        undoStep();
+        await tick();
+        const nm = (JSON.parse(lsRaw(PLANS.PLANS_KEY)).plans.find((p) => p.id === base64) || {}).name;
+        T(
+          'pb-s28b-rv2-stale-undo-no-rename',
+          planStale && nm === '别的页改的名 11' && lsRaw(rk) === '77.othertab',
+          'planStale=' + planStale + ' · 存储里的名字=' + nm + '（原 ' + name0 + '）'
+        );
+        delete planRevKnown[base64];
+        adoptPlanRev();
+        await tick();
+      } catch (e) {
+        T('pb-s28b-rv2-stale-undo-no-rename', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 过期页：楼层 ▾（两层 + ⚙ 展开）、方案 ▾、装修 / 改户型模式下的面包屑和量尺寸，逐个做命中测试 */
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pS = PLAN_ID;
+        Q('#crumbLevel').click();
+        await tick();
+        Q('#lvAddUp').click();
+        await tick();
+        closeMenus();
+        await tick();
+        const rk = PLANS.revKeyFor(pS),
+          rev0 = lsRaw(rk);
+        localStorage.setItem(rk, '66.othertab');
+        window.dispatchEvent(new StorageEvent('storage', { key: rk, oldValue: rev0, newValue: '66.othertab' }));
+        await tick();
+        const barOn = !!Q('#staleBar') && getComputedStyle(Q('#staleBar')).display !== 'none';
+        const cardOn = !!Q('#emptyCard') && getComputedStyle(Q('#emptyCard')).display !== 'none';
+        const bad = [];
+        const hit = (tag, el) => {
+          if (!el) return bad.push(tag + ':缺');
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) return bad.push(tag + ':不可见');
+          const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          if (!h || !(h === el || el.contains(h))) bad.push(tag + '→' + (h ? h.id || h.className : 'null'));
+        };
+        Q('#crumbLevel').click();
+        await tick();
+        const lvRows = [...document.querySelectorAll('#lvBtns button')];
+        lvRows.forEach((b, i) => hit('楼层行' + i, b));
+        hit('lvAddUp', Q('#lvAddUp'));
+        Q('#lvMore').click();
+        await tick();
+        hit('lvMove', Q('#lvMove'));
+        hit('lvDel', Q('#lvDel'));
+        closeMenus();
+        await tick();
+        Q('#layBtn').click();
+        await tick();
+        [...document.querySelectorAll('#layList > *')].forEach((b, i) => hit('方案行' + i, b));
+        hit('layName', Q('#layName'));
+        hit('layDup', Q('#layDup'));
+        hit('layNew', Q('#layNew'));
+        closeMenus();
+        await tick();
+        for (const area of ['deco', 'build']) {
+          enterArea(area);
+          await tick();
+          for (const id of ['crumbPlan', 'crumbLevel', 'layBtn', 'btnMeas']) hit(area + ':' + id, Q('#' + id));
+        }
+        enterArea('furn');
+        await tick();
+        T(
+          'pb-s28b-rv2-stale-bar-not-over-crumbs',
+          barOn && cardOn && lvRows.length >= 2 && !bad.length,
+          '提示条=' +
+            barOn +
+            ' · 空白卡=' +
+            cardOn +
+            ' · 楼层行 ' +
+            lvRows.length +
+            ' · 被盖住：' +
+            (bad.join('、') || '无')
+        );
+        delete planRevKnown[pS];
+        adoptPlanRev();
+        await tick();
+        await delPlan64(pS);
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv2-stale-bar-not-over-crumbs', false, 'EXC ' + e.message);
+      }
+      try {
+        /* N1：一条自定义条目（尺寸超范围 / 颜色 / 链接坏）+ 一件家具（ref / 颜色坏）—— 整条保留，但被洗掉 / 夹值的 5 处要说出来 */
+        await home64();
+        const bk = JSON.parse(exportBackupJSON());
+        bk.furniture.customCat = [{ id: 'custom_n1', name: 'n1', w: 99999, d: 40, color: 'red', url: 'javascript:x' }];
+        bk.furniture.items = [
+          { uid: 1, x: 3, y: 3, rot: 0, ref: 'custom_n1' },
+          { uid: 2, x: 4, y: 4, rot: 0, ref: 'bad id!', color: 'url(x)' },
+        ];
+        bk.furniture.lay = undefined;
+        const pid0 = PLAN_ID;
+        const info = await restore64(JSON.stringify(bk));
+        const m = /(\d+) 处设置认不出/.exec(info);
+        T(
+          'pb-s28b-rv2-subfield-fix-counted',
+          !!m && +m[1] === 5 && PLAN_ID !== pid0,
+          '确认框：' + (m ? m[0] : '没有「N 处认不出」') + ' · 已恢复=' + (PLAN_ID !== pid0)
+        );
+        if (PLAN_ID !== pid0 && PLAN_ID !== p64Builtin) await delPlan64(PLAN_ID);
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv2-subfield-fix-counted', false, 'EXC ' + e.message);
       }
 
       tObs64.disconnect();
