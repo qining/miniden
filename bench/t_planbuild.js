@@ -31,6 +31,51 @@ async function runPBTest() {
     } catch (e) {}
   };
   const pbSvg = document.querySelector('#svg2d');
+  /* S28d 66.0（S28-06）：2D 首帧取景 —— 要在任何一段动过视图之前读。
+     带校准底图的内置户型（个人入口）沿用历史取景（viewBox 逐字不变）；其余户型首帧铺满：
+     户型在可用画布（面包屑之下、提示行 / 清单芯片之上）里较紧的那一维占 ≥ 85% */
+  const pb66First = (() => {
+    try {
+      const fp = floorPts();
+      let x0 = 1e9,
+        y0 = 1e9,
+        x1 = -1e9,
+        y1 = -1e9;
+      for (const p of fp) {
+        x0 = Math.min(x0, p[0]);
+        y0 = Math.min(y0, p[1]);
+        x1 = Math.max(x1, p[0]);
+        y1 = Math.max(y1, p[1]);
+      }
+      const ctm = pbSvg.getScreenCTM();
+      const toS = (x, y) => new DOMPoint(x * S, y * S).matrixTransform(ctm);
+      const a = toS(x0, y0),
+        b = toS(x1, y1);
+      const r = pbSvg.getBoundingClientRect();
+      const vis = (sel) => {
+        const e = document.querySelector(sel);
+        if (!e || getComputedStyle(e).display === 'none' || !e.getClientRects().length) return null;
+        return e.getBoundingClientRect();
+      };
+      const cr = vis('#crumbs'),
+        hr = vis('#hint'),
+        tr = vis('#totals');
+      const top = cr ? cr.bottom : r.top;
+      const bot = Math.min(r.bottom, hr ? hr.top : 1e9, tr ? tr.top : 1e9);
+      const pw = b.x - a.x,
+        ph = b.y - a.y;
+      return {
+        vb: pbSvg.getAttribute('viewBox'),
+        legacy: typeof hasUnderlayImg === 'function' && hasUnderlayImg(),
+        tight: Math.max(pw / r.width, ph / (bot - top)),
+        planTop: a.y,
+        crumbsBot: cr ? cr.bottom : null,
+        inside: a.x >= r.left - 1 && b.x <= r.right + 1 && a.y >= top - 1 && b.y <= bot + 1,
+      };
+    } catch (e) {
+      return { err: e.message };
+    }
+  })();
   const Q = (s) => document.querySelector(s);
   // 图纸坐标(ft) → 屏幕坐标。viewBox 单位 = ft × S（AGENTS §5.1）
   const SPT = (fx, fy) => {
@@ -19433,6 +19478,1126 @@ async function runPBTest() {
         'pb-s28c-clean-exit',
         PLAN_ID === p65Builtin && PLAN_REG.plans.length === p65Plans,
         'plans ' + p65Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
+    /* ===== 66. S28d 第一印象与视觉（research/17 §3.6）：首帧取景（S28-06）、滚轮 / 触控板缩放（S28-09）、
+       捏合与 ＋ / − / 适配（S28-79）、2D 标签按屏幕尺寸（S28-36）、暗色主题（S28-08）、字号层级（S28-67）、
+       图标（S28-64）、对话框（S28-65 / S28-39）、通用组件 token（S28-66）、折行（S28-68）、表单细节（S28-69）、
+       千分位（S28-81）、两个竖条是按钮（S28-38） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      if (typeof mpClose === 'function') mpClose();
+      if (typeof closeMenus === 'function') closeMenus();
+      setView('2d');
+      await tick();
+      const p66Builtin = PLAN_ID,
+        p66Plans = PLAN_REG.plans.length;
+      const vb66 = () => pbSvg.getAttribute('viewBox').split(/[ ,]+/).map(Number);
+      const ctr66 = () => {
+        const r = pbSvg.getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2];
+      };
+      const wheel66 = (o) => {
+        const [cx, cy] = ctr66();
+        const ev = new WheelEvent(
+          'wheel',
+          Object.assign({ clientX: cx, clientY: cy, bubbles: true, cancelable: true, deltaMode: 0 }, o)
+        );
+        pbSvg.dispatchEvent(ev);
+        return ev;
+      };
+      const vis66 = (e) => {
+        if (typeof e === 'string') e = Q(e);
+        if (!e) return false;
+        const cs = getComputedStyle(e);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const kd66 = (k, o, tgt) => {
+        const ev = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}));
+        (tgt || document.activeElement || document.body).dispatchEvent(ev);
+        return ev;
+      };
+      const isect66 = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      /* 颜色 / 对比度（WCAG 相对亮度） */
+      const rgb66 = (s) => {
+        const m = String(s || '').match(/rgba?\(([^)]+)\)/);
+        if (!m) return null;
+        const a = m[1]
+          .split(/[\s,/]+/)
+          .filter(Boolean)
+          .map(Number);
+        return [a[0], a[1], a[2], a.length > 3 ? a[3] : 1];
+      };
+      const lum66 = (c) => {
+        const f = (v) => {
+          v /= 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+      };
+      const cr66 = (a, b) => {
+        const A = lum66(a),
+          B = lum66(b);
+        return (Math.max(A, B) + 0.05) / (Math.min(A, B) + 0.05);
+      };
+      const over66 = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat([1]);
+      const hex66 = (h) => {
+        const m = String(h).replace('#', '');
+        const s = m.length === 3 ? m.replace(/./g, (c) => c + c) : m;
+        return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1];
+      };
+      /* 元素背后的实际底色：沿祖先往上叠，遇到背景图（渐变 / 贴图）就认不出 → null（不判） */
+      const bgOf66 = (el) => {
+        const layers = [];
+        for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+          const c = rgb66(cs.backgroundColor);
+          if (c && c[3] > 0) {
+            layers.push(c);
+            if (c[3] >= 1) break;
+          }
+        }
+        let bg = rgb66(getComputedStyle(document.body).backgroundColor) || [0, 0, 0, 1];
+        for (let i = layers.length - 1; i >= 0; i--) bg = over66(layers[i], bg);
+        return bg;
+      };
+      const opa66 = (el) => {
+        let o = 1;
+        for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= +getComputedStyle(e).opacity;
+        return o;
+      };
+      const textRatio66 = (el) => {
+        const bg = bgOf66(el);
+        if (!bg) return null;
+        const c = rgb66(getComputedStyle(el).color);
+        if (!c) return null;
+        const fg = [c[0], c[1], c[2], c[3] * opa66(el)];
+        return cr66(over66(fg, bg), bg);
+      };
+      /* 一块区域里「看得见的字」：有自己的文字节点、在视口里、没被盖住、不是禁用控件（WCAG 1.4.3 对禁用控件豁免）、不在 SVG 里 */
+      const visTexts66 = (root) => {
+        const out = [];
+        for (const el of root.querySelectorAll('*')) {
+          if (el.closest('svg') || el.closest('[aria-hidden=true]')) continue;
+          if (!vis66(el)) continue;
+          let txt = '';
+          for (const n of el.childNodes) if (n.nodeType === 3) txt += n.textContent;
+          txt = txt.trim();
+          if (!txt) continue;
+          if (el.closest('button:disabled, input:disabled, select:disabled, option, [aria-disabled=true]')) continue;
+          const r = el.getBoundingClientRect();
+          const x = Math.min(innerWidth - 1, Math.max(0, r.left + Math.min(r.width / 2, 6))),
+            y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
+          if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+          const h = document.elementFromPoint(x, y);
+          if (!h || !(h === el || el.contains(h) || h.contains(el))) continue;
+          out.push({ el, txt });
+        }
+        return out;
+      };
+      const lowContrast66 = (root) => {
+        const bad = [];
+        for (const { el, txt } of visTexts66(root)) {
+          const r = textRatio66(el);
+          if (r != null && r < 4.5)
+            bad.push(
+              (el.id ? '#' + el.id : el.tagName + '.' + el.className) + '「' + txt.slice(0, 10) + '」' + r.toFixed(2)
+            );
+        }
+        return bad;
+      };
+      const fsOf66 = (el) => parseFloat(getComputedStyle(el).fontSize);
+
+      /* 66.1 S28-06：2D 首帧（顶部在第一段之前读好的） */
+      try {
+        const f = pb66First;
+        if (f.err) throw new Error(f.err);
+        if (f.legacy)
+          T(
+            'pb-s28d-06-2d-first-frame',
+            f.vb === '-33 -22 1232 1012',
+            '带校准底图的内置户型沿用历史取景：viewBox=' + f.vb
+          );
+        else
+          T(
+            'pb-s28d-06-2d-first-frame',
+            f.tight >= 0.85 && f.inside && (f.crumbsBot == null || f.planTop >= f.crumbsBot),
+            '较紧的一维占 ' +
+              (f.tight * 100).toFixed(1) +
+              '% · 整个在可用画布里=' +
+              f.inside +
+              ' · 户型上沿 y=' +
+              Math.round(f.planTop) +
+              ' / 面包屑下沿 ' +
+              Math.round(f.crumbsBot) +
+              ' · viewBox=' +
+              f.vb
+          );
+      } catch (e) {
+        T('pb-s28d-06-2d-first-frame', false, 'EXC ' + e.message);
+      }
+
+      /* 66.2 S28-09：滚轮按幅度换算（触控板一滑几十个小事件、纯横向、ctrl = 捏合、按行的 deltaMode） */
+      try {
+        frameAll();
+        await tick();
+        const w0 = vb66()[2];
+        for (let i = 0; i < 30; i++) wheel66({ deltaY: 4 });
+        const kPad = vb66()[2] / w0;
+        frameAll();
+        const [cx, cy] = ctr66();
+        const anchor0 = new DOMPoint(cx, cy).matrixTransform(pbSvg.getScreenCTM().inverse());
+        for (let i = 0; i < 20; i++) wheel66({ deltaX: i % 2 ? -6 : 6 });
+        const kX = vb66()[2] / w0;
+        frameAll();
+        wheel66({ deltaY: 100 });
+        const kMouse = vb66()[2] / w0;
+        const anchor1 = new DOMPoint(cx, cy).matrixTransform(pbSvg.getScreenCTM().inverse());
+        frameAll();
+        for (let i = 0; i < 10; i++) wheel66({ deltaY: -2, ctrlKey: true });
+        const kPinch = vb66()[2] / w0;
+        frameAll();
+        wheel66({ deltaY: 3, deltaMode: 1 });
+        const kLine = vb66()[2] / w0;
+        frameAll();
+        wheel66({ deltaY: 48 });
+        const kPx48 = vb66()[2] / w0;
+        frameAll();
+        await tick();
+        T(
+          'pb-s28d-09-trackpad-30x4',
+          kPad > 1 && kPad <= 1.5,
+          '30 个 Δy=4：viewBox 宽 ×' + kPad.toFixed(3) + '（≤ 1.5）'
+        );
+        T('pb-s28d-09-pure-deltax-no-zoom', Math.abs(kX - 1) < 1e-9, '20 个纯横向：×' + kX.toFixed(4));
+        T(
+          'pb-s28d-09-mouse-notch',
+          kMouse >= 1.1 && kMouse <= 1.2 && Math.hypot(anchor1.x - anchor0.x, anchor1.y - anchor0.y) < 0.5,
+          '鼠标一格 Δy=100：×' +
+            kMouse.toFixed(3) +
+            ' · 光标下那一点不动（偏 ' +
+            Math.hypot(anchor1.x - anchor0.x, anchor1.y - anchor0.y).toFixed(2) +
+            '）'
+        );
+        T(
+          'pb-s28d-09-ctrl-pinch',
+          kPinch < 0.95 && kPinch > 0.7,
+          '按住 ctrl 10 个 Δy=-2（捏合放大）：×' + kPinch.toFixed(3)
+        );
+        T(
+          'pb-s28d-09-deltamode-line',
+          Math.abs(kLine - kPx48) < 1e-6 && kLine > 1 && kLine < 1.09,
+          'deltaMode=1 三行 ×' + kLine.toFixed(4) + ' = 48px ×' + kPx48.toFixed(4)
+        );
+      } catch (e) {
+        T('pb-s28d-09-trackpad-30x4', false, 'EXC ' + e.message);
+      }
+
+      /* 66.3 S28-79：画布右下角「＋ / − / 适配」（适配 = F），不压清单芯片 */
+      try {
+        frameAll();
+        await tick();
+        const fitVB = pbSvg.getAttribute('viewBox');
+        const zi = Q('#zoomIn'),
+          zo = Q('#zoomOut'),
+          zf = Q('#zoomFit');
+        const st = Q('#stage').getBoundingClientRect();
+        const ok3 = [zi, zo, zf].every((b) => b && vis66(b) && b.tagName === 'BUTTON');
+        let k1 = NaN,
+          k2 = NaN,
+          back = false,
+          corner = false,
+          clear = false;
+        if (ok3) {
+          const w0 = vb66()[2];
+          zi.click();
+          k1 = vb66()[2] / w0;
+          zo.click();
+          zo.click();
+          k2 = vb66()[2] / w0;
+          wheel66({ deltaY: 300 });
+          zf.click();
+          back = pbSvg.getAttribute('viewBox') === fitVB;
+          const r = zf.closest('#zoomCtl') ? Q('#zoomCtl').getBoundingClientRect() : zf.getBoundingClientRect();
+          corner = st.right - r.right < 60 && st.bottom - r.bottom < 160 && r.left > st.left + st.width / 2;
+          clear = !isect66(r, Q('#totals').getBoundingClientRect());
+        }
+        T(
+          'pb-s28d-79-zoom-buttons',
+          ok3 && k1 < 0.95 && k2 > 1.05 && back && corner && clear,
+          '三个按钮=' +
+            ok3 +
+            ' · ＋ ×' +
+            (+k1).toFixed(3) +
+            ' · −− ×' +
+            (+k2).toFixed(3) +
+            ' · 适配 = F 的取景=' +
+            back +
+            ' · 在右下角=' +
+            corner +
+            ' · 不压清单芯片=' +
+            clear
+        );
+      } catch (e) {
+        T('pb-s28d-79-zoom-buttons', false, 'EXC ' + e.message);
+      }
+
+      /* 66.4 S28-79：两指捏合 = viewBox 宽度按两指距离之比缩放（±5%），不挪家具、不进撤销环 */
+      try {
+        frameAll();
+        await tick();
+        const [cx, cy] = ctr66();
+        const w0 = vb66()[2],
+          u0 = undoRing.length,
+          items0 = JSON.stringify(state.items);
+        const P = (type, id, x, y) =>
+          fire(type, x, y, {
+            pointerId: id,
+            pointerType: 'touch',
+            isPrimary: id === 11,
+            button: type === 'pointermove' ? -1 : 0,
+          });
+        P('pointerdown', 11, cx - 50, cy);
+        await tick();
+        P('pointerdown', 12, cx + 50, cy);
+        await tick();
+        for (let s = 1; s <= 5; s++) {
+          P('pointermove', 11, cx - 50 - 10 * s, cy);
+          P('pointermove', 12, cx + 50 + 10 * s, cy);
+          await tick();
+        }
+        const k = vb66()[2] / w0;
+        P('pointerup', 11, cx - 100, cy);
+        P('pointerup', 12, cx + 100, cy);
+        await tick();
+        const want = 100 / 200;
+        T(
+          'pb-s28d-79-pinch',
+          Math.abs(k - want) / want <= 0.05 &&
+            undoRing.length === u0 &&
+            JSON.stringify(state.items) === items0 &&
+            !Q('rect.marquee'),
+          '两指 100px → 200px：viewBox 宽 ×' +
+            k.toFixed(3) +
+            '（应 ×' +
+            want +
+            '）· 撤销环 ' +
+            u0 +
+            '→' +
+            undoRing.length
+        );
+        frameAll();
+      } catch (e) {
+        T('pb-s28d-79-pinch', false, 'EXC ' + e.message);
+      }
+
+      /* 66.5 S28-36：2D 标签按屏幕尺寸画（房间名 ≥ 11px、尺寸 ≥ 10px、家具名 ≥ 9px），缩放只改字号不重建；
+         放不下的家具名只在悬停 / 选中时显示；家具名对底色 ≥ 4.5:1（MALM / KALLAX 白 / VIHALS 实测） */
+      try {
+        frameAll();
+        await tick();
+        const ctmA = () => pbSvg.getScreenCTM().a;
+        const roomPx = () => {
+          let name = 1e9,
+            dim = 1e9;
+          for (const t of pbSvg.querySelectorAll('text.roomlabel')) {
+            name = Math.min(name, fsOf66(t) * ctmA());
+            for (const d of t.querySelectorAll('tspan.dim')) dim = Math.min(dim, fsOf66(d) * ctmA());
+          }
+          return [name, dim];
+        };
+        const n0 = pbSvg.querySelector('text.roomlabel');
+        const [a1, b1] = roomPx();
+        for (let i = 0; i < 5; i++) wheel66({ deltaY: 100 });
+        await tick();
+        const [a2, b2] = roomPx();
+        const same = !!n0 && n0.isConnected && pbSvg.querySelector('text.roomlabel') === n0;
+        T(
+          'pb-s28d-36-room-label-px',
+          n0 && a1 >= 11 - 1e-6 && b1 >= 10 - 1e-6 && a2 >= 11 - 1e-6 && b2 >= 10 - 1e-6 && same,
+          '首帧 房间名 ' +
+            a1.toFixed(1) +
+            'px / 尺寸 ' +
+            b1.toFixed(1) +
+            'px · 缩小 5 格后 ' +
+            a2.toFixed(1) +
+            ' / ' +
+            b2.toFixed(1) +
+            'px · 同一个节点（没重建）=' +
+            same
+        );
+        frameAll();
+        await tick();
+        /* 家具：MALM（#f0ece4）、KALLAX 白、VIHALS 桌 */
+        const keep = state.items.slice();
+        state.items = [];
+        const refs = ['malm_q', 'kallax-a-0', 'vihals'].filter((id) => catalogAll().some((c) => c.id === id));
+        for (const id of refs) addItem(id);
+        selOnly(null);
+        drawFurniture();
+        await tick();
+        const labOf = (it) => {
+          const g = pbSvg.querySelector('#furn .furn[data-uid="' + it.uid + '"]');
+          return g ? [...g.querySelectorAll('text')].find((x) => !x.classList.contains('zLbl')) : null;
+        };
+        const rows = state.items.map((it) => {
+          const t = labOf(it);
+          const fill = t ? rgb66(getComputedStyle(t).fill) : null;
+          return {
+            id: it.ref,
+            t,
+            px: t ? fsOf66(t) * ctmA() : 0,
+            cr: fill ? cr66(fill, hex66(itemColor(it))) : 0,
+            shown: !!t && vis66(t),
+          };
+        });
+        T(
+          'pb-s28d-36-furn-label-contrast',
+          rows.length === 3 && rows.every((r) => r.t && r.cr >= 4.5),
+          rows.map((r) => r.id + ' ' + r.cr.toFixed(2) + ':1').join(' · ')
+        );
+        T(
+          'pb-s28d-36-furn-label-px',
+          rows.length === 3 && rows.every((r) => !r.shown || r.px >= 9 - 1e-6) && rows.some((r) => r.shown),
+          rows.map((r) => r.id + ' ' + (r.shown ? r.px.toFixed(1) + 'px' : '收起')).join(' · ')
+        );
+        /* 缩到很小：放不下的家具名收起；选中 / 悬停那件照样显示 */
+        for (let i = 0; i < 8; i++) wheel66({ deltaY: 100 });
+        await tick();
+        const hid = state.items.filter((it) => labOf(it) && !vis66(labOf(it)));
+        const tgt = hid[0];
+        let selShown = false,
+          hovShown = false;
+        if (tgt) {
+          selOnly(tgt.uid);
+          drawFurniture();
+          await tick();
+          selShown = vis66(labOf(tgt));
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          const g = pbSvg.querySelector('#furn .furn[data-uid="' + tgt.uid + '"]');
+          g.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerId: 1 }));
+          await tick();
+          hovShown = vis66(labOf(tgt));
+          g.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerId: 1 }));
+        }
+        T(
+          'pb-s28d-36-furn-label-fit',
+          hid.length >= 1 && selShown && hovShown,
+          '缩小后收起 ' + hid.length + ' 件的名字 · 选中那件显示=' + selShown + ' · 悬停显示=' + hovShown
+        );
+        state.items = keep;
+        selOnly(null);
+        drawFurniture();
+        frameAll();
+        await tick();
+      } catch (e) {
+        T('pb-s28d-36-room-label-px', false, 'EXC ' + e.message);
+      }
+
+      /* 66.6 S28-08 / S28-67：暗色主题与字号层级 */
+      try {
+        const rs = getComputedStyle(document.documentElement);
+        T(
+          'pb-s28d-08-color-scheme',
+          /dark/.test(rs.colorScheme) && rs.accentColor && rs.accentColor !== 'auto',
+          'color-scheme=' + rs.colorScheme + ' · accent-color=' + rs.accentColor
+        );
+        const bs = getComputedStyle(document.body);
+        const pt = getComputedStyle(Q('#pTitle'));
+        T(
+          'pb-s28d-67-body-and-title',
+          bs.fontSize === '13px' && pt.fontSize === '14px' && pt.fontWeight === '600',
+          'body ' + bs.fontSize + ' · #pTitle ' + pt.fontSize + ' / ' + pt.fontWeight
+        );
+        const cl = Q('#catList');
+        const sbw = cl.offsetWidth - cl.clientWidth;
+        T('pb-s28d-08-thin-scrollbar', sbw <= 8, '#catList 滚动条宽 ' + sbw + 'px');
+        /* 装修：#schemeCard b / 房间行 / 字号种数 / 小字；整屋配色：6 个 .schemeCard b；户型菜单：#planName */
+        enterArea('deco');
+        await tick();
+        const sc = Q('#schemeCard b');
+        const crSC = sc ? textRatio66(sc) : 0;
+        const rn = Q('#dpRooms .roomRow .rn');
+        const rnPx = rn ? fsOf66(rn) : 99;
+        const rw = Q('#dpRooms .roomRow .rw');
+        const rwr = rw ? rw.getBoundingClientRect() : null;
+        const badDeco = lowContrast66(Q('#catalog')).concat(lowContrast66(Q('#props')));
+        Q('#schemeCard').click();
+        await tick();
+        const cards = [...document.querySelectorAll('.schemeCard b')];
+        const crCards = cards.map((b) => textRatio66(b) || 0);
+        const badScheme = lowContrast66(Q('#catalog'));
+        /* 同屏字号种数（装修 + 整屋配色那一屏：左栏、右栏、顶栏、模式条）与小字 */
+        const sizes = new Set(),
+          small = [];
+        for (const root of [Q('#catalog'), Q('#props'), Q('#topbar'), Q('#wallbar')])
+          for (const { el, txt } of visTexts66(root)) {
+            const fs = fsOf66(el);
+            sizes.add(fs);
+            if (fs < 11)
+              small.push((el.id ? '#' + el.id : el.className || el.tagName) + '「' + txt.slice(0, 6) + '」' + fs);
+          }
+        mpClose();
+        await tick();
+        setWallEdit(false);
+        await tick();
+        Q('#crumbPlan').click();
+        await tick();
+        const crPN = textRatio66(Q('#planName')) || 0;
+        const badMenu = lowContrast66(Q('#planMenu'));
+        closeMenus();
+        await tick();
+        T(
+          'pb-s28d-08-scheme-names',
+          crSC >= 4.5 && cards.length === 6 && crCards.every((c) => c >= 4.5) && crPN >= 4.5,
+          '#schemeCard b ' +
+            crSC.toFixed(2) +
+            ' · 6 个方案名 ' +
+            crCards.map((c) => c.toFixed(2)).join('/') +
+            ' · #planName ' +
+            crPN.toFixed(2)
+        );
+        T(
+          'pb-s28d-08-contrast-sweep',
+          !badDeco.length && !badScheme.length && !badMenu.length,
+          '装修 ' +
+            (badDeco.slice(0, 4).join('、') || '0') +
+            ' · 整屋配色 ' +
+            (badScheme.slice(0, 4).join('、') || '0') +
+            ' · 户型菜单 ' +
+            (badMenu.slice(0, 4).join('、') || '0')
+        );
+        T(
+          'pb-s28d-67-type-scale',
+          rnPx <= 14 && sizes.size <= 6 && !small.length,
+          '房间名 ' +
+            rnPx +
+            'px · 同屏字号 ' +
+            sizes.size +
+            ' 种（' +
+            [...sizes].sort((a, b) => a - b).join(' / ') +
+            '）· 小于 11px：' +
+            (small.slice(0, 5).join('、') || '无')
+        );
+        T(
+          'pb-s28d-64-room-wall-chip',
+          !!rwr && rwr.width <= 6 && rwr.height >= 16,
+          '房间行的墙色 ' + (rwr ? Math.round(rwr.width) + '×' + Math.round(rwr.height) : '无')
+        );
+      } catch (e) {
+        if (typeof mpClose === 'function') mpClose();
+        if (wallEdit.on) setWallEdit(false);
+        closeMenus();
+        T('pb-s28d-08-color-scheme', false, 'EXC ' + e.message);
+      }
+
+      /* 66.7 S28-67 五金标签 · S28-69 自定义颜色面板一打开就画轨道 · #mpHex 对比度 */
+      try {
+        const pW = Q('#btnPlanNew') ? (Q('#btnPlanNew').click(), await tick(), PLAN_ID) : null;
+        const X = 2,
+          Y = 2;
+        const wd = cmToWd(15);
+        pushUserWall(X, Y, X + 5, Y, 'w', wd);
+        pushUserWall(X + 5, Y, X + 8, Y, 'd', wd);
+        const door66 = pushUserDoor(X + 5, Y, X + 8, Y);
+        pushUserWall(X + 8, Y, X + 14, Y, 'w', wd);
+        pushUserWall(X + 14, Y, X + 14, Y + 10, 'w', wd);
+        pushUserWall(X + 14, Y + 10, X, Y + 10, 'w', wd);
+        pushUserWall(X, Y + 10, X, Y, 'w', wd);
+        geoChanged();
+        fit2DToContent();
+        await tick();
+        enterArea('deco');
+        await tick();
+        pickRoomAt(X + 7, Y + 5);
+        await tick();
+        /* 五金标签（展开「五金」那一行） */
+        const hwBtn = Q('#mrHw');
+        if (hwBtn && vis66(hwBtn)) {
+          hwBtn.click();
+          await tick();
+        }
+        const labs = [...document.querySelectorAll('#inspBuild .swRow.lab > span')].filter((s) => vis66(s));
+        const hwOk =
+          labs.length > 0 &&
+          labs.every((s) => {
+            const sm = s.querySelector('small');
+            const lines = sm
+              ? Math.round(
+                  sm.getBoundingClientRect().height / (parseFloat(getComputedStyle(sm).lineHeight) || fsOf66(sm) * 1.2)
+                )
+              : 1;
+            return s.getBoundingClientRect().width >= 36 || lines >= 2;
+          });
+        const labW = labs.map((s) => Math.round(s.getBoundingClientRect().width));
+        /* 墙色选择器 → 自定义颜色 */
+        const wallRow = Q('#mrWall');
+        let tracks = false,
+          crHex = 0;
+        if (wallRow) {
+          wallRow.click();
+          await tick();
+          const cb = Q('.mpCustomBtn');
+          if (cb) {
+            cb.click();
+            await tick();
+            tracks = /gradient/.test(Q('#mpSat').style.background) && /gradient/.test(Q('#mpLight').style.background);
+            crHex = textRatio66(Q('#mpHex')) || 0;
+          }
+          mpClose();
+          await tick();
+        }
+        T('pb-s28d-67-hardware-labels', hwOk, '五金标签 ' + labs.length + ' 个，宽 ' + labW.join('/'));
+        T(
+          'pb-s28d-69-custom-color-tracks',
+          tracks && crHex >= 4.5,
+          '打开就画浓淡 / 明暗轨道=' + tracks + ' · #mpHex 对比度 ' + crHex.toFixed(2)
+        );
+        /* S28-69 插座表单 4 行对齐（类型 / 装在 / 联数 / 离地） */
+        enterArea('build');
+        await tick();
+        Q('#wtoolSeg button[data-t="outlet"]').click();
+        await tick();
+        Q('#olKind').value = 'std';
+        Q('#olKind').dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const ctl = ['#olKind', '#olMount', '#olN', '#olH'].map((s) => Q(s));
+        const rowsOk = ctl.map((c) => {
+          const row = c && c.closest('.irow');
+          const il = row && row.querySelector(':scope > .il');
+          return !!(c && vis66(c) && il && vis66(il) && il.textContent.trim());
+        });
+        const xs = ctl.map((c) => (c ? Math.round(c.getBoundingClientRect().left) : -1));
+        const ils = ctl.map((c) => {
+          const il = c && c.closest('.irow') && c.closest('.irow').querySelector(':scope > .il');
+          return il ? il.textContent.trim() : '';
+        });
+        T(
+          'pb-s28d-69-outlet-form-rows',
+          rowsOk.every(Boolean) && Math.max(...xs) - Math.min(...xs) <= 1,
+          '行标签 ' + ils.join(' / ') + ' · 控件左缘 ' + xs.join('/')
+        );
+        /* 门宽：标题和输入框同一个数（门宽 70.104cm：标题以前写 70.1、框里写 70） */
+        Q('#wtoolSeg button[data-t="select"]').click();
+        await tick();
+        const dr = door66;
+        let tNum = '',
+          iNum = '';
+        {
+          const g = dr.geom,
+            L = Math.hypot(g.x2 - g.x1, g.y2 - g.y1),
+            k = 70.104 / 30.48 / L,
+            mx = (g.x1 + g.x2) / 2,
+            my = (g.y1 + g.y2) / 2;
+          g.x1 = mx + (g.x1 - mx) * k;
+          g.y1 = my + (g.y1 - my) * k;
+          g.x2 = mx + (g.x2 - mx) * k;
+          g.y2 = my + (g.y2 - my) * k;
+          dr.width = 70.104 / 30.48;
+          geoChanged();
+          wallEdit.sel = { kind: 'door', id: dr.id };
+          updateWallBarFromSel();
+          await tick();
+          tNum = ((Q('#pTitle').textContent || '').match(/宽\s*([\d.]+)/) || [])[1] || '';
+          iNum = Q('#dWidth').value;
+        }
+        T(
+          'pb-s28d-69-door-width-same',
+          !!dr && tNum !== '' && +tNum === +iNum,
+          '标题「宽 ' + tNum + '」· 框里 ' + iNum
+        );
+        setWallEdit(false);
+        await tick();
+        if (pW && PLAN_ID === pW && pW !== p66Builtin) {
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+        }
+        if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
+        await tick();
+      } catch (e) {
+        if (typeof mpClose === 'function') mpClose();
+        if (wallEdit.on) setWallEdit(false);
+        if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
+        T('pb-s28d-67-hardware-labels', false, 'EXC ' + e.message);
+      }
+
+      /* 66.8 S28-69：网址框底色、#customForm 与目录栏同宽；场景面板末尾没有空分隔线 */
+      try {
+        Q('#cfOpen').click();
+        await tick();
+        const cfW = Q('#customForm').getBoundingClientRect().width,
+          catW = Q('#catalog').getBoundingClientRect().width;
+        const bgU = getComputedStyle(Q('#cfUrl')).backgroundColor,
+          bgN = getComputedStyle(Q('#cfName')).backgroundColor;
+        closeMenus();
+        await tick();
+        T(
+          'pb-s28d-69-custom-form',
+          Math.abs(cfW - catW) <= 2 && bgU === bgN,
+          '#customForm ' +
+            Math.round(cfW) +
+            ' / 目录栏 ' +
+            Math.round(catW) +
+            ' · 网址框底色 ' +
+            bgU +
+            ' vs 名称框 ' +
+            bgN
+        );
+        setView('doll');
+        await wait3D();
+        await tick();
+        Q('#btnScene').click();
+        await tick();
+        const kids = [...Q('#scenePanel').children].filter((c) => vis66(c));
+        const last = kids[kids.length - 1];
+        closeMenus();
+        setView('2d');
+        await tick();
+        T(
+          'pb-s28d-69-scene-panel-tail',
+          !!last && !last.classList.contains('mdiv'),
+          '俯瞰里场景面板最后一个看得见的元素：' + (last ? last.className || last.id || last.tagName : '无')
+        );
+      } catch (e) {
+        closeMenus();
+        setView('2d');
+        T('pb-s28d-69-custom-form', false, 'EXC ' + e.message);
+      }
+
+      /* 66.9 S28-64：图标 —— 整屋配色不用 ☀、吸管是滴管 SVG、量尺寸 / 拍效果图不用彩色 emoji */
+      try {
+        const emoji = /\p{Extended_Pictographic}/u;
+        const sc = Q('#schemeCard'),
+          sl = Q('#schemeLink');
+        const pip = Q('#decoToolSeg button[data-t="pipette"]');
+        const meas = Q('#btnMeas'),
+          pt = Q('#btnPT');
+        T(
+          'pb-s28d-64-icons',
+          !!sc &&
+            !/☀/.test(sc.textContent) &&
+            (!sl || !/☀/.test(sl.textContent)) &&
+            /☀/.test(Q('#btnScene').textContent) &&
+            !!pip &&
+            !!pip.querySelector('svg') &&
+            !/⧉/.test(pip.textContent) &&
+            !emoji.test(meas.textContent) &&
+            !!meas.querySelector('svg') &&
+            !emoji.test(pt.textContent) &&
+            !!pt.querySelector('svg'),
+          '整屋配色「' +
+            (sc ? sc.textContent.slice(0, 8) : '') +
+            '」· 吸管「' +
+            (pip ? pip.textContent.trim().slice(0, 6) : '') +
+            '」svg=' +
+            !!(pip && pip.querySelector('svg')) +
+            ' · 量尺寸「' +
+            meas.textContent.trim() +
+            '」· 拍效果图「' +
+            pt.textContent.trim().slice(0, 8) +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s28d-64-icons', false, 'EXC ' + e.message);
+      }
+
+      /* 66.10 S28-66：toast（role=status、不压提示行）、禁用的 .btn、.arm 的红 */
+      try {
+        toast('S28d 测试提示：一句比较长的话，看它会不会压住左下角的提示行', 2000);
+        await tick();
+        const tEl = Q('#toast');
+        const ok2d = tEl && !isect66(tEl.getBoundingClientRect(), Q('#hint').getBoundingClientRect());
+        /* 面板收起 */
+        setPanel('cat', true);
+        setPanel('props', true);
+        await tick();
+        toast('S28d 测试提示：面板收起时', 2000);
+        await tick();
+        const okCol = !isect66(Q('#toast').getBoundingClientRect(), Q('#hint').getBoundingClientRect());
+        setPanel('cat', false);
+        setPanel('props', false);
+        await tick();
+        T(
+          'pb-s28d-66-toast',
+          !!tEl && tEl.getAttribute('role') === 'status' && ok2d && okCol && !!tEl.closest('#stage'),
+          'role=' +
+            (tEl && tEl.getAttribute('role')) +
+            ' · 在 #stage 里=' +
+            !!(tEl && tEl.closest('#stage')) +
+            ' · 不压提示行：2D ' +
+            ok2d +
+            ' / 面板收起 ' +
+            okCol
+        );
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.disabled = true;
+        b.textContent = '禁用测试';
+        Q('#tabInspPane').appendChild(b);
+        const bc0 = getComputedStyle(b);
+        const bc = { opacity: bc0.opacity, cursor: bc0.cursor };
+        const okDis = +bc.opacity <= 0.55 && bc.cursor === 'default';
+        b.remove();
+        packSelectUI();
+        const pr = Q('#btnPackRemove');
+        const prc = getComputedStyle(pr);
+        const okPR = pr.disabled && +prc.opacity <= 0.55 && prc.cursor === 'default';
+        const danger = rgb66(
+          getComputedStyle(document.documentElement)
+            .getPropertyValue('--danger')
+            .trim()
+            .replace(/^#.*/, (h) => 'rgb(' + hex66(h).slice(0, 3).join(',') + ')')
+        );
+        const armBg = (id) => {
+          const e = Q(id);
+          e.classList.add('arm');
+          const c = getComputedStyle(e).backgroundColor;
+          e.classList.remove('arm');
+          return c;
+        };
+        const lv = armBg('#lvDel'),
+          ly = armBg('#layDel');
+        const dz = 'rgb(' + danger.slice(0, 3).join(', ') + ')';
+        T(
+          'pb-s28d-66-disabled-and-danger',
+          okDis && okPR && lv === dz && ly === dz,
+          '禁用 .btn opacity ' +
+            bc.opacity +
+            ' / cursor ' +
+            bc.cursor +
+            ' · ⚙ 移除（没有包）disabled=' +
+            pr.disabled +
+            ' opacity ' +
+            prc.opacity +
+            ' · #lvDel.arm ' +
+            lv +
+            ' · #layDel.arm ' +
+            ly +
+            '（--danger ' +
+            dz +
+            '）'
+        );
+      } catch (e) {
+        T('pb-s28d-66-toast', false, 'EXC ' + e.message);
+      }
+
+      /* 66.11 S28-65：目录包对话框有遮罩、居中，#main 仍从 49 开始；五个导入 / 恢复确认按钮是主按钮；快捷键表标题行有 × */
+      try {
+        const pm = Q('#packModal');
+        pm.style.display = 'flex';
+        await tick();
+        const pmc = getComputedStyle(pm),
+          dr = Q('#packDlg').getBoundingClientRect();
+        const centered =
+          Math.abs(dr.left + dr.width / 2 - innerWidth / 2) < 2 &&
+          Math.abs(dr.top + dr.height / 2 - innerHeight / 2) < 2;
+        const mainTop = Q('#main').getBoundingClientRect().top;
+        const dim = rgb66(pmc.backgroundColor);
+        pm.style.display = 'none';
+        await tick();
+        T(
+          'pb-s28d-65-pack-dialog',
+          pmc.position === 'fixed' && centered && Math.round(mainTop) === 49 && !!dim && dim[3] > 0.3,
+          'position=' +
+            pmc.position +
+            ' · 居中=' +
+            centered +
+            ' · 对话框宽 ' +
+            Math.round(dr.width) +
+            ' · #main 顶 ' +
+            mainTop +
+            ' · 遮罩 ' +
+            pmc.backgroundColor
+        );
+        const prim = ['#dxfOk', '#pdfOk', '#imgOk', '#docOk', '#packOk'].map((s) => Q(s).classList.contains('primary'));
+        T('pb-s28d-65-primary-buttons', prim.every(Boolean), prim.join('/'));
+        toggleKeysPanel(true);
+        await tick();
+        const kx = Q('#keysX');
+        const kxr = kx ? kx.getBoundingClientRect() : null;
+        const h3r = Q('#keysDlg h3').getBoundingClientRect();
+        const okX =
+          !!kxr &&
+          vis66(kx) &&
+          kxr.top >= 0 &&
+          kxr.bottom <= innerHeight &&
+          Math.abs(kxr.top + kxr.height / 2 - (h3r.top + h3r.height / 2)) < 14;
+        if (kx) kx.click();
+        await tick();
+        T(
+          'pb-s28d-65-keys-close-x',
+          okX && !keysPanelOpen(),
+          '标题行 × =' + okX + ' · 点了以后关上=' + !keysPanelOpen()
+        );
+        if (keysPanelOpen()) toggleKeysPanel(false);
+      } catch (e) {
+        T('pb-s28d-65-pack-dialog', false, 'EXC ' + e.message);
+      }
+
+      /* 66.12 S28-39：对话框 Esc 关闭、打开时焦点进入、关闭后焦点回到打开它的按钮（每个对话框一条） */
+      {
+        const press = (el) => {
+          el.focus();
+          el.dispatchEvent(
+            new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, button: 0 })
+          );
+        };
+        const dlgCase = async (name, modalSel, open, opener) => {
+          try {
+            closeMenus();
+            await tick();
+            const ok = await open();
+            await tick();
+            await tick();
+            const m = Q(modalSel);
+            const shown = m && getComputedStyle(m).display !== 'none';
+            const box = m && (m.querySelector('[role=dialog]') || m);
+            const role = !!box && box.getAttribute('role') === 'dialog' && box.getAttribute('aria-modal') === 'true';
+            const inside = !!m && m.contains(document.activeElement);
+            kd66('Escape');
+            await tick();
+            const closed = !!m && getComputedStyle(m).display === 'none';
+            const back = document.activeElement === Q(opener);
+            T(
+              'pb-s28d-39-dialog-' + name,
+              ok !== false && shown && role && inside && closed && back,
+              '打开=' +
+                shown +
+                ' · role=dialog/aria-modal ' +
+                role +
+                ' · 焦点进入=' +
+                inside +
+                ' · Esc 关上=' +
+                closed +
+                ' · 焦点回到 ' +
+                opener +
+                '=' +
+                back +
+                '（现在在 ' +
+                (document.activeElement ? document.activeElement.id || document.activeElement.tagName : '无') +
+                '）'
+            );
+            if (m) m.style.display = 'none';
+          } catch (e) {
+            T('pb-s28d-39-dialog-' + name, false, 'EXC ' + e.message);
+          }
+        };
+        /* 文件 ▾ 里的导入项：先真点开「文件 ▾」，在菜单项上按下（不真点：真点会弹系统选文件框），文件读完弹出确认框 */
+        const viaFile = (item, modal) => async () => {
+          Q('#btnMore').click();
+          await tick();
+          press(Q(item));
+          closeMenus();
+          Q(modal).style.display = 'flex';
+        };
+        await dlgCase('dxf', '#dxfModal', viaFile('#btnImportDxf', '#dxfModal'), '#btnMore');
+        await dlgCase('pdf', '#pdfModal', viaFile('#btnImportPdf', '#pdfModal'), '#btnMore');
+        await dlgCase('img', '#imgModal', viaFile('#btnImportImg', '#imgModal'), '#btnMore');
+        await dlgCase('doc', '#docModal', viaFile('#btnImportDoc', '#docModal'), '#btnMore');
+        await dlgCase(
+          'pack',
+          '#packModal',
+          async () => {
+            Q('#btnSettings').click();
+            await tick();
+            press(Q('#btnPackImport'));
+            closeMenus();
+            Q('#packModal').style.display = 'flex';
+          },
+          '#btnSettings'
+        );
+        await dlgCase(
+          'keys',
+          '#keysModal',
+          async () => {
+            Q('#btnHelp').click();
+            await tick();
+            press(Q('#miKeys'));
+            Q('#miKeys').click();
+          },
+          '#btnHelp'
+        );
+        setView('fp');
+        await wait3D();
+        await tick();
+        await dlgCase(
+          'pt',
+          '#ptModal',
+          async () => {
+            Q('#btnScene').click();
+            await tick();
+            press(Q('#btnPT'));
+            Q('#btnPT').click();
+          },
+          '#btnScene'
+        );
+        await dlgCase(
+          'photo',
+          '#photoModal',
+          async () => {
+            press(Q('#btnScene'));
+            const cv = document.createElement('canvas');
+            cv.width = 8;
+            cv.height = 6;
+            showPhotoResult(cv, null);
+          },
+          '#btnScene'
+        );
+        setView('2d');
+        await tick();
+      }
+
+      /* 66.13 S28-68：长户型名的菜单没有横向滚动条、「家具 N」看得见；清单色点带描边 */
+      try {
+        Q('#btnPlanNew').click();
+        await tick();
+        const pL = PLAN_ID;
+        Q('#crumbPlan').click();
+        await tick();
+        Q('#planName').value = '一个特别特别特别长的户型名字：父母家二楼朝南带大露台的那套三室两厅两卫复式公寓';
+        Q('#btnPlanRename').click();
+        await tick();
+        closeMenus();
+        Q('#crumbPlan').click();
+        await tick();
+        const m = Q('#planMenu'),
+          mr = m.getBoundingClientRect();
+        const pms = [...m.querySelectorAll('#planList .mi .pm')].filter((e) => vis66(e) && e.textContent.trim());
+        const pmOk = pms.length > 0 && pms.every((e) => e.getBoundingClientRect().right <= mr.right + 0.5);
+        const noHS = m.scrollWidth <= m.clientWidth + 1;
+        const sw68 = m.scrollWidth,
+          cw68 = m.clientWidth;
+        closeMenus();
+        await tick();
+        T(
+          'pb-s28d-68-long-plan-name',
+          noHS && pmOk,
+          '菜单 scrollWidth ' +
+            sw68 +
+            ' / clientWidth ' +
+            cw68 +
+            ' · 「家具 N」都在菜单里=' +
+            pmOk +
+            '（' +
+            pms.length +
+            ' 个）'
+        );
+        if (PLAN_ID === pL && pL !== p66Builtin) {
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+        }
+        if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
+        await tick();
+        const keep = state.items.slice();
+        state.items = [];
+        addItem('kallax-a-1');
+        updatePlacedList();
+        showPropsTab('list');
+        await tick();
+        const dot = Q('#plRows .plRow .dot');
+        const dc = dot ? getComputedStyle(dot) : null;
+        T(
+          'pb-s28d-68-list-dot-outline',
+          !!dc && parseFloat(dc.borderTopWidth) >= 1 && dc.borderTopStyle !== 'none',
+          '色点描边 ' + (dc ? dc.borderTopWidth + ' ' + dc.borderTopStyle + ' ' + dc.borderTopColor : '无')
+        );
+        showPropsTab('insp');
+        state.items = keep;
+        selOnly(null);
+        drawFurniture();
+        updatePlacedList();
+      } catch (e) {
+        closeMenus();
+        if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
+        T('pb-s28d-68-long-plan-name', false, 'EXC ' + e.message);
+      }
+
+      /* 66.14 S28-81：浏览器区域是 de-DE 时，卡片 / 单价 / 小计 / 合计的千分位一致（模拟：不传 locale 时按 de-DE 格式化） */
+      {
+        const oTLS = Number.prototype.toLocaleString,
+          oNF = Intl.NumberFormat;
+        const keep = state.items.slice();
+        try {
+          Number.prototype.toLocaleString = function (l, o) {
+            return oTLS.call(this, l === undefined ? 'de-DE' : l, o);
+          };
+          Intl.NumberFormat = function (l, o) {
+            return new oNF(l === undefined ? 'de-DE' : l, o);
+          };
+          Intl.NumberFormat.prototype = oNF.prototype;
+          state.items = [];
+          addItem('sap-aq-m');
+          addItem('sap-aq-m');
+          buildCatalog('SAPIENS Apple');
+          updateTotals();
+          updatePlacedList();
+          await tick();
+          const card = [...document.querySelectorAll('.catCard')].find((c) => /SAPIENS Apple/.test(c.textContent));
+          const cardP = card ? (card.querySelector('.sub b') || {}).textContent || '' : '';
+          const row = [...document.querySelectorAll('#plRows .plRow')].find((r) => /SAPIENS/.test(r.textContent));
+          const rowT = row ? row.textContent : '';
+          const tot = Q('#totals').textContent + ' ' + Q('#plSum').textContent;
+          const all = [cardP, rowT, tot].join(' ‖ ');
+          const nums = all.match(/\d[\d.,\u00a0\u202f ]*\d/g) || [];
+          const big = nums.filter((n) => n.replace(/\D/g, '').length >= 4);
+          const okFmt = big.length >= 3 && big.every((n) => /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(n));
+          T('pb-s28d-81-locale-grouping', okFmt, all.replace(/\s+/g, ' ').slice(0, 160));
+        } catch (e) {
+          T('pb-s28d-81-locale-grouping', false, 'EXC ' + e.message);
+        }
+        Number.prototype.toLocaleString = oTLS;
+        Intl.NumberFormat = oNF;
+        state.items = keep;
+        buildCatalog('');
+        updateTotals();
+        updatePlacedList();
+        drawFurniture();
+        await tick();
+      }
+
+      /* 66.15 S28-38：两个展开竖条是按钮；用键盘收起左栏后焦点落在展开竖条上（Tab 到得了、回车就展开） */
+      try {
+        const ct = Q('#catTab'),
+          pt = Q('#propsTab');
+        Q('#catCollapse').focus();
+        Q('#catCollapse').click();
+        await tick();
+        const onTab = document.activeElement === ct;
+        const shown = vis66(ct);
+        ct.click();
+        await tick();
+        const back = !Q('#catalog').classList.contains('collapsed');
+        T(
+          'pb-s28d-38-panel-tabs-buttons',
+          ct.tagName === 'BUTTON' && pt.tagName === 'BUTTON' && onTab && shown && back && ct.tabIndex >= 0,
+          '#catTab ' + ct.tagName + ' · #propsTab ' + pt.tagName + ' · 收起后焦点在竖条上=' + onTab + ' · 展开=' + back
+        );
+        if (!back) setPanel('cat', false);
+      } catch (e) {
+        setPanel('cat', false);
+        T('pb-s28d-38-panel-tabs-buttons', false, 'EXC ' + e.message);
+      }
+
+      if (wallEdit.on) setWallEdit(false);
+      closeMenus();
+      if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
+      setView('2d');
+      await tick();
+      T(
+        'pb-s28d-clean-exit',
+        PLAN_ID === p66Builtin && PLAN_REG.plans.length === p66Plans && state.view === '2d',
+        'plans ' + p66Plans + '→' + PLAN_REG.plans.length
       );
     }
 

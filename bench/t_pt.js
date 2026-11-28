@@ -72,6 +72,15 @@ async function runPT() {
     fpYaw = Math.PI;
     fpPitch = -0.05;
     if (typeof applyFP === 'function') applyFP();
+    /* S28d：朝向也要钉住（E25「统计量门禁先钉住取景」）。上面两行写的是全局变量、从来没生效过：
+       实际用的是进室内时的缺省朝向 —— 以前内置户型一律是历史锚点的 (-0.75, -0.06, -0.66)；
+       S28-06 起示例户型的室内首帧改成「沿最长视线看出去」，光追看到的就成了另一张图。这里显式钉回原来那个朝向。 */
+    {
+      const d = new THREE.Vector3(-0.75, -0.06, -0.66).normalize();
+      three.fpYaw = Math.atan2(d.x, d.z);
+      three.fpPitch = Math.asin(d.y);
+      fpAim();
+    }
     await wait(300);
 
     /* ---- 0. GL 能力探针（诊断：float FBO 不支持时 PT 整条管线变 no-op → 全黑图）---- */

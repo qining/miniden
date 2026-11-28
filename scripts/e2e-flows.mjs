@@ -4396,6 +4396,336 @@ export const FLOWS = [
     },
   },
   {
+    name: 's28d-first-look',
+    title:
+      'S28d 第一印象：1280 / 1440 / 1920 首帧取景、标签字号、toast 与提示行、折行；真滚轮 / 真捏合 / ＋−适配 / 窄窗提示；键盘收起左栏后 Tab 回来；对话框 Esc 与焦点；de-DE / fr-CA 千分位',
+    run: async (t) => {
+      const legacy = await t.eval(`typeof hasUnderlayImg==='function' && hasUnderlayImg()`);
+      const LEGACY_VB = '-33 -22 1232 1012';
+      const frame2D = `(()=>{const s=document.querySelector('#svg2d'),fp=floorPts();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+        for(const p of fp){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);}
+        const m=s.getScreenCTM(),A=new DOMPoint(x0*S,y0*S).matrixTransform(m),B=new DOMPoint(x1*S,y1*S).matrixTransform(m),r=s.getBoundingClientRect();
+        const v=q=>{const e=document.querySelector(q);if(!e||getComputedStyle(e).display==='none'||!e.getClientRects().length)return null;return e.getBoundingClientRect();};
+        const cr=v('#crumbs'),hr=v('#hint'),tr=v('#totals');const top=cr?cr.bottom:r.top,bot=Math.min(r.bottom,hr?hr.top:1e9,tr?tr.top:1e9);
+        let nm=1e9,dm=1e9;for(const t of s.querySelectorAll('text.roomlabel')){nm=Math.min(nm,parseFloat(getComputedStyle(t).fontSize)*m.a);
+          for(const d of t.querySelectorAll('tspan.dim'))dm=Math.min(dm,parseFloat(getComputedStyle(d).fontSize)*m.a);}
+        return {vb:s.getAttribute('viewBox'),tight:Math.max((B.x-A.x)/r.width,(B.y-A.y)/(bot-top)),planTop:A.y,crumbsBot:cr?cr.bottom:null,nm,dm};})()`;
+      const toastVsHint = `(()=>{toast('S28d：一句比较长的提示，看它会不会压住左下角的提示行和右下角的清单芯片',4000);
+        const a=document.querySelector('#toast').getBoundingClientRect(),h=document.querySelector('#hint'),b=h.getBoundingClientRect();
+        const hit=a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+        return {hit,role:document.querySelector('#toast').getAttribute('role'),t:[a.left,a.top,a.right,a.bottom].map(Math.round),h:[b.left,b.top,b.right,b.bottom].map(Math.round)};})()`;
+      const dollFrame = `(()=>{const c=three.cam;c.updateMatrixWorld(true);const fp=floorPts();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+        for(const p of fp){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);}
+        const e=curElev(),top=e+(DOC.ceilingH||CEIL_H),out=[];
+        for(const y of [e,top])for(const [x,z] of [[x0,y0],[x1,y0],[x1,y1],[x0,y1]]){const v=new THREE.Vector3(x,y,z).project(c);if(Math.abs(v.x)>1||Math.abs(v.y)>1)out.push((y===e?'地':'顶')+'('+v.x.toFixed(2)+','+v.y.toFixed(2)+')');}
+        return {out,pos:c.position.toArray().map(v=>+v.toFixed(2))};})()`;
+      for (const [W, H] of [
+        [1280, 800],
+        [1440, 900],
+        [1920, 1080],
+      ]) {
+        await t.step(`${W}×${H}：首帧`);
+        await t.viewport(W, H);
+        await t.freshState();
+        const f = await t.eval(frame2D);
+        if (legacy) t.assert(`s28d-06-2d-first-${W}`, f.vb === LEGACY_VB, '带校准底图的内置户型：viewBox ' + f.vb);
+        else
+          t.assert(
+            `s28d-06-2d-first-${W}`,
+            f.tight >= 0.85 && f.planTop >= f.crumbsBot,
+            `较紧的一维 ${(f.tight * 100).toFixed(1)}% · 户型上沿 ${Math.round(f.planTop)} / 面包屑下沿 ${Math.round(f.crumbsBot)}`
+          );
+        t.assert(
+          `s28d-36-room-label-${W}`,
+          f.nm >= 11 && f.dm >= 10,
+          `房间名 ${f.nm.toFixed(1)}px · 尺寸 ${f.dm.toFixed(1)}px`
+        );
+        const hx =
+          await t.eval(`(()=>{const a=document.querySelector('#hint .keysLink').getBoundingClientRect(),b=document.querySelector('#hint .hintX').getBoundingClientRect();
+          return {a:Math.round(a.top),b:Math.round(b.top),h:Math.round(document.querySelector('#hint').getBoundingClientRect().height)};})()`);
+        t.assert(
+          `s28d-68-hint-x-${W}`,
+          Math.abs(hx.a - hx.b) <= 2,
+          `「? 快捷键」top ${hx.a} ·「×」top ${hx.b} · 提示行高 ${hx.h}`
+        );
+        const th = await t.eval(toastVsHint);
+        t.assert(
+          `s28d-66-toast-hint-2d-${W}`,
+          !th.hit && th.role === 'status',
+          `toast ${th.t} · hint ${th.h} · role=${th.role}`
+        );
+        await t.shot(`s28d-${W}-2d`);
+        if (W === 1280) {
+          await t.step('1280：目录前 40 张卡片的尺寸行');
+          const wrap = await t.eval(`(()=>{document.querySelectorAll('.catGroup').forEach(g=>g.classList.add('open'));
+            const cards=[...document.querySelectorAll('.catCard')].slice(0,40);let n=0;
+            for(const c of cards){const s=c.querySelector('.sub span');if(!s)continue;const rg=document.createRange();rg.selectNodeContents(s);if(new Set([...rg.getClientRects()].map(r=>Math.round(r.top))).size>1)n++;}
+            const sb=document.querySelector('#catList');const w=sb.offsetWidth-sb.clientWidth;buildCatalog();return {n,cards:cards.length,w};})()`);
+          t.assert(
+            's28d-08-card-size-wrap-1280',
+            wrap.cards === 40 && wrap.n <= 2,
+            `前 ${wrap.cards} 张里尺寸行折行的 ${wrap.n} 张 · 滚动条 ${wrap.w}px`
+          );
+          await t.step('1280：快捷键表的关闭');
+          await t.key('?', 'Slash', 191, 8);
+          await t.waitFor(`keysPanelOpen()`, 4000, '快捷键表打开');
+          const kc =
+            await t.eval(`(()=>{const v=e=>{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth;};
+            return {close:v(document.querySelector('#keysClose')),x:v(document.querySelector('#keysX'))};})()`);
+          t.assert('s28d-65-keys-close-1280', kc.close || kc.x, `「关闭」在可视区=${kc.close} · 标题行 ×=${kc.x}`);
+          await t.key('Escape', 'Escape', 27);
+          await t.waitFor(`!keysPanelOpen()`, 4000, 'Esc 关掉快捷键表');
+          await t.step('1280：整屋配色第三排不被套用区挡住');
+          await t.click('#modeDeco');
+          await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+          await t.click('#schemeCard');
+          await t.waitFor(`document.querySelectorAll('.schemeCard').length===6`, 5000, '整屋配色打开');
+          const sc =
+            await t.eval(`(()=>{const out=[];for(const c of document.querySelectorAll('.schemeCard')){for(const q of ['b','small']){const e=c.querySelector(q);const r=e.getBoundingClientRect();
+              const h=document.elementFromPoint(r.left+Math.min(8,r.width/2),r.top+r.height/2);if(!h||!c.contains(h))out.push(c.querySelector('b').textContent+'·'+q+'→'+(h?(h.className||h.tagName):'无'));}}return out;})()`);
+          t.assert(
+            's28d-68-scheme-third-row-1280',
+            !sc.length,
+            sc.length ? '被挡：' + sc.join('；') : '6 张卡片的名字和描述都没被挡'
+          );
+          await t.shot('s28d-1280-scheme');
+          await t.key('Escape', 'Escape', 27);
+          await t.click('#wDone');
+          await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
+        }
+        if (W === 1920) {
+          await t.step('1920：紧凑材质行的名字不在括号中间断行');
+          await t.click('#modeDeco');
+          await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+          await t.eval(`(()=>{const L=LABELS.find(l=>!l.small); pickRoomAt(L.p[0], L.p[1]+1); })()`);
+          await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='room'`, 5000, '选中一个房间');
+          const br =
+            await t.eval(`(()=>{const bad=[],seen=[];for(const n of document.querySelectorAll('.mrow.c .nm')){if(!n.getClientRects().length)continue;const s=n.textContent;const i=s.indexOf('（'),j=s.indexOf('）');if(i<0||j<i)continue;
+              seen.push(s);const tw=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);const tns=[];while(tw.nextNode())tns.push(tw.currentNode);
+              const a=tns.find(x=>x.textContent.includes('（')),b=tns.find(x=>x.textContent.includes('）'));if(!a||!b)continue;
+              const rg=document.createRange();rg.setStart(a,a.textContent.indexOf('（'));rg.setEnd(b,b.textContent.indexOf('）')+1);
+              const tops=new Set([...rg.getClientRects()].filter(r=>r.width>0).map(r=>Math.round(r.top)));if(tops.size>1)bad.push(s);}return {bad,seen};})()`);
+          t.assert(
+            's28d-68-compact-paren-1920',
+            br.seen.length > 0 && !br.bad.length,
+            `带括号的名字 ${br.seen.length} 个 · 括号中间断行：${br.bad.join('、') || '无'}`
+          );
+          await t.shot('s28d-1920-deco');
+          await t.click('#wDone');
+          await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
+        }
+        await t.step(`${W}：3D 俯瞰首帧`);
+        await t.click('#btnDoll');
+        await t.waitFor(
+          `state.view==='doll' && three && three.staticGroup && !geoDirty3D && document.getElementById('loading3d').style.display==='none'`,
+          30000,
+          '3D 建好'
+        );
+        const d = await t.eval(dollFrame);
+        if (legacy)
+          t.assert(
+            `s28d-06-doll-first-${W}`,
+            d.pos.join(',') === '28,42,50',
+            '带校准底图的内置户型：' + d.pos.join(',')
+          );
+        else
+          t.assert(
+            `s28d-06-doll-first-${W}`,
+            !d.out.length,
+            d.out.length ? '出画：' + d.out.join(' ') : '地板四角 + 墙顶四角都在画布里'
+          );
+        const t3 = await t.eval(toastVsHint);
+        t.assert(`s28d-66-toast-hint-3d-${W}`, !t3.hit, `toast ${t3.t} · hint ${t3.h}`);
+        await t.shot(`s28d-${W}-doll`);
+        await t.click('#btn2d');
+        await t.waitFor(`state.view==='2d'`, 5000, '回 2D');
+      }
+
+      await t.step('1440：真滚轮（触控板一滑 / 纯横向 / 鼠标一格 / ctrl 捏合）');
+      await t.viewport(1440, 900);
+      await t.freshState();
+      const C = await t.eval(
+        `(()=>{const r=document.querySelector('#svg2d').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`
+      );
+      const vbw = () => t.eval(`+document.querySelector('#svg2d').getAttribute('viewBox').split(/[ ,]+/)[2]`);
+      const fitNow = () => t.eval(`frameAll()`);
+      await fitNow();
+      let w0 = await vbw();
+      for (let i = 0; i < 30; i++) await t.wheel(C.x, C.y, 0, 4);
+      await new Promise((r) => setTimeout(r, 150));
+      const kPad = (await vbw()) / w0;
+      await fitNow();
+      w0 = await vbw();
+      for (let i = 0; i < 20; i++) await t.wheel(C.x, C.y, i % 2 ? -6 : 6, 0);
+      await new Promise((r) => setTimeout(r, 150));
+      const kX = (await vbw()) / w0;
+      await fitNow();
+      w0 = await vbw();
+      await t.wheel(C.x, C.y, 0, 100);
+      await new Promise((r) => setTimeout(r, 150));
+      const kM = (await vbw()) / w0;
+      await fitNow();
+      w0 = await vbw();
+      for (let i = 0; i < 10; i++) await t.wheel(C.x, C.y, 0, -2, 2);
+      await new Promise((r) => setTimeout(r, 150));
+      const kP = (await vbw()) / w0;
+      t.assert(
+        's28d-09-real-wheel-2d',
+        kPad > 1 && kPad <= 1.5 && Math.abs(kX - 1) < 1e-6 && kM >= 1.1 && kM <= 1.2 && kP < 0.95,
+        `30×Δy=4 ×${kPad.toFixed(3)} · 纯横向 ×${kX.toFixed(4)} · 一格 ×${kM.toFixed(3)} · ctrl 10×Δy=-2 ×${kP.toFixed(3)}`
+      );
+
+      await t.step('真捏合（两指 120px → 240px）');
+      await fitNow();
+      w0 = await vbw();
+      await t.touch('touchStart', [
+        { x: C.x - 60, y: C.y, id: 1 },
+        { x: C.x + 60, y: C.y, id: 2 },
+      ]);
+      for (let s = 1; s <= 6; s++)
+        await t.touch('touchMove', [
+          { x: C.x - 60 - 10 * s, y: C.y, id: 1 },
+          { x: C.x + 60 + 10 * s, y: C.y, id: 2 },
+        ]);
+      await t.touch('touchEnd', []);
+      await new Promise((r) => setTimeout(r, 150));
+      const kPin = (await vbw()) / w0;
+      t.assert(
+        's28d-79-real-pinch',
+        Math.abs(kPin - 0.5) / 0.5 <= 0.05,
+        `viewBox 宽 ×${kPin.toFixed(3)}（两指距离比 120/240 = 0.5）`
+      );
+
+      await t.step('＋ / − / 适配（真点）');
+      if (!(await t.eval(`!!document.querySelector('#zoomIn')`))) {
+        t.assert('s28d-79-zoom-buttons-real', false, '画布上没有 ＋ / − / 适配 按钮');
+      } else {
+        await fitNow();
+        const fitVB = await t.eval(`document.querySelector('#svg2d').getAttribute('viewBox')`);
+        w0 = await vbw();
+        await t.click('#zoomIn');
+        const kIn = (await vbw()) / w0;
+        await t.click('#zoomOut');
+        await t.click('#zoomOut');
+        const kOut = (await vbw()) / w0;
+        await t.click('#zoomFit');
+        const vbFit = await t.eval(`document.querySelector('#svg2d').getAttribute('viewBox')`);
+        t.assert(
+          's28d-79-zoom-buttons-real',
+          kIn < 0.95 && kOut > 1.05 && vbFit === fitVB,
+          `＋ ×${kIn.toFixed(3)} · −− ×${kOut.toFixed(3)} · 适配 = F：${vbFit === fitVB}`
+        );
+      }
+      await t.step('3D：真滚轮');
+      await t.click('#btnDoll');
+      await t.waitFor(
+        `state.view==='doll' && three && three.staticGroup && !geoDirty3D && document.getElementById('loading3d').style.display==='none'`,
+        30000,
+        '3D 建好'
+      );
+      const C3 = await t.eval(
+        `(()=>{const r=document.querySelector('#c3d').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`
+      );
+      const dist = () => t.eval(`three.cam.position.distanceTo(three.controls.target)`);
+      const dd0 = await dist();
+      for (let i = 0; i < 30; i++) await t.wheel(C3.x, C3.y, 0, 4);
+      await new Promise((r) => setTimeout(r, 200));
+      const kD = (await dist()) / dd0;
+      await t.click('#btnFP');
+      await t.waitFor(`state.view==='fp' && three.camMode==='fp'`, 10000, '进室内');
+      const pos = () => t.eval(`three.cam.position.toArray()`);
+      const q0 = await pos();
+      for (let i = 0; i < 30; i++) await t.wheel(C3.x, C3.y, 0, -4);
+      await new Promise((r) => setTimeout(r, 200));
+      const q1 = await pos();
+      const walked = Math.hypot(q1[0] - q0[0], q1[2] - q0[2]) * 0.3048;
+      t.assert(
+        's28d-09-real-wheel-3d',
+        kD > 1 && kD <= 1.5 && walked > 0 && walked < 1,
+        `俯瞰 30×Δy=4 距离 ×${kD.toFixed(3)} · 室内 30×Δy=-4 前进 ${walked.toFixed(2)}m`
+      );
+      await t.click('#btn2d');
+      await t.waitFor(`state.view==='2d'`, 5000, '回 2D');
+
+      await t.step('键盘收起左栏 → Tab 到展开竖条 → 回车展开');
+      await t.eval(`document.querySelector('#catCollapse').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`document.querySelector('#catalog').classList.contains('collapsed')`, 4000, '左栏收起');
+      let reached = await t.eval(`document.activeElement && document.activeElement.id==='catTab'`);
+      for (let i = 0; i < 80 && !reached; i++) {
+        await t.key('Tab', 'Tab', 9);
+        reached = await t.eval(`document.activeElement && document.activeElement.id==='catTab'`);
+      }
+      if (reached) await t.key('Enter', 'Enter', 13);
+      const back = await t.eval(`!document.querySelector('#catalog').classList.contains('collapsed')`);
+      t.assert('s28d-38-keyboard-expand', reached && back, `Tab 到展开竖条=${reached} · 回车展开=${back}`);
+      if (!back) await t.eval(`setPanel('cat', false)`);
+
+      await t.step('对话框：真 Esc 关闭、焦点回到打开它的按钮');
+      await t.click('#btnHelp');
+      await t.click('#miKeys');
+      await t.waitFor(`keysPanelOpen()`, 4000, '快捷键表打开');
+      const kIn2 = await t.eval(`document.querySelector('#keysModal').contains(document.activeElement)`);
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`!keysPanelOpen()`, 4000, 'Esc 关掉');
+      const kBack = await t.eval(`document.activeElement && document.activeElement.id`);
+      t.assert(
+        's28d-39-keys-esc-focus',
+        kIn2 && kBack === 'btnHelp',
+        `打开时焦点在表里=${kIn2} · 关后焦点在 #${kBack}`
+      );
+      await t.click('#btnMore');
+      await t.setFiles('#fileDxf', t.fixtureDxf);
+      await t.waitFor(`document.querySelector('#dxfModal').style.display==='flex'`, 25000, 'DXF 确认框');
+      const dIn = await t.eval(`document.querySelector('#dxfModal').contains(document.activeElement)`);
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`document.querySelector('#dxfModal').style.display==='none'`, 4000, 'Esc 关掉 DXF 确认框');
+      const dBack = await t.eval(`document.activeElement && document.activeElement.id`);
+      const still = await t.eval(`docImported()`);
+      t.assert(
+        's28d-39-dxf-esc-focus',
+        dIn && dBack === 'btnMore' && !still,
+        `打开时焦点在框里=${dIn} · 关后焦点在 #${dBack} · 没导入=${!still}`
+      );
+
+      await t.step('窄窗口（900px）：弹一次可关的提示，关掉后记住');
+      await t.viewport(900, 700);
+      await t.freshState();
+      const n1 = await t.eval(
+        `(()=>{const e=document.querySelector('#narrowTip');return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0;})()`
+      );
+      if (n1) await t.click('#narrowTipX');
+      await t.reload();
+      const n2 = await t.eval(
+        `(()=>{const e=document.querySelector('#narrowTip');return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0;})()`
+      );
+      t.assert('s28d-79-narrow-tip', n1 && !n2, `900px 首次=${n1} · 关掉后刷新=${n2}`);
+      await t.viewport(1440, 900);
+
+      await t.step('de-DE / fr-CA：卡片、单价、小计、合计的千分位一致');
+      for (const loc of ['de-DE', 'fr-CA']) {
+        await t.cdp('Emulation.setLocaleOverride', { locale: loc });
+        await t.freshState();
+        const r =
+          await t.eval(`(()=>{state.items=[];addItem('sap-aq-m');addItem('sap-aq-m');buildCatalog('SAPIENS Apple');updateTotals();updatePlacedList();
+          const card=[...document.querySelectorAll('.catCard')].find(c=>/SAPIENS Apple/.test(c.textContent));
+          const row=[...document.querySelectorAll('#plRows .plRow')].find(r=>/SAPIENS/.test(r.textContent));
+          return {nf:new Intl.NumberFormat().format(1234), s:[card?card.querySelector('.sub b').textContent:'',row?row.textContent:'',document.querySelector('#totals').textContent,document.querySelector('#plSum').textContent].join(' ‖ ')};})()`);
+        const nums = (r.s.match(/\d[\d.,\u00a0\u202f ]*\d/g) || []).filter((n) => n.replace(/\D/g, '').length >= 4);
+        t.assert(
+          `s28d-81-locale-${loc}`,
+          nums.length >= 3 && nums.every((n) => /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(n)),
+          `（浏览器区域 ${loc}：1234 → ${r.nf}）` + r.s.replace(/\s+/g, ' ').slice(0, 150)
+        );
+        await t.eval(
+          `(()=>{state.items=[];save();buildCatalog('');updateTotals();updatePlacedList();drawFurniture();})()`
+        );
+      }
+      await t.cdp('Emulation.setLocaleOverride', {});
+    },
+  },
+
+  {
     name: 'demo-full',
     ciSkip: true,
     title:

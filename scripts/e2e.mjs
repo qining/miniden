@@ -246,6 +246,7 @@ async function runEntry(entry) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false });
 
   /* ---------- 测试 API ---------- */
+  let vpChanged = false; // S28d：流程换过视口 → 结束时换回 1500×1000
   const results = [];
   let shotNo = 0;
   let currentFlow = null;
@@ -587,6 +588,39 @@ async function runEntry(entry) {
     async shot(label) {
       return await shot(label);
     },
+    /** S28d：原样转发一个 CDP 调用（触摸 / 区域设置这类驱动没有封装的输入） */
+    cdp,
+    /** S28d：换视口尺寸（1280 / 1440 / 1920 三种宽度逐个量）；流程结束时驱动自动换回 1500×1000 */
+    async viewport(w, h) {
+      vpChanged = !(w === 1500 && h === 1000);
+      await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await sleep(150);
+    },
+    /** S28d：真实滚轮（CDP mouseWheel；modifiers：Alt 1 · Ctrl 2 · Meta 4 · Shift 8） */
+    async wheel(x, y, dx, dy, mods) {
+      await cdp('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x: Math.round(x),
+        y: Math.round(y),
+        deltaX: dx,
+        deltaY: dy,
+        ...(mods ? { modifiers: mods } : {}),
+      });
+    },
+    /** S28d：真实触摸（Input.dispatchTouchEvent：touchStart / touchMove / touchEnd，points = [{x, y, id}]） */
+    async touch(type, points) {
+      await cdp('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map((p) => ({
+          x: Math.round(p.x),
+          y: Math.round(p.y),
+          id: p.id,
+          radiusX: 4,
+          radiusY: 4,
+          force: 1,
+        })),
+      });
+    },
     get speed() {
       return SPEED;
     },
@@ -777,6 +811,7 @@ async function runEntry(entry) {
       if (!KEEP_STATE) await t.freshState();
       await f.run(t);
       await shot(f.name + '_end');
+      if (vpChanged) await t.viewport(1500, 1000);
     } catch (e) {
       failures++;
       results.push({
@@ -792,6 +827,7 @@ async function runEntry(entry) {
       } catch {
         /* 页面可能已经不可用 */
       }
+      if (vpChanged) await t.viewport(1500, 1000).catch(() => {});
     }
     // 每条流程结束后真实刷新：既复位状态，也顺带验持久化路径
     if (!f.noReload) {

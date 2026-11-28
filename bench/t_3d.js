@@ -4938,6 +4938,197 @@ async function run3DTest() {
       T('s28-46-3d-pick-other-level', false, 'EXC ' + e.message);
     }
 
+    /* ===== S28d（research/17 §3.6）：首帧取景（S28-06）与 3D 滚轮按幅度（S28-09） =====
+       带校准底图的内置户型（个人入口）沿用历史机位；其余户型：室内站在离墙最远处、沿最长视线看出去；
+       俯瞰按地板包围盒算机位（地板四角、墙顶四角都在画布里），F 回到同一个机位 */
+    try {
+      setView('2d');
+      await wait(200);
+      if (wallEdit.on) setWallEdit(false);
+      const keepD = state.items;
+      state.items = [];
+      drawFurniture();
+      const legacy = typeof hasUnderlayImg === 'function' && hasUnderlayImg();
+      three.fpPos = null;
+      three.fpDir = null;
+      setView('fp');
+      await wait(900);
+      const cam = three.cam;
+      three.scene.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster();
+      const hitAt = (nx, ny) => {
+        rc.setFromCamera(new THREE.Vector2(nx, ny), cam);
+        const h = rc
+          .intersectObjects(three.scene.children, true)
+          .find((x) => x.object.visible !== false && x.distance > 0.05);
+        return h ? h.distance : Infinity;
+      };
+      const c0 = hitAt(0, 0);
+      const samp = [];
+      for (const ny of [-0.5, 0, 0.5]) for (const nx of [-0.5, 0, 0.5]) samp.push(hitAt(nx, ny));
+      samp.sort((a, b) => a - b);
+      const med = samp[4];
+      const camFP = cam.position.clone();
+      if (legacy)
+        T(
+          's28d-06-fp-first-frame',
+          Math.abs(camFP.x - 22) < 1e-6 && Math.abs(camFP.z - 27) < 1e-6,
+          '带校准底图的内置户型沿用历史锚点：(' + camFP.x.toFixed(2) + ', ' + camFP.z.toFixed(2) + ')'
+        );
+      else
+        T(
+          's28d-06-fp-first-frame',
+          c0 >= 3 / 0.3048 && med >= 2.5 / 0.3048,
+          '中心射线 ' +
+            (c0 * 0.3048).toFixed(2) +
+            'm · 3×3 中位数 ' +
+            (med * 0.3048).toFixed(2) +
+            'm（站在 ' +
+            camFP.x.toFixed(1) +
+            ', ' +
+            camFP.z.toFixed(1) +
+            '）'
+        );
+      /* 室内滚轮：触控板 30 个 Δy=-4 前进 < 1m；纯横向不走 */
+      const cv3 = document.querySelector('#c3d'),
+        r3 = cv3.getBoundingClientRect();
+      const wh3 = (o) =>
+        cv3.dispatchEvent(
+          new WheelEvent(
+            'wheel',
+            Object.assign(
+              {
+                clientX: r3.x + r3.width / 2,
+                clientY: r3.y + r3.height / 2,
+                bubbles: true,
+                cancelable: true,
+                deltaMode: 0,
+              },
+              o
+            )
+          )
+        );
+      const p0 = cam.position.clone();
+      for (let i = 0; i < 30; i++) wh3({ deltaY: -4 });
+      await wait(100);
+      const walked = cam.position.distanceTo(p0);
+      const p1 = cam.position.clone();
+      for (let i = 0; i < 20; i++) wh3({ deltaX: i % 2 ? -6 : 6 });
+      await wait(100);
+      const side = cam.position.distanceTo(p1);
+      T(
+        's28d-09-fp-trackpad',
+        walked > 0 && walked < 1 / 0.3048 && side < 1e-6,
+        '30 个 Δy=-4 前进 ' +
+          (walked * 0.3048).toFixed(2) +
+          'm（< 1m）· 20 个纯横向 ' +
+          (side * 0.3048).toFixed(3) +
+          'm'
+      );
+      /* 俯瞰：八个角都在画布里；F = 同一个机位 */
+      setView('doll');
+      await wait(900);
+      const fp = floorPts();
+      let x0 = 1e9,
+        y0 = 1e9,
+        x1 = -1e9,
+        y1 = -1e9;
+      for (const p of fp) {
+        x0 = Math.min(x0, p[0]);
+        y0 = Math.min(y0, p[1]);
+        x1 = Math.max(x1, p[0]);
+        y1 = Math.max(y1, p[1]);
+      }
+      const e0 = curElev(),
+        top = e0 + (DOC.ceilingH || CEIL_H);
+      cam.updateMatrixWorld(true); /* 渲染是按需的（rAF）：读投影前先把相机矩阵更新到当前位姿 */
+      const out = [];
+      for (const y of [e0, top])
+        for (const [x, z] of [
+          [x0, y0],
+          [x1, y0],
+          [x1, y1],
+          [x0, y1],
+        ]) {
+          const v = new THREE.Vector3(x, y, z).project(cam);
+          if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1)
+            out.push((y === e0 ? '地' : '顶') + '(' + v.x.toFixed(2) + ',' + v.y.toFixed(2) + ')');
+        }
+      const dollPos = cam.position.clone(),
+        dollTgt = three.controls.target.clone();
+      if (legacy)
+        T(
+          's28d-06-doll-first-frame',
+          dollPos.distanceTo(new THREE.Vector3(28, 42, 50)) < 1e-6,
+          '带校准底图的内置户型沿用历史机位：' +
+            dollPos
+              .toArray()
+              .map((v) => v.toFixed(1))
+              .join(',')
+        );
+      else
+        T(
+          's28d-06-doll-first-frame',
+          !out.length,
+          out.length ? '出画：' + out.join(' ') : '地板四角 + 墙顶四角都在画布里'
+        );
+      /* 俯瞰滚轮：30 个 Δy=4 距离变化 ≤ 1.5 倍 */
+      const d0 = cam.position.distanceTo(three.controls.target);
+      for (let i = 0; i < 30; i++) wh3({ deltaY: 4 });
+      await wait(100);
+      const kD = cam.position.distanceTo(three.controls.target) / d0;
+      T('s28d-09-doll-trackpad', kD > 1 && kD <= 1.5, '30 个 Δy=4：相机距离 ×' + kD.toFixed(3));
+      three.controls.target.x += 3;
+      cam.position.x += 5;
+      three.controls.update();
+      frameAll();
+      await wait(200);
+      T(
+        's28d-06-doll-f-same',
+        cam.position.distanceTo(dollPos) < 1e-6 && three.controls.target.distanceTo(dollTgt) < 1e-6,
+        'F 之后 ' +
+          cam.position
+            .toArray()
+            .map((v) => v.toFixed(2))
+            .join(',') +
+          ' · 首帧 ' +
+          dollPos
+            .toArray()
+            .map((v) => v.toFixed(2))
+            .join(',')
+      );
+      /* 从 2D 点「文件 → 拍一张效果图」：先沿最长视线看出去 */
+      setView('2d');
+      await wait(300);
+      three.fpPos = new THREE.Vector3(camFP.x, eyeY(), camFP.z);
+      three.fpDir = new THREE.Vector3(1, 0, 0);
+      document.querySelector('#miPT').click();
+      await wait(1200);
+      const want = fpLookOut(cam.position.x, cam.position.z);
+      const dir = new THREE.Vector3();
+      cam.getWorldDirection(dir);
+      const dot = dir.x * want.x + dir.z * want.z;
+      const ptOpen = getComputedStyle(document.querySelector('#ptModal')).display !== 'none';
+      closePTDialog();
+      T(
+        's28d-06-photo-lookout',
+        state.view === 'fp' && ptOpen && dot > 0.999,
+        '进室内=' + (state.view === 'fp') + ' · 效果图对话框=' + ptOpen + ' · 朝向与最长视线夹角 cos=' + dot.toFixed(4)
+      );
+      setView('2d');
+      await wait(200);
+      state.items = keepD;
+      drawFurniture();
+    } catch (e) {
+      T('s28d-06-fp-first-frame', false, 'EXC ' + e.message);
+      try {
+        closePTDialog();
+        setView('2d');
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+    }
+
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');
   } catch (e) {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
