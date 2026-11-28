@@ -2425,13 +2425,9 @@ export const FLOWS = [
       await t.key('Escape', 'Escape', 27);
       await t.waitFor(`document.querySelector('#matPicker').style.display==='none'`, 4000, 'Esc 关选择器');
 
-      await t.step('焦点停在「完成」上按真回车 = 回到摆家具');
-      await t.eval(`document.querySelector('#wDone').focus()`);
-      await t.key('Enter', 'Enter', 13);
-      await t.waitFor(`!wallEdit.on`, 4000, '回车 = 完成');
-      t.assert('s28c-40-enter-done', true, '焦点在「完成」上回车 = 回到摆家具');
-
-      await t.step('焦点停在「文件 ▾」上按真回车 = 打开文件菜单（复核 R1-04）');
+      await t.step(
+        '装修还开着：焦点停在「文件 ▾」上按真回车 = 打开文件菜单（复核 R1-04 / 第 2 轮 S28c-R2-01：放在「完成」之前，测的是装修的键盘分支）'
+      );
       await t.eval(
         `(closeMenus(), document.activeElement&&document.activeElement.blur(), document.querySelector('#btnMore').focus())`
       );
@@ -2441,7 +2437,15 @@ export const FLOWS = [
         4000,
         '回车打开「文件 ▾」'
       );
-      t.assert('s28c-40-enter-file', true, '焦点在「文件 ▾」上回车 = 打开文件菜单');
+      const fileStill = await t.eval(`wallEdit.on && wallEdit.area==='deco'`);
+      t.assert('s28c-40-enter-file', fileStill, `焦点在「文件 ▾」上回车 = 打开文件菜单 · 仍在装修=${fileStill}`);
+      await t.eval(`closeMenus()`);
+
+      await t.step('焦点停在「完成」上按真回车 = 回到摆家具');
+      await t.eval(`document.querySelector('#wDone').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`!wallEdit.on`, 4000, '回车 = 完成');
+      t.assert('s28c-40-enter-done', true, '焦点在「完成」上回车 = 回到摆家具');
 
       await t.step('清除：删掉这份户型（两步）');
       await ensureProTools(t);

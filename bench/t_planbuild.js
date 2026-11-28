@@ -19287,6 +19287,145 @@ async function runPBTest() {
         T('pb-s28c-r1-01-user-room-second-delete', false, 'EXC ' + e.message);
       }
 
+      /* 65.10 S28c 复核第 2 轮：R2-01 没有范围的用户房间刷新提示时如实写「Delete = 删除这个房间（名字…一起）」·
+         R2-02 没有范围的内置房间：删除钮灰掉写原因（以前写「删除这个房间」、按了被拒）·
+         R2-03 扫描件户型新加的楼层：底图菜单写「这一层还没有底图」（以前写成「导入的 CAD / PDF 户型」）·
+         R2-04 装修里对没有装修的房间按 Delete：提示不叫用户去点隐藏着的「清除这个房间的装修」·
+         S28c-R2-02 选中窗时在「宽」框里键入：提示行写「宽改成」（以前写「长度改成」） */
+      const pib65 = window.planIsBlank;
+      try {
+        const pW = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 12, 9);
+        await tick();
+        const r = pickRoomAt(X + 6, Y + 4.5);
+        r.label = 'den';
+        geoChanged();
+        enterArea('build');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        kd65('Delete');
+        await tick();
+        /* 改名之类的操作会重新刷提示：模拟这一下 */
+        updateWallBarFromSel();
+        await tick();
+        const ma = msg65();
+        const da = (Q('#wDelete') || {}).textContent || '';
+        const ra = effRooms().find((x) => x.id === r.id);
+        T(
+          'pb-s28c-r2-01-roomless-user-hint',
+          !!ra &&
+            !ra.poly &&
+            !/范围（名字保留）/.test(ma) &&
+            /Delete = 删除这个房间（连名字/.test(ma) &&
+            /删除这个房间/.test(da) &&
+            !/范围/.test(da),
+          '提示「' + ma.slice(-40) + '」· 删除钮「' + da.trim() + '」'
+        );
+        /* R2-02：同一间改成内置房间（没有范围） */
+        const src0 = r.src;
+        r.src = 'builtin';
+        updateWallBarFromSel();
+        await tick();
+        const db = Q('#wDelete');
+        const mb = msg65();
+        const u0 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        const c2 =
+          !!db &&
+          db.disabled &&
+          /没有/.test(db.title) &&
+          !/删除这个房间 /.test(db.textContent) &&
+          !/Delete = 删除/.test(mb) &&
+          undoRing.length === u0 &&
+          effRooms().some((x) => x.id === r.id);
+        T(
+          'pb-s28c-r2-02-builtin-roomless-del-btn',
+          c2,
+          '钮「' +
+            (db ? db.textContent.trim() : '') +
+            '」灰=' +
+            (db && db.disabled) +
+            ' title「' +
+            (db ? db.title : '') +
+            '」· 提示「' +
+            mb.slice(-30) +
+            '」'
+        );
+        r.src = src0;
+        /* R2-04：装修里选一间没有装修的房间按 Delete */
+        const rr = pickRoomAt(X + 6, Y + 4.5);
+        for (const k of roomFinishKeys()) delete rr[k];
+        enterArea('deco');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: rr.id };
+        drawWallEdit();
+        updateWallBarFromSel();
+        await tick();
+        const shownClr = shown65('#rmDecoClear');
+        const u4 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        const m4 = msg65();
+        T(
+          'pb-s28c-r2-04-deco-refusal-no-finish',
+          !shownClr &&
+            !/点右边「清除这个房间的装修」/.test(m4) &&
+            /还没有装修/.test(m4) &&
+            /改户型/.test(m4) &&
+            undoRing.length === u4,
+          '按钮显示=' + shownClr + ' · 提示「' + m4.slice(0, 50) + '」'
+        );
+        /* S28c-R2-02：选中窗，「宽」框里键入 */
+        enterArea('build');
+        await tick();
+        insertWindowAt([X + 6, Y]);
+        await tick();
+        const sw = wallEdit.sel;
+        const lab = ((Q('#wLen') && Q('#wLen').closest('label')) || {}).textContent || '';
+        Q('#wLen').value = '100';
+        Q('#wLen').dispatchEvent(new Event('input', { bubbles: true }));
+        const m5 = msg65();
+        T(
+          'pb-s28c-r2-05-window-width-input',
+          !!sw && sw.kind === 'w' && /^\s*宽/.test(lab) && /^宽改成 100/.test(m5) && !/长度改成/.test(m5),
+          '标签「' + lab.trim().slice(0, 6) + '」· 提示「' + m5.slice(0, 36) + '」'
+        );
+        /* R2-03：扫描件户型（当前层带底图）→ 加一层 → 新楼层的底图菜单 */
+        window.planIsBlank = () => false; /* 当成照片 / 扫描件导入的户型（不是空白户型） */
+        DOC.imported = true;
+        DOC.baseImage = {
+          data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+          w: 1,
+          h: 1,
+          mPerPx: 0.01,
+          ox: X,
+          oy: Y,
+          rot: 0,
+        };
+        geoChanged();
+        await tick();
+        underlayMenuUI();
+        const why1 = (Q('#underlayNoImg') || {}).textContent || '';
+        const lv2 = addLevelUI('above');
+        await tick();
+        underlayMenuUI();
+        const why2 = (Q('#underlayNoImg') || {}).textContent || '';
+        const onL2 = !!lv2 && curLevelId() === lv2.id && !DOC.baseImage;
+        window.planIsBlank = pib65;
+        T(
+          'pb-s28c-r2-03-level-underlay-why',
+          /导入的那张图已经垫在平面图下面/.test(why1) && onL2 && /这一层还没有底图/.test(why2) && !/CAD/.test(why2),
+          '一层「' + why1.slice(0, 26) + '」· 新楼层(' + onL2 + ')「' + why2.slice(0, 40) + '」'
+        );
+        await delPlan65(pW);
+      } catch (e) {
+        window.planIsBlank = pib65;
+        T('pb-s28c-r2-01-roomless-user-hint', false, 'EXC ' + e.message);
+      }
+
       if (wallEdit.on) setWallEdit(false);
       if (PLAN_ID !== p65Builtin) switchPlan(p65Builtin, true);
       await tick();
