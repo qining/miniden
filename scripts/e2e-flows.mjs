@@ -4125,6 +4125,89 @@ export const FLOWS = [
     },
   },
   {
+    name: 's28b-two-tabs-undo',
+    title:
+      'S28b 复核第 3 轮 R3-01：A 新建户型、B 在里面写过 → A（过期）撤销新建：那份留在列表里、B 的改动刷新后还在；B 只看不写 → A 撤销：那份连存档一起清掉、B 立刻「已删除」、A 重做能建回来',
+    run: async (t) => {
+      const st = `({pid:PLAN_ID, stale:planStale, gone:planGone, items:state.items.length,
+        reg:JSON.parse(localStorage.getItem(PLANS.PLANS_KEY)).plans.map(p=>p.id),
+        bar:(()=>{const b=document.getElementById('staleBar'); return b && getComputedStyle(b).display!=='none' ? b.querySelector('.st1').textContent : '';})()})`;
+      const newPlan = async () => {
+        await t.click('#crumbPlan');
+        await t.waitFor(`getComputedStyle(document.querySelector('#planMenu')).display!=='none'`, 5000, '户型 ▾ 打开');
+        const p0 = await t.eval('PLAN_ID');
+        await t.click('#btnPlanNew');
+        await t.waitFor(`PLAN_ID!==${JSON.stringify(p0)}`, 8000, '新建空白户型');
+        return t.eval('PLAN_ID');
+      };
+      await t.step('A：户型 ▾ → 新建空白户型 X');
+      const X = await newPlan();
+      const B = await t.openTab();
+      try {
+        await B.ready();
+        await t.step('B（同一个 profile）打开的就是 X：真点摆一件');
+        await B.front();
+        await B.waitFor(`PLAN_ID===${JSON.stringify(X)}`, 5000, 'B 在 X 上');
+        await B.click('.catCard');
+        await B.waitFor(`state.items.length===1`, 8000, 'B 摆了一件');
+        await t.front();
+        await t.waitFor(`planStale`, 8000, 'A 过期');
+        await t.step('A（过期）：真点撤销 → 回到原户型，X 留在列表里');
+        await t.click('#btnUndo');
+        await t.waitFor(`PLAN_ID!==${JSON.stringify(X)}`, 5000, 'A 撤回原户型');
+        const a1 = await t.eval(st);
+        await B.front();
+        const b1 = await B.eval(st);
+        await B.reload();
+        await B.eval(`PLAN_ID!==${JSON.stringify(X)} && switchPlan(${JSON.stringify(X)})`);
+        await B.waitFor(`PLAN_ID===${JSON.stringify(X)}`, 5000, 'B 切回 X');
+        const b2 = await B.eval(st);
+        t.assert(
+          's28b-undo-keeps-other-tab-plan',
+          a1.reg.includes(X) && !b1.gone && b2.items === 1 && b2.reg.includes(X),
+          'A ' + JSON.stringify(a1) + ' · B 撤销后 ' + JSON.stringify(b1) + ' · B 刷新后 ' + JSON.stringify(b2)
+        );
+        await t.step('A：再新建 Y；B 切到 Y 只看不写');
+        await t.front();
+        await t.reload();
+        const Y = await newPlan();
+        await B.front();
+        await B.eval(`switchPlan(${JSON.stringify(Y)})`);
+        await B.waitFor(`PLAN_ID===${JSON.stringify(Y)} && !planStale`, 5000, 'B 在 Y 上');
+        await t.front();
+        await t.step('A：真点撤销 → Y 从列表里去掉、三个存档键清掉；B 立刻「已在另一个标签页里删除」');
+        await t.click('#btnUndo');
+        await t.waitFor(`PLAN_ID!==${JSON.stringify(Y)}`, 5000, 'A 撤回原户型');
+        const a2 = await t.eval(st);
+        const keys = await t.eval(
+          `['planner_doc_v1:','planner_v1:','planner_rev_v1:'].filter(k=>localStorage.getItem(k+${JSON.stringify(Y)})!==null)`
+        );
+        await B.front();
+        await B.waitFor(`planGone`, 5000, 'B 进入「已删除」');
+        const b3 = await B.eval(st);
+        await t.front();
+        await t.step('A：真点重做 → Y 建回来、不过期');
+        await t.click('#btnRedo');
+        await t.waitFor(`PLAN_ID===${JSON.stringify(Y)}`, 5000, 'A 重做回 Y');
+        const a3 = await t.eval(st);
+        t.assert(
+          's28b-undo-new-purges-and-redo',
+          !a2.reg.includes(Y) && !keys.length && /删除/.test(b3.bar) && !a3.stale && a3.reg.includes(Y),
+          'A 撤销后 ' +
+            JSON.stringify(a2) +
+            ' · 留下的键 ' +
+            (keys.join('、') || '无') +
+            ' · B ' +
+            JSON.stringify(b3) +
+            ' · A 重做后 ' +
+            JSON.stringify(a3)
+        );
+      } finally {
+        await B.close();
+      }
+    },
+  },
+  {
     name: 'demo-full',
     ciSkip: true,
     title:

@@ -17874,6 +17874,175 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s28b-rv2-stale-undo-no-rename', false, 'EXC ' + e.message);
       }
+      /* S28b 复核第 3 轮 R3-01：过期页撤销「新建 / 复制 / 恢复」—— 另一个标签页之后写过这份新建的户型，撤销不能把它从共享注册表里去掉
+         （那边正在编辑的户型从列表里消失、改动成了孤儿）；没人写过才去掉，并且连三个存档键一起清（P2），重做时存档还读得到 */
+      try {
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pN = PLAN_ID,
+          rk = PLANS.revKeyFor(pN),
+          rev0 = lsRaw(rk);
+        localStorage.setItem(rk, '88.othertab');
+        window.dispatchEvent(new StorageEvent('storage', { key: rk, oldValue: rev0, newValue: '88.othertab' }));
+        await tick();
+        const staleN = planStale;
+        undoStep();
+        await tick();
+        const kept =
+          PLAN_ID === base64 &&
+          diskIds11().includes(pN) &&
+          PLANS.hasPlan(PLAN_REG, pN) &&
+          lsRaw(PLANS.docKeyFor(pN)) !== null &&
+          lsRaw(rk) === '88.othertab';
+        T(
+          'pb-s28b-rv3-stale-undo-keeps-written-plan',
+          staleN && kept,
+          '撤销前过期=' +
+            staleN +
+            ' · 回到原户型=' +
+            (PLAN_ID === base64) +
+            ' · 存储注册表里还有=' +
+            diskIds11().includes(pN) +
+            ' · 内存列表里还有=' +
+            PLANS.hasPlan(PLAN_REG, pN) +
+            ' · 文档键=' +
+            (lsRaw(PLANS.docKeyFor(pN)) !== null) +
+            ' · 修订号=' +
+            lsRaw(rk)
+        );
+        delete planRevKnown[pN];
+        await delPlan64(pN);
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv3-stale-undo-keeps-written-plan', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 没人写过：撤销新建 = 注册表里去掉 + 三个存档键清掉；重做 = 建回来、存档读得到、不过期 */
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pM = PLAN_ID;
+        addItem(furn64);
+        await tick();
+        const keys = [PLANS.docKeyFor(pM), PLANS.itemsKeyFor(pM), PLANS.revKeyFor(pM)];
+        const had = keys.every((k) => lsRaw(k) !== null);
+        undoStep();
+        await tick();
+        undoStep();
+        await tick();
+        const left = keys.filter((k) => lsRaw(k) !== null || STORE.get(k) !== null);
+        const undoOk = PLAN_ID === base64 && !diskIds11().includes(pM) && !PLANS.hasPlan(PLAN_REG, pM) && !left.length;
+        redoStep();
+        await tick();
+        redoStep();
+        await tick();
+        const redoOk =
+          PLAN_ID === pM &&
+          diskIds11().includes(pM) &&
+          !planStale &&
+          state.items.length === 1 &&
+          STORE.get(PLANS.docKeyFor(pM)) !== null &&
+          JSON.parse(STORE.get(PLANS.itemsKeyFor(pM)) || '{}').items.length === 1;
+        T(
+          'pb-s28b-rv3-undo-new-purges-archive',
+          had && undoOk && redoOk,
+          '建好时三个键都在=' +
+            had +
+            ' · 撤销=' +
+            undoOk +
+            '（留下的键：' +
+            (left.join('、') || '无') +
+            '）· 重做=' +
+            redoOk +
+            '（过期=' +
+            planStale +
+            ' · 家具 ' +
+            state.items.length +
+            '）'
+        );
+        await delPlan64(pM);
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv3-undo-new-purges-archive', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 复制一份两套方案的户型 → 撤销（存档键清掉）→ 重做：别的那套方案（只存在家具存档里）也回来 */
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pS = PLAN_ID;
+        addItem(furn64);
+        await tick();
+        addLayoutUI(false);
+        await tick();
+        addItem(furn64);
+        await tick();
+        const pD = duplicatePlan();
+        await tick();
+        const dupOk = !!pD && PLAN_ID === pD && LAY.list.length === 2;
+        undoStep();
+        await tick();
+        const gone =
+          PLAN_ID === pS &&
+          !diskIds11().includes(pD) &&
+          lsRaw(PLANS.docKeyFor(pD)) === null &&
+          lsRaw(PLANS.itemsKeyFor(pD)) === null;
+        redoStep();
+        await tick();
+        const back =
+          PLAN_ID === pD && LAY.list.length === 2 && Object.values(LAY.other).some((a) => a.length === 1) && !planStale;
+        T(
+          'pb-s28b-rv3-undo-dup-redo-keeps-layouts',
+          dupOk && gone && back,
+          '复制=' + dupOk + ' · 撤销后键清掉=' + gone + ' · 重做后两套方案=' + back + '（' + LAY.list.length + ' 套）'
+        );
+        await delPlan64(pD);
+        await delPlan64(pS);
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv3-undo-dup-redo-keeps-layouts', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 别的页删掉了这一页正开着的户型（只改了注册表，修订号的 storage 事件还没到 / 这一页没过期）→ 立刻进入「已删除」 */
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pG = PLAN_ID;
+        const stale0 = planStale;
+        const old = lsRaw(PLANS.PLANS_KEY);
+        const reg = JSON.parse(old);
+        reg.plans = reg.plans.filter((p) => p.id !== pG);
+        const nv = JSON.stringify(reg);
+        localStorage.setItem(PLANS.PLANS_KEY, nv);
+        window.dispatchEvent(new StorageEvent('storage', { key: PLANS.PLANS_KEY, oldValue: old, newValue: nv }));
+        await tick();
+        const bar = Q('#staleBar');
+        const txt = bar && getComputedStyle(bar).display !== 'none' ? bar.querySelector('.st1').textContent : '';
+        T(
+          'pb-s28b-rv3-registry-gone-immediate',
+          !stale0 && planGone && planStale && /删除/.test(txt),
+          '之前过期=' +
+            stale0 +
+            ' · planGone=' +
+            planGone +
+            ' · planStale=' +
+            planStale +
+            ' · 提示条：' +
+            (txt || '没有')
+        );
+        for (const k of [PLANS.docKeyFor(pG), PLANS.itemsKeyFor(pG), PLANS.revKeyFor(pG)]) {
+          localStorage.removeItem(k);
+          try {
+            STORE.remove(k);
+          } catch (e) {}
+        }
+        delete planRevKnown[pG];
+        regBase = PLAN_REG;
+        await home64();
+      } catch (e) {
+        T('pb-s28b-rv3-registry-gone-immediate', false, 'EXC ' + e.message);
+      }
       try {
         /* 过期页：楼层 ▾（两层 + ⚙ 展开）、方案 ▾、装修 / 改户型模式下的面包屑和量尺寸，逐个做命中测试 */
         await home64();
@@ -17946,6 +18115,115 @@ async function runPBTest() {
         await home64();
       } catch (e) {
         T('pb-s28b-rv2-stale-bar-not-over-crumbs', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 复核第 3 轮 N3（S25 起就有）：空白户型里「楼层 ▾」的「移动这一层」「删除这一层」不许被「这份户型还没有墙」空状态卡盖住。
+           小窗口（1280×720 实测）里卡片正好压在这两行上：bench 窗口更大，所以把卡片挪到这两行上面再真点（命中测试 → 打在最上面那个元素上）；
+           另外不靠菜单打开时临时抬高宿主的 .menuUp：把它摘掉之后卡片也不能盖住菜单（菜单以后从别的路打开也不会再被挡） */
+        await home64();
+        Q('#btnPlanNew').click();
+        await tick();
+        const pE = PLAN_ID;
+        const ptClick = async (el) => {
+          const r = el.getBoundingClientRect();
+          const cx = r.x + r.width / 2,
+            cy = r.y + r.height / 2;
+          const h = document.elementFromPoint(cx, cy);
+          if (!h) return 'null';
+          const o = {
+            clientX: cx,
+            clientY: cy,
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            isPrimary: true,
+            button: 0,
+          };
+          h.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ buttons: 1 }, o)));
+          h.dispatchEvent(new MouseEvent('mousedown', Object.assign({ buttons: 1 }, o)));
+          h.dispatchEvent(new PointerEvent('pointerup', Object.assign({ buttons: 0 }, o)));
+          h.dispatchEvent(new MouseEvent('mouseup', Object.assign({ buttons: 0 }, o)));
+          h.click();
+          await tick();
+          return h === el || el.contains(h) ? 'ok' : h.id || h.className || h.tagName;
+        };
+        await ptClick(Q('#crumbLevel'));
+        await ptClick(Q('#lvAddUp'));
+        if (getComputedStyle(Q('#lvDrop')).display === 'none') await ptClick(Q('#crumbLevel'));
+        const card = Q('#emptyCard');
+        const cardOn = getComputedStyle(card).display !== 'none';
+        const mv = Q('#lvMove'),
+          dl = Q('#lvDel');
+        const rm = mv.getBoundingClientRect(),
+          rd = dl.getBoundingClientRect(),
+          rs = Q('#stage').getBoundingClientRect();
+        card.style.left = Math.round((rm.x + rm.right) / 2 - rs.x) + 'px';
+        card.style.top = Math.round((rm.y + rd.bottom) / 2 - rs.y) + 'px';
+        await tick();
+        const rc = card.getBoundingClientRect();
+        const over = (r) => rc.left < r.right && rc.right > r.left && rc.top < r.bottom && rc.bottom > r.top;
+        const overlaps = over(rm) && over(rd);
+        /* 摘掉 .menuUp 后的命中测试 */
+        const ups = [...document.querySelectorAll('.menuUp')];
+        ups.forEach((h) => h.classList.remove('menuUp'));
+        const bare = [mv, dl].map((el) => {
+          const r = el.getBoundingClientRect();
+          const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return h && (h === el || el.contains(h)) ? 'ok' : h ? h.id || h.className : 'null';
+        });
+        ups.forEach((h) => h.classList.add('menuUp'));
+        /* 真点：移动这一层 → 进入整层拖；删除这一层 → 第一下点亮「再点一次」，第二下删掉 */
+        const cMove = await ptClick(mv);
+        const moveOn = !!lvMove;
+        if (lvMove) setLvMove(false);
+        await tick();
+        if (getComputedStyle(Q('#lvDrop')).display === 'none') await ptClick(Q('#crumbLevel'));
+        const nLv = DOC.levels.length;
+        const cDel1 = await ptClick(dl);
+        const armed = _lvDelArm === curLevelId();
+        const cDel2 = await ptClick(dl);
+        const deleted = DOC.levels.length === nLv - 1;
+        T(
+          'pb-s28b-rv3-empty-card-not-over-level-menu',
+          cardOn &&
+            overlaps &&
+            bare.every((x) => x === 'ok') &&
+            cMove === 'ok' &&
+            moveOn &&
+            cDel1 === 'ok' &&
+            armed &&
+            cDel2 === 'ok' &&
+            deleted,
+          '空白卡=' +
+            cardOn +
+            ' · 卡片压在两行上=' +
+            overlaps +
+            ' · 不靠 .menuUp：' +
+            bare.join('/') +
+            ' · 真点 移动=' +
+            cMove +
+            '（进入整层拖=' +
+            moveOn +
+            '）· 删除 ' +
+            cDel1 +
+            '/' +
+            cDel2 +
+            '（点亮=' +
+            armed +
+            ' · 删掉=' +
+            deleted +
+            '）'
+        );
+        card.style.removeProperty('left');
+        card.style.removeProperty('top');
+        closeMenus();
+        await tick();
+        await delPlan64(pE);
+        await home64();
+      } catch (e) {
+        Q('#emptyCard').style.removeProperty('left');
+        Q('#emptyCard').style.removeProperty('top');
+        T('pb-s28b-rv3-empty-card-not-over-level-menu', false, 'EXC ' + e.message);
       }
       try {
         /* N1：一条自定义条目（尺寸超范围 / 颜色 / 链接坏）+ 一件家具（ref / 颜色坏）—— 整条保留，但被洗掉 / 夹值的 5 处要说出来 */

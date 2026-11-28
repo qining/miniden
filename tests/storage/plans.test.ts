@@ -312,6 +312,19 @@ describe('undoRegistry：撤销只回这一步涉及的户型', () => {
     const keep = undoRegistry(reg(FP, meta('a')), reg('a', meta('a')), FP, 'a');
     expect(hasPlan(keep, FP)).toBe(true);
   });
+  /* S28b 复核第 3 轮 R3-01：过期页撤销新建 —— 别的标签页之后写过这份新建的户型，就不能从共享注册表里去掉（那边的改动会成孤儿） */
+  it('撤销新建、但别的页写过新建的那份（keepFrom）：保留这一条，只切 active；名字照当前的', () => {
+    const snap = reg('a', meta('a'));
+    const cur = reg('n', meta('a'), meta('n', '新（别的页在改）'), meta('o'));
+    const out = undoRegistry(cur, snap, 'n', 'a', true);
+    expect(out.plans.map((p) => p.id).sort()).toEqual([FP, 'a', 'n', 'o'].sort());
+    expect(planById(out, 'n')!.name).toBe('新（别的页在改）');
+    expect(out.active).toBe('a');
+    /* 缺省（不传 keepFrom）照旧去掉 —— 与第 2 轮的行为一致 */
+    expect(hasPlan(undoRegistry(cur, snap, 'n', 'a'), 'n')).toBe(false);
+    /* 同一份户型里 / 重做方向不受 keepFrom 影响 */
+    expect(serializeRegistry(undoRegistry(cur, snap, 'a', 'a', true))).toBe(serializeRegistry({ ...cur, active: 'a' }));
+  });
 });
 
 describe('序列化往返 / 展示顺序', () => {
