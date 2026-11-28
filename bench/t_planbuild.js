@@ -16340,6 +16340,175 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 63. S28a 复核第 3 轮：R3-01 墙段缓存跟着楼层走（两层各有一间 id 都是 r01 的卧室）、
+       F1 分区线画在别的房间里不拿开放空间说事、F2 还没识别出房间时整屋配色说清楚只换全屋地面 ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p63Plans = PLAN_REG.plans.length;
+      Q('#btnPlanNew').click();
+      await tick();
+      const p63Plan = PLAN_ID;
+      const fp63 = floorPts();
+      const X =
+          Math.min.apply(
+            null,
+            fp63.map((p) => p[0])
+          ) + 1,
+        Y =
+          Math.min.apply(
+            null,
+            fp63.map((p) => p[1])
+          ) + 1;
+      const wd63 = cmToWd(15);
+      pushUserWall(X, Y, X + 20, Y, 'w', wd63);
+      pushUserWall(X + 20, Y, X + 20, Y + 10, 'w', wd63);
+      pushUserWall(X + 20, Y + 10, X, Y + 10, 'w', wd63);
+      pushUserWall(X, Y + 10, X, Y, 'w', wd63);
+      geoChanged();
+      fit2DToContent();
+      await tick();
+      enterArea('deco');
+      await tick();
+      /* 63.1 F2：画好墙、一个房间都还没点过 —— 套用区说清楚「只换全屋地面」，套用后也不写「到 0 个房间」 */
+      try {
+        const n0 = effRooms().length;
+        Q('#schemeCard').click();
+        await tick();
+        Q('#mpBody .schemeCard[data-id="nordic"]').click();
+        await tick();
+        const txt = Q('#mpBody .asN').textContent;
+        Q('#schemeApply').click();
+        await tick();
+        const after = Q('#mpBody .asT').textContent + ' | ' + Q('#wMsg').textContent;
+        undoStep();
+        await tick();
+        mpClose();
+        await tick();
+        T(
+          'pb-s28-r3-f2-scheme-no-rooms',
+          n0 === 0 &&
+            /还没有识别出房间/.test(txt) &&
+            !/0 个房间/.test(txt) &&
+            /只换了全屋地面/.test(after) &&
+            !/到 0 个房间/.test(after),
+          '房间 ' + n0 + ' · 套用区=' + txt + ' · 套用后=' + after
+        );
+      } catch (e) {
+        T('pb-s28-r3-f2-scheme-no-rooms', false, 'EXC ' + e.message);
+      }
+      /* 一层：竖隔墙（带门）分左右 —— 左间「卧室」（r01），右间「书房」+ 同一块里只有名字的「厨房」（开放空间） */
+      pushUserWall(X + 8, Y, X + 8, Y + 4, 'w', wd63);
+      pushUserWall(X + 8, Y + 4, X + 8, Y + 7, 'd', wd63);
+      pushUserWall(X + 8, Y + 7, X + 8, Y + 10, 'w', wd63);
+      pushUserDoor(X + 8, Y + 4, X + 8, Y + 7);
+      geoChanged();
+      const bed63 = pickRoomAt(X + 4, Y + 5);
+      bed63.label = '卧室';
+      pickRoomAt(X + 14, Y + 3).label = '书房';
+      DOC.rooms.push({ id: SCHEMA.Project.nextId(DOC, 'room'), label: '厨房', pos: [X + 14, Y + 8], src: 'user' });
+      geoChanged();
+      wallEdit.sel = null;
+      updateWallBarFromSel();
+      await tick();
+      /* 63.2 F1：分区线画在卧室里（没碰书房 / 厨房那块开放空间）—— 提示是「已画分区线」，不提厨房 */
+      try {
+        const z = addDivider([X + 4, Y + 0.3], [X + 4, Y + 9.7]);
+        await tick();
+        const m = Q('#wMsg').textContent;
+        T('pb-s28-r3-f1-divider-elsewhere', !!z && !/厨房/.test(m) && /已画分区线/.test(m), '提示=' + m);
+        undoStep();
+        await tick();
+      } catch (e) {
+        T('pb-s28-r3-f1-divider-elsewhere', false, 'EXC ' + e.message);
+      }
+      /* 63.3 R3-01：二层（带外壳）横隔墙分南北 —— 北间「主卧」id 也是 r01。在一层整栋套「深色复古」：
+         二层主卧的强调墙要落在它自己最长的那面墙上（端点都在它的轮廓边上）；逐层算过用量以后，在二层按位置认墙认的是主卧的北墙 */
+      try {
+        if (Q('#lvCopyShell')) Q('#lvCopyShell').checked = true;
+        const up = addLevelUI('above');
+        const lv2 = up.id,
+          lv1 = DOC.levels.find((l) => l.id !== lv2).id;
+        pushUserWall(X, Y + 5, X + 8, Y + 5, 'w', wd63);
+        pushUserWall(X + 8, Y + 5, X + 11, Y + 5, 'd', wd63);
+        pushUserWall(X + 11, Y + 5, X + 20, Y + 5, 'w', wd63);
+        pushUserDoor(X + 8, Y + 5, X + 11, Y + 5);
+        geoChanged();
+        const mb = pickRoomAt(X + 6, Y + 2.5);
+        mb.label = '主卧';
+        pickRoomAt(X + 6, Y + 7.5).label = '次卧';
+        await tick();
+        const sameId = mb.id === bed63.id;
+        switchLevel(lv1, true);
+        await tick();
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        Q('#schemeCard').click();
+        await tick();
+        Q('#schemeScope button[data-v="house"]').click();
+        await tick();
+        Q('#mpBody .schemeCard[data-id="vintage"]').click();
+        await tick();
+        Q('#schemeApply').click();
+        await tick();
+        mpClose();
+        await tick();
+        switchLevel(lv2, true);
+        await tick();
+        const mb2 = effRooms().find((r) => r.label === '主卧');
+        const P = mb2.poly;
+        const onEdge = (p) =>
+          P.some((A, i) => {
+            const B = P[(i + 1) % P.length],
+              dx = B[0] - A[0],
+              dy = B[1] - A[1],
+              L2 = dx * dx + dy * dy;
+            const t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L2));
+            return Math.hypot(p[0] - A[0] - dx * t, p[1] - A[1] - dy * t) < 0.05;
+          });
+        const maxEdge = Math.max.apply(
+          null,
+          P.map((A, i) => Math.hypot(P[(i + 1) % P.length][0] - A[0], P[(i + 1) % P.length][1] - A[1]))
+        );
+        const acc = (mb2.faces || []).find((q) => q.wall && q.wall.color === '#4f604f');
+        const accLen = acc ? Math.hypot(acc.b[0] - acc.a[0], acc.b[1] - acc.a[1]) : 0;
+        const accentOk = !!acc && onEdge(acc.a) && onEdge(acc.b) && Math.abs(accLen - maxEdge) < 0.1;
+        // 3D 点墙走的那条路（faceAt）：先让缓存被逐层用量填一遍（会切到一层算 r01），再在二层按位置认墙
+        _faceRunCache = null;
+        decoUsage();
+        const F = faceAt(X + 14, Y + wd63 / S / 2 + 0.4);
+        const faceOk = !!F && F.r.id === mb2.id && Math.abs(F.a[1] - F.b[1]) < 0.01 && Math.abs(F.a[0] - F.b[0]) > 15;
+        T(
+          'pb-s28-r3-01-face-cache-per-level',
+          sameId && accentOk && faceOk,
+          '两层卧室同 id=' +
+            sameId +
+            ' · 二层主卧强调墙长 ' +
+            accLen.toFixed(2) +
+            'ft（最长边 ' +
+            maxEdge.toFixed(2) +
+            '）端点在轮廓上=' +
+            (!!acc && onEdge(acc.a) && onEdge(acc.b)) +
+            ' · 按位置认墙=' +
+            (F ? F.r.label + ' ' + JSON.stringify([F.a, F.b]) : 'null')
+        );
+      } catch (e) {
+        T('pb-s28-r3-01-face-cache-per-level', false, 'EXC ' + e.message);
+      }
+      setWallEdit(false);
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      T(
+        'pb-s28-r3-clean-exit',
+        PLAN_ID !== p63Plan && PLAN_REG.plans.length === p63Plans,
+        'plans ' + p63Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {
