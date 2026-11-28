@@ -65,6 +65,7 @@ function fullDoc(): Rec {
       panel: 'shaker',
       handle: 'knob',
       hw: 'black',
+      hole: 'w9',
     },
   ];
   d.windows = [
@@ -203,6 +204,7 @@ const PROPS: Array<[string, unknown[]]> = [
   ['doors[0].panel', ['zzz', 3, null, XSS, [], {}]],
   ['doors[0].handle', ['zzz', 3, null, XSS, [], {}]],
   ['doors[0].hw', ['zzz', 3, null, XSS, [], {}]],
+  ['doors[0].hole', [3, null, [], {}, true, '']],
   ['windows[0].muntin', ['zzz', 3, null, XSS, [], {}]],
   ['windows[0].curtain', ['x', 3, null, {}, { style: 'drape' }, { style: 'zzz', color: '#fff' }]],
   ['windows[0].curtain.style', ['zzz', 3, null, XSS, [], {}]],

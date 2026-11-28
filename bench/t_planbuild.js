@@ -1693,6 +1693,8 @@ async function runPBTest() {
           y1b = live.y1;
         const target = L0 + 2;
         Q('#wLen').value = String(Math.round(target * 30.48));
+        Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+        Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
         Q('#wLenApply').click();
         await tick();
         const a = selWallSeg();
@@ -1716,6 +1718,8 @@ async function runPBTest() {
             bx2 = b.x2,
             by2 = b.y2;
           Q('#wLen').value = '1';
+          Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+          Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
           Q('#wLenApply').click();
           await tick();
           const a2 = selWallSeg();
@@ -1770,6 +1774,8 @@ async function runPBTest() {
               bx2 = before.x2,
               by2 = before.y2;
             Q('#wLen').value = '10';
+            Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+            Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
             Q('#wLenApply').click();
             await tick();
             const after = selWallSeg();
@@ -1894,7 +1900,10 @@ async function runPBTest() {
           return [(a + c) / 2, (b + d) / 2];
         })();
         drawFurniture();
+        /* S28-05：像真实输入一样派发 input / change（失焦时浏览器会派发 change）—— 以前直接赋值绕过了 change 处理器 */
         Q('#wLen').value = String(Math.round(L0 * 2 * 30.48));
+        Q('#wLen').dispatchEvent(new Event('input', { bubbles: true }));
+        Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
         Q('#calBtn').click();
         await tick();
         const La = lenOf(selWallSeg());
@@ -3702,7 +3711,10 @@ async function runPBTest() {
           Math.abs(mL0 - L0) < 0.02,
           '标注跨 ' + mL0.toFixed(3) + 'ft · 墙长 ' + L0.toFixed(3) + 'ft · 读数 ' + lab0
         );
+        /* S28-05：像真实输入一样派发 input / change（失焦时浏览器会派发 change）—— 以前直接赋值绕过了 change 处理器 */
         Q('#wLen').value = String(Math.round(L0 * 2 * 30.48));
+        Q('#wLen').dispatchEvent(new Event('input', { bubbles: true }));
+        Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
         Q('#calBtn').click();
         await tick();
         Q('#calBtn').click();
@@ -5093,7 +5105,8 @@ async function runPBTest() {
       undoStep();
       await tick();
 
-      /* 21.12 删除（用户新建的房间整条删掉）+ 一步撤销回来；文档往返通过校验 */
+      /* 21.12 删除 + 一步撤销回来；文档往返通过校验。S28-41 (a)：删的是「范围」—— 这间有名字 / 地板，所以房间留着、只清轮廓
+         （装修跟着房间 id 走，重新识别后回来）；以前整条删掉，地板一起没了 */
       wallEdit.sel = { kind: 'room', id: rA.id };
       updateWallBarFromSel();
       const n12 = rooms21().length;
@@ -5101,10 +5114,12 @@ async function runPBTest() {
       await tick();
       const n12b = rooms21().length,
         m12 = msg21().slice(0, 24);
-      const del12 = n12b === n12 - 1 && /已删除房间/.test(msg21());
+      const r12 = rooms21().find((r) => r.id === rA.id);
+      const del12 =
+        n12b === n12 && !!r12 && !r12.poly && r12.floor && r12.floor.mat === 'oakHerring' && /范围/.test(msg21());
       undoStep();
       await tick();
-      const back12 = rooms21().some((r) => r.id === rA.id && r.floor && r.floor.mat === 'oakHerring');
+      const back12 = rooms21().some((r) => r.id === rA.id && r.poly && r.floor && r.floor.mat === 'oakHerring');
       const v12 = SCHEMA.Project.validate(DOC);
       T(
         'pb-room-delete-undo-valid',
@@ -9102,6 +9117,8 @@ async function runPBTest() {
       const g7 = Object.assign({}, entById(w5.id).geom),
         c7 = (g7.x1 + g7.x2) / 2;
       Q('#wLen').value = '150';
+      Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+      Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
       Q('#wLenApply').click();
       await tick();
       const g7b = entById(w5.id).geom,
@@ -9888,11 +9905,15 @@ async function runPBTest() {
       updateWallBarFromSel();
       const g70 = Object.assign({}, entById(W7.id).geom);
       Q('#wLen').value = '400';
+      Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+      Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
       Q('#wLenApply').click();
       await tick();
       const wider =
         JSON.stringify(entById(W7.id).geom) === JSON.stringify(g70) && /宽不了/.test(Q('#wMsg').textContent);
       Q('#wLen').value = '150';
+      Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
+      Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
       Q('#wLenApply').click();
       await tick();
       const g71 = entById(W7.id).geom;
@@ -11794,7 +11815,10 @@ async function runPBTest() {
         const sofa2 = () => state.items.find((i) => i.uid === sofaUid);
         const gap0 = [bed1().x - sofa1().x, bed2().x - sofa2().x];
         const p0 = JSON.stringify([LAY.other.L1, state.items].map((a) => a.map((i) => [i.x, i.y])));
+        /* S28-05：像真实输入一样派发 input / change（失焦时浏览器会派发 change）—— 以前直接赋值绕过了 change 处理器 */
         Q('#wLen').value = String(Math.round(L0 * 1.25 * 30.48));
+        Q('#wLen').dispatchEvent(new Event('input', { bubbles: true }));
+        Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
         Q('#calBtn').click();
         await tick();
         Q('#calBtn').click();
@@ -18257,6 +18281,874 @@ async function runPBTest() {
         'pb-s28b-clean-exit',
         PLAN_ID === p64Builtin && PLAN_REG.plans.length === p64Plans && curNow() === 'usd',
         'plans ' + p64Plans + '→' + PLAN_REG.plans.length + ' · ' + curNow()
+      );
+    }
+
+    /* ===== 65. S28c 改户型与导入路径的 bug（research/17 §3.5）：长度框提交口径与整图缩放（S28-05）、底图上不画缺省地面 /
+       空白户型画网格与比例尺（S28-21）、示例户型没有原户型图时不自动叠（S28-22）、删除语义（S28-41 a/b/c）、
+       焦点在按钮上按 Enter（S28-40）、六条文案 / 布局（S28-60） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p65Builtin = PLAN_ID,
+        p65Plans = PLAN_REG.plans.length;
+      const kd65 = (k, o, tgt) => {
+        const ev = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}));
+        (tgt || document.body).dispatchEvent(ev);
+        return ev;
+      };
+      const msg65 = () => (Q('#wMsg') || {}).textContent || '';
+      const shown65 = (sel) => {
+        const e = Q(sel);
+        return !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
+      };
+      /* 文档签名按键排序：预览撤回时 `delete r.floor; r.floor = 原值` 会把这个键挪到对象末尾 —— 内容一样、JSON 字节不一样，不算改了 */
+      const canon65 = (v) =>
+        Array.isArray(v)
+          ? v.map(canon65)
+          : v && typeof v === 'object'
+            ? Object.keys(v)
+                .sort()
+                .reduce((o, k) => ((o[k] = canon65(v[k])), o), {})
+            : v;
+      const docSig65 = () => JSON.stringify(canon65(DOC)) + '|' + JSON.stringify(canon65(state.items));
+      const newPlan65 = async () => {
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        Q('#btnPlanNew').click();
+        await tick();
+        return PLAN_ID;
+      };
+      const delPlan65 = async (id) => {
+        if (wallEdit.on) setWallEdit(false);
+        if (typeof mpClose === 'function') mpClose();
+        await tick();
+        if (!PLANS.hasPlan(PLAN_REG, id) || id === p65Builtin) return;
+        if (PLAN_ID !== id) switchPlan(id, true);
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      };
+      const corner65 = () => {
+        const fp = floorPts();
+        return [
+          Math.min.apply(
+            null,
+            fp.map((p) => p[0])
+          ) + 1,
+          Math.min.apply(
+            null,
+            fp.map((p) => p[1])
+          ) + 1,
+        ];
+      };
+      const box65 = (X, Y, W, H) => {
+        const wd = cmToWd(15);
+        const a = pushUserWall(X, Y, X + W, Y, 'w', wd);
+        pushUserWall(X + W, Y, X + W, Y + H, 'w', wd);
+        pushUserWall(X + W, Y + H, X, Y + H, 'w', wd);
+        pushUserWall(X, Y + H, X, Y, 'w', wd);
+        geoChanged();
+        fit2DToContent();
+        return a;
+      };
+      const segLen65 = (id) => {
+        const g = entById(id).geom;
+        return Math.hypot(g.x2 - g.x1, g.y2 - g.y1);
+      };
+
+      /* 65.1 S28-05：长度框失焦不提交（只有回车 / 「改这段」提交）；键入真实长度 → 点「⋯」→ 点整图缩放（两步确认）→ 整张图按比例缩放、一步撤销 */
+      try {
+        const pA = await newPlan65();
+        const [X, Y] = corner65();
+        const w0 = box65(X, Y, 10, 8);
+        enterArea('build');
+        await tick();
+        wallEdit.sel = { kind: 'w', id: w0.id };
+        drawWallEdit();
+        updateWallBarFromSel();
+        await tick();
+        const L0 = segLen65(w0.id);
+        const nW = DOC.walls.length;
+        const box = Q('#wLen');
+        /* 键入（input + change 都派发，跟真实输入一样）→ 失焦（点「⋯」时框会失焦）：这段墙不许变 */
+        box.focus();
+        box.value = String(Math.round(L0 * 1.5 * 30.48));
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+        box.blur();
+        await tick();
+        const Lb = segLen65(w0.id);
+        const kept = Math.abs(Lb - L0) < 1e-6 && box.value === String(Math.round(L0 * 1.5 * 30.48));
+        const u0 = undoRing.length;
+        Q('#calBtn').click();
+        await tick();
+        const armed = Math.abs(segLen65(w0.id) - L0) < 1e-6 && /再点一次/.test(msg65());
+        Q('#calBtn').click();
+        await tick();
+        const k = segLen65(w0.id) / L0;
+        const scaled = Math.abs(k - 1.5) < 0.01 && DOC.walls.length === nW && undoRing.length === u0 + 1;
+        T(
+          'pb-s28c-05-type-then-rescale',
+          kept && armed && scaled,
+          '失焦后墙长 ' +
+            L0.toFixed(3) +
+            '→' +
+            Lb.toFixed(3) +
+            ' 框里还是键入的数=' +
+            kept +
+            ' · 第一下只确认=' +
+            armed +
+            ' · 缩放 ×' +
+            k.toFixed(4) +
+            ' 墙 ' +
+            nW +
+            '→' +
+            DOC.walls.length +
+            ' 撤销 +' +
+            (undoRing.length - u0) +
+            ' · ' +
+            msg65().slice(0, 40)
+        );
+        undoStep();
+        await tick();
+        T('pb-s28c-05-rescale-undo', Math.abs(segLen65(w0.id) - L0) < 1e-6, '撤销后 ' + segLen65(w0.id).toFixed(3));
+        /* 回车提交；Esc = 放弃键入（框回到当前长度、墙不动） */
+        wallEdit.sel = { kind: 'w', id: w0.id };
+        updateWallBarFromSel();
+        box.focus();
+        box.value = String(Math.round(L0 * 30.48) + 40);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        kd65('Escape', {}, box);
+        await tick();
+        const escKept = Math.abs(segLen65(w0.id) - L0) < 1e-6 && Math.abs(+box.value - Math.round(L0 * 30.48)) <= 1;
+        box.focus();
+        box.value = String(Math.round(L0 * 30.48) + 40);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        kd65('Enter', {}, box);
+        await tick();
+        const entered = Math.abs(segLen65(w0.id) * 30.48 - (Math.round(L0 * 30.48) + 40)) < 0.6;
+        T(
+          'pb-s28c-05-enter-commits-esc-reverts',
+          escKept && entered,
+          'Esc 不改且框复原=' +
+            escKept +
+            '（框 ' +
+            box.value +
+            '）· 回车改成 ' +
+            (segLen65(w0.id) * 30.48).toFixed(1) +
+            'cm'
+        );
+        await delPlan65(pA);
+      } catch (e) {
+        T('pb-s28c-05-type-then-rescale', false, 'EXC ' + e.message);
+      }
+
+      /* 65.2 S28-21：空白户型没有墙 = 网格 + 比例尺、不画木纹；导入底图后（没墙 / 描了外墙）都不画缺省地面，只画用户设过的房间地面；
+         对照：没有底图、画了墙 = 缺省地面照画、网格收起 */
+      try {
+        const pB = await newPlan65();
+        build2D();
+        await tick();
+        const lf0 = pbSvg.querySelectorAll('.levelFloor').length;
+        const grid0 = pbSvg.querySelectorAll('#bgGrid line').length;
+        const sbTxt = (Q('#scaleBar text') || {}).textContent || '';
+        const [X, Y] = corner65();
+        box65(X, Y, 10, 8);
+        build2D();
+        await tick();
+        const lfWalls = pbSvg.querySelectorAll('.levelFloor').length;
+        const gridWalls = pbSvg.querySelectorAll('#bgGrid line').length;
+        T(
+          'pb-s28c-21-blank-grid',
+          lf0 === 0 && grid0 >= 10 && /\d/.test(sbTxt) && lfWalls === 1 && gridWalls === 0,
+          '没墙：木纹 ' +
+            lf0 +
+            ' · 网格线 ' +
+            grid0 +
+            ' · 比例尺「' +
+            sbTxt +
+            '」｜画了墙：木纹 ' +
+            lfWalls +
+            ' · 网格线 ' +
+            gridWalls
+        );
+        await delPlan65(pB);
+        /* 底图：一张 700×500 的「扫描件」（白纸 + 几道深色墙线），按 1px = 2cm 导入 */
+        const cv = document.createElement('canvas');
+        cv.width = 700;
+        cv.height = 500;
+        const g = cv.getContext('2d');
+        g.fillStyle = '#f2f0ea';
+        g.fillRect(0, 0, 700, 500);
+        g.strokeStyle = '#555';
+        g.lineWidth = 6;
+        g.strokeRect(60, 60, 580, 380);
+        g.beginPath();
+        g.moveTo(330, 60);
+        g.lineTo(330, 440);
+        g.stroke();
+        const doc = SCHEMA.Project.blankDoc('s28c 底图');
+        doc.baseImage = { data: cv.toDataURL('image/png'), w: 700, h: 500, mPerPx: 0.02, ox: 0, oy: 0, rot: 0 };
+        applyImportedDoc(doc, {
+          unit: 'm',
+          unitMethod: 'measured',
+          extent: { w: 14, h: 10 },
+          counts: { walls: 0, doors: 0, windows: 0, solids: 0, rooms: 0 },
+          warnings: [],
+        });
+        await tick();
+        const pI = PLAN_ID;
+        build2D();
+        await tick();
+        const imgOn = !!pbSvg.querySelector('image');
+        const lfImg0 = pbSvg.querySelectorAll('.levelFloor').length;
+        /* 照着底图描外墙（底图 60..640 × 60..440 px → ft） */
+        const ft = 0.02 / 0.3048;
+        const wd = cmToWd(15);
+        const A = [60 * ft, 60 * ft],
+          B = [640 * ft, 60 * ft],
+          C = [640 * ft, 440 * ft],
+          D = [60 * ft, 440 * ft];
+        pushUserWall(A[0], A[1], B[0], B[1], 'w', wd);
+        pushUserWall(B[0], B[1], C[0], C[1], 'w', wd);
+        pushUserWall(C[0], C[1], D[0], D[1], 'w', wd);
+        pushUserWall(D[0], D[1], A[0], A[1], 'w', wd);
+        geoChanged();
+        await tick();
+        const lfImg1 = [...pbSvg.querySelectorAll('.levelFloor')].filter(
+          (e) => +(e.getAttribute('opacity') == null ? 1 : e.getAttribute('opacity')) > 0.15
+        ).length;
+        const rI = pickRoomAt((A[0] + 330 * ft) / 2, (A[1] + D[1]) / 2);
+        if (rI) {
+          rI.floor = { mat: 'walnut' };
+          geoChanged();
+          await tick();
+        }
+        const roomF = !!rI && !!pbSvg.querySelector('polygon.roomFloor[data-room="' + (rI && rI.id) + '"]');
+        T(
+          'pb-s28c-21-underlay-no-default-floor',
+          imgOn && lfImg0 === 0 && lfImg1 === 0 && roomF,
+          '底图在=' +
+            imgOn +
+            ' · 没墙时缺省地面 ' +
+            lfImg0 +
+            ' · 描了外墙后（不透明度 > 0.15 的）' +
+            lfImg1 +
+            ' · 用户设过的房间地面照画=' +
+            roomF
+        );
+        await delPlan65(pI);
+      } catch (e) {
+        T('pb-s28c-21-blank-grid', false, 'EXC ' + e.message);
+      }
+
+      /* 65.3 S28-22：示例户型没有原户型图（CAL().img 为空）→ 进改户型不自动叠、不出 #underlayNote、底图菜单两项灰掉并写明原因；
+         有原户型图（个人入口）→ 行为不变（自动叠上 + 提示） */
+      try {
+        if (PLAN_ID !== p65Builtin) switchPlan(p65Builtin, true);
+        if (showUnderlay) setUnderlay(false);
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        const hasImg = !!CAL().img;
+        const auto = STORE.get('md_underlayAuto') !== '0';
+        enterArea('build');
+        await tick();
+        const noteOn = shown65('#underlayNote');
+        underlayMenuUI();
+        const bU = Q('#btnUnderlay'),
+          bA = Q('#btnUnderlayAuto');
+        const why = (Q('#underlayNoImg') || {}).textContent || '';
+        let ok, info;
+        if (!hasImg) {
+          ok =
+            !showUnderlay &&
+            !noteOn &&
+            bU.disabled &&
+            bA.disabled &&
+            !bU.classList.contains('on') &&
+            !bA.classList.contains('on') &&
+            /没有原户型图/.test(why) &&
+            (Q('#underlayNoImg') || {}).style.display !== 'none';
+          info =
+            '没有原户型图：叠上=' +
+            showUnderlay +
+            ' · 提示=' +
+            noteOn +
+            ' · 两项灰掉=' +
+            bU.disabled +
+            '/' +
+            bA.disabled +
+            ' · 勾=' +
+            bU.classList.contains('on') +
+            '/' +
+            bA.classList.contains('on') +
+            ' · 原因「' +
+            why +
+            '」';
+        } else {
+          ok = !auto || (showUnderlay && noteOn && !bU.disabled && !bA.disabled);
+          info =
+            '有原户型图（个人入口）：自动叠=' +
+            auto +
+            ' · 叠上=' +
+            showUnderlay +
+            ' · 提示=' +
+            noteOn +
+            ' · 可点=' +
+            !bU.disabled;
+        }
+        T('pb-s28c-22-no-false-underlay', ok, info);
+        if (showUnderlay) setUnderlay(false);
+        underlayNoteUI(false);
+        setWallEdit(false);
+        await tick();
+      } catch (e) {
+        T('pb-s28c-22-no-false-underlay', false, 'EXC ' + e.message);
+      }
+
+      /* 65.4 S28-41 (a)：改户型里删房间范围只清 poly，装修字段与名字留着、重新识别全部回来；没名字没装修的用户房间照旧整条删 */
+      try {
+        const pR = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 12, 9);
+        await tick();
+        const r = pickRoomAt(X + 6, Y + 4.5);
+        r.label = '书房';
+        r.floor = { mat: 'walnut' };
+        r.wallColor = '#4f604f';
+        r.base = { c: 'door', h: 12 };
+        r.hw = 'brass';
+        r.wains = { st: 'panel', h: 90, c: '#f7f6f2' };
+        r.ceil = 'wall';
+        geoChanged();
+        enterArea('build');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        const u0 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        const r1 = effRooms().find((x) => x.id === r.id);
+        const kept =
+          !!r1 &&
+          !r1.poly &&
+          r1.label === '书房' &&
+          r1.floor &&
+          r1.floor.mat === 'walnut' &&
+          r1.wallColor === '#4f604f' &&
+          r1.base &&
+          r1.hw === 'brass' &&
+          r1.wains &&
+          r1.ceil === 'wall' &&
+          undoRing.length === u0 + 1;
+        const m1 = msg65();
+        const back = pickRoomAt(X + 6, Y + 4.5);
+        const backOk =
+          !!back &&
+          back.id === r.id &&
+          !!back.poly &&
+          back.floor &&
+          back.floor.mat === 'walnut' &&
+          back.base &&
+          back.hw === 'brass';
+        /* 对照：没名字、没装修的用户房间 = 整条删（与以前一样，不留空壳） */
+        box65(X + 14, Y, 6, 6);
+        await tick();
+        const bare = pickRoomAt(X + 17, Y + 3);
+        wallEdit.sel = { kind: 'room', id: bare.id };
+        updateWallBarFromSel();
+        kd65('Delete');
+        await tick();
+        const bareGone = !effRooms().some((x) => x.id === bare.id);
+        T(
+          'pb-s28c-41a-room-delete-keeps-finish',
+          kept && /范围/.test(m1) && backOk && bareGone,
+          '删范围后：' +
+            JSON.stringify(
+              r1 ? { poly: !!r1.poly, label: r1.label, floor: r1.floor, base: r1.base, hw: r1.hw, ceil: r1.ceil } : null
+            ) +
+            ' · 提示「' +
+            m1.slice(0, 40) +
+            '」· 重新识别回来=' +
+            backOk +
+            ' · 空房间整条删=' +
+            bareGone
+        );
+        /* 装修的检视面板：「清除这个房间的装修」一次清全、一步撤销 */
+        enterArea('deco');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: r.id };
+        drawWallEdit();
+        updateWallBarFromSel();
+        await tick();
+        const clr = Q('#rmDecoClear');
+        const clrShown = shown65('#rmDecoClear');
+        const u1 = undoRing.length;
+        if (clr) clr.click();
+        await tick();
+        const rc = effRooms().find((x) => x.id === r.id);
+        const cleared =
+          !!rc &&
+          !!rc.poly &&
+          !rc.floor &&
+          !rc.wallColor &&
+          !rc.base &&
+          !rc.hw &&
+          !rc.wains &&
+          !rc.ceil &&
+          rc.label === '书房' &&
+          undoRing.length === u1 + 1;
+        undoStep();
+        await tick();
+        const rcu = effRooms().find((x) => x.id === r.id);
+        const undone = !!rcu && rcu.floor && rcu.floor.mat === 'walnut' && rcu.hw === 'brass';
+        T(
+          'pb-s28c-41a-deco-clear-room',
+          clrShown && cleared && undone,
+          '按钮看得见=' + clrShown + ' · 清全且一步=' + cleared + ' · 撤销回来=' + undone
+        );
+        /* 选择器开着：焦点在 body / 材质格子上按 Backspace = 只关选择器，房间范围与装修都不动、撤销环不变；
+           装修里选中房间按 Delete（选择器关着）= 不删并说明 */
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        await tick();
+        Q('#mrFloor').click();
+        await tick();
+        const open1 = Q('#matPicker').style.display !== 'none';
+        if (document.activeElement) document.activeElement.blur();
+        const sig0 = docSig65(),
+          u2 = undoRing.length;
+        kd65('Backspace');
+        await tick();
+        const p1 = Q('#matPicker').style.display === 'none' && docSig65() === sig0 && undoRing.length === u2;
+        Q('#mrFloor').click();
+        await tick();
+        const cell = Q('#mpBody .mpGrid button');
+        if (cell) cell.focus();
+        kd65('Backspace', {}, cell || document.body);
+        await tick();
+        const p2 = Q('#matPicker').style.display === 'none' && docSig65() === sig0 && undoRing.length === u2;
+        if (document.activeElement) document.activeElement.blur();
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        kd65('Delete');
+        await tick();
+        const p3 = docSig65() === sig0 && undoRing.length === u2 && /装修/.test(msg65());
+        T(
+          'pb-s28c-41a-picker-backspace-closes',
+          open1 && p1 && p2 && p3,
+          '选择器开=' +
+            open1 +
+            ' · body 上 Backspace 只关=' +
+            p1 +
+            ' · 格子上 Backspace 只关=' +
+            p2 +
+            ' · 装修里 Delete 不删=' +
+            p3 +
+            '「' +
+            msg65().slice(0, 30) +
+            '」'
+        );
+        if (typeof mpClose === 'function') mpClose();
+        await delPlan65(pR);
+      } catch (e) {
+        T('pb-s28c-41a-room-delete-keeps-finish', false, 'EXC ' + e.message);
+      }
+
+      /* 65.5 S28-41 (b)：「加门」在实墙上自动开出的门洞，删门时一起封上（一步撤销）；旧档的门没有关联记录 → 只提示，不自动封 */
+      try {
+        const pD = await newPlan65();
+        const [X, Y] = corner65();
+        const w0 = box65(X, Y, 12, 9);
+        await tick();
+        enterArea('build');
+        await tick();
+        const nW0 = DOC.walls.length;
+        const d1 = insertDoorAt([X + 6, Y]);
+        await tick();
+        const nW1 = DOC.walls.length,
+          nOpen1 = DOC.walls.filter((e) => e.kind === 'opening' || KIND2T[e.kind] === 'd').length;
+        wallEdit.sel = { kind: 'door', id: d1.id };
+        updateWallBarFromSel();
+        const u0 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        const nOpen2 = DOC.walls.filter((e) => KIND2T[e.kind] === 'd').length;
+        const sealed =
+          !DOC.doors.some((d) => d.id === d1.id) &&
+          nOpen2 === 0 &&
+          DOC.walls.length === nW0 &&
+          undoRing.length === u0 + 1;
+        const totalLen = DOC.walls
+          .filter((e) => Math.abs(e.geom.y1 - Y) < 1e-6 && Math.abs(e.geom.y2 - Y) < 1e-6)
+          .reduce((a, e) => a + segLen65(e.id), 0);
+        const m1 = msg65();
+        undoStep();
+        await tick();
+        const undone = DOC.doors.some((d) => d.id === d1.id) && DOC.walls.length === nW1;
+        /* 旧档：同一扇门去掉关联记录（模拟 S28c 之前存的档）→ 删门只删门，门洞留着并说出来 */
+        const dOld = DOC.doors.find((d) => d.id === d1.id);
+        delete dOld.hole;
+        wallEdit.sel = { kind: 'door', id: d1.id };
+        updateWallBarFromSel();
+        kd65('Delete');
+        await tick();
+        const oldKept =
+          !DOC.doors.some((d) => d.id === d1.id) && DOC.walls.filter((e) => KIND2T[e.kind] === 'd').length === 1;
+        const m2 = msg65();
+        T(
+          'pb-s28c-41b-door-hole-sealed',
+          nOpen1 === 1 &&
+            sealed &&
+            Math.abs(totalLen - 12) < 0.01 &&
+            /封/.test(m1) &&
+            undone &&
+            oldKept &&
+            /门洞/.test(m2),
+          '开洞后门洞 ' +
+            nOpen1 +
+            ' · 删门：封上=' +
+            sealed +
+            '（墙 ' +
+            nW0 +
+            '→' +
+            nW1 +
+            '→' +
+            DOC.walls.length +
+            ' · 上墙总长 ' +
+            totalLen.toFixed(3) +
+            '）「' +
+            m1.slice(0, 30) +
+            '」· 撤销=' +
+            undone +
+            ' · 旧档只删门=' +
+            oldKept +
+            '「' +
+            m2.slice(0, 40) +
+            '」'
+        );
+        void w0;
+        await delPlan65(pD);
+      } catch (e) {
+        T('pb-s28c-41b-door-hole-sealed', false, 'EXC ' + e.message);
+      }
+
+      /* 65.6 S28-41 (c) + 通则：自带厨房按 Delete 如实说删不了、撤销环不变；selAlive 认得的每种对象按 Delete 都不留下无效的撤销步 */
+      try {
+        if (PLAN_ID !== p65Builtin) switchPlan(p65Builtin, true);
+        await tick();
+        let kitOk = true,
+          kitInfo = '这份户型没有自带厨房（跳过）';
+        if (kitchenPolys().length) {
+          enterArea('deco');
+          await tick();
+          wallEdit.sel = { kind: 'kitchen', id: 'kitchen' };
+          updateWallBarFromSel();
+          const sig = docSig65(),
+            u = undoRing.length;
+          kd65('Delete');
+          await tick();
+          kitOk = docSig65() === sig && undoRing.length === u && !/已删除/.test(msg65()) && /删不了/.test(msg65());
+          kitInfo =
+            '文档不变=' +
+            (docSig65() === sig) +
+            ' · 撤销 +' +
+            (undoRing.length - u) +
+            ' · 「' +
+            msg65().slice(0, 40) +
+            '」';
+          setWallEdit(false);
+          await tick();
+        }
+        T('pb-s28c-41c-kitchen-delete-honest', kitOk, kitInfo);
+        /* 通则：在一份空白户型里把每种对象都摆一个，逐个选中按 Delete：撤销环长了就必须真的改了文档 */
+        const pK = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 14, 10);
+        await tick();
+        const winE = pushUserWindow(X + 3, Y + 10, X + 6, Y + 10, cmToWd(15));
+        const solid = pushUserPoly([
+          [X + 1, Y + 1],
+          [X + 2, Y + 1],
+          [X + 2, Y + 2],
+          [X + 1, Y + 2],
+        ]);
+        const fx = pushUserFixture('toilet', X + 10, Y + 1.2, 0);
+        const run = pushUserRun(
+          [
+            [X + 4, Y + 0.4],
+            [X + 8, Y + 0.4],
+          ],
+          2,
+          3
+        );
+        geoChanged();
+        const ol = pushUserOutlet(pointSnap(X + 0.3, Y + 6, 'std', 'auto'), 'std', 1, null);
+        const st = pushUserStair(
+          [
+            [X + 9, Y + 4],
+            [X + 9, Y + 9],
+          ],
+          3
+        );
+        geoChanged();
+        const room = pickRoomAt(X + 4, Y + 6);
+        if (room) {
+          room.floor = { mat: 'walnut' };
+          room.label = '客厅';
+        }
+        enterArea('deco');
+        await tick();
+        const z = addDivider([X + 7, Y], [X + 7, Y + 10]);
+        setWallEdit(false);
+        await tick();
+        const dWall = DOC.walls.find((e) => e.src === 'user' && KIND2T[e.kind] === 'w');
+        const doorE = insertDoorAt([X + 0.0, Y + 3]);
+        const cases = [
+          ['build', { kind: 'w', id: dWall && dWall.id }],
+          ['build', { kind: 'w', id: winE && winE.id }],
+          ['build', { kind: 'door', id: doorE && doorE.id }],
+          ['build', { kind: 'p', id: solid && solid.id }],
+          ['build', { kind: 'fx', id: fx && fx.id }],
+          ['build', { kind: 'run', id: run && run.id }],
+          ['build', { kind: 'outlet', id: ol && ol.id }],
+          ['build', { kind: 'stair', id: st && st.id }],
+          ['build', { kind: 'room', id: room && room.id }],
+          ['deco', { kind: 'room', id: room && room.id }],
+          ['deco', { kind: 'zone', id: z && z.id }],
+          ['deco', { kind: 'fx', id: fx && fx.id }],
+        ];
+        const bad = [];
+        let ran = 0;
+        for (const [area, sel] of cases) {
+          if (!sel.id) {
+            bad.push(sel.kind + '：没摆出来');
+            continue;
+          }
+          enterArea(area);
+          await tick();
+          wallEdit.sel = sel;
+          updateWallBarFromSel();
+          if (!wallEdit.sel) {
+            bad.push(area + '/' + sel.kind + '：选不中');
+            continue;
+          }
+          const s0 = docSig65(),
+            u0 = undoRing.length;
+          kd65('Delete');
+          await tick();
+          ran++;
+          if (undoRing.length > u0 && docSig65() === s0)
+            bad.push(area + '/' + sel.kind + '：撤销 +' + (undoRing.length - u0) + ' 而文档没变');
+          if (undoRing.length > u0) {
+            undoStep();
+            await tick();
+          }
+        }
+        /* 单面墙（装修里选中一面墙按 Delete） */
+        if (room && room.poly) {
+          enterArea('deco');
+          await tick();
+          const e0 = roomFaceList(room)[0];
+          if (e0) {
+            wallEdit.sel = {
+              kind: 'face',
+              id: room.id + '#' + e0.a.join() + '|' + e0.b.join(),
+              room: room.id,
+              a: e0.a,
+              b: e0.b,
+            };
+            updateWallBarFromSel();
+            const s0 = docSig65(),
+              u0 = undoRing.length;
+            kd65('Delete');
+            await tick();
+            ran++;
+            if (undoRing.length > u0 && docSig65() === s0)
+              bad.push('deco/face：撤销 +' + (undoRing.length - u0) + ' 而文档没变');
+          }
+        }
+        T(
+          'pb-s28c-41-no-dead-undo-step',
+          bad.length === 0 && ran >= 12,
+          '试了 ' + ran + ' 种 · ' + (bad.join(' / ') || '都没有无效步')
+        );
+        await delPlan65(pK);
+      } catch (e) {
+        T('pb-s28c-41-no-dead-undo-step', false, 'EXC ' + e.message);
+      }
+
+      /* 65.7 S28-40：装修 / 改户型的 2D 里，焦点在房间行 / 材质行 / 材质格子 / ⋯ / 文件 ▾ / 完成 上按 Enter 不被吃掉（浏览器照常激活）；
+         对照：画墙过程中按回车仍是结束这条线（哪怕焦点在按钮上） */
+      try {
+        const pE = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 12, 9);
+        await tick();
+        const r = pickRoomAt(X + 6, Y + 4.5);
+        enterArea('deco');
+        await tick();
+        const res = {};
+        const tryEnter = (name, el) => {
+          if (!el) {
+            res[name] = 'missing';
+            return;
+          }
+          el.focus();
+          const ev = kd65('Enter', {}, el);
+          res[name] = ev.defaultPrevented ? 'eaten' : 'ok';
+        };
+        decoPanelUI();
+        tryEnter('房间行', Q('#dpRooms .roomRow'));
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        await tick();
+        tryEnter('材质行', Q('#mrFloor'));
+        Q('#mrFloor').click();
+        await tick();
+        tryEnter('材质格子', Q('#mpBody .mpGrid button'));
+        mpClose();
+        enterArea('build');
+        await tick();
+        tryEnter('⋯', Q('#wMoreBtn'));
+        tryEnter('文件 ▾', Q('#btnMore'));
+        tryEnter('完成', Q('#wDone'));
+        if (document.activeElement) document.activeElement.blur();
+        /* 对照：画墙中（两点），焦点在「完成」上按回车 = 结束这条线 */
+        await setTool('wall');
+        const nW = DOC.walls.length;
+        wallEdit.drawPts = [
+          [X + 2, Y + 2],
+          [X + 5, Y + 2],
+        ];
+        Q('#wDone').focus();
+        const evD = kd65('Enter', {}, Q('#wDone'));
+        await tick();
+        const ended =
+          DOC.walls.length === nW + 1 && wallEdit.drawPts.length === 0 && evD.defaultPrevented && wallEdit.on;
+        T(
+          'pb-s28c-40-enter-on-controls',
+          Object.values(res).every((v) => v === 'ok') && ended,
+          Object.entries(res)
+            .map(([k, v]) => k + '=' + v)
+            .join(' · ') +
+            ' ｜ 画墙中回车结束这条线=' +
+            ended
+        );
+        await delPlan65(pE);
+      } catch (e) {
+        T('pb-s28c-40-enter-on-controls', false, 'EXC ' + e.message);
+      }
+
+      /* 65.8 S28-60 六条文案 / 布局 */
+      try {
+        const pF = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 12, 9);
+        await tick();
+        pickRoomAt(X + 6, Y + 4.5);
+        /* ① 加窗失败：说「右边」 */
+        enterArea('build');
+        await tick();
+        const w0v = Q('#waW').value;
+        Q('#waW').value = '5';
+        insertWindowAt([X + 6, Y]);
+        const m1 = msg65();
+        Q('#waW').value = w0v;
+        const c1 = /右边/.test(m1) && !/上面的/.test(m1);
+        /* ② 提示行的复制键按平台写 */
+        setWallEdit(false);
+        await tick();
+        const plat = (p) => Object.defineProperty(navigator, 'platform', { get: () => p, configurable: true });
+        plat('Linux x86_64');
+        setView('2d');
+        const hLin = Q('#hint').textContent;
+        plat('MacIntel');
+        setView('2d');
+        const hMac = Q('#hint').textContent;
+        delete navigator.platform;
+        setView('2d');
+        const c2 = /Ctrl\+D/.test(hLin) && !/⌘D/.test(hLin) && /⌘D/.test(hMac);
+        /* ③ 装修空闲（什么都没选）：装修自己的提示，不是「房间范围」工具的说明 */
+        enterArea('deco');
+        await tick();
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        const m3 = msg65();
+        const c3 = /点地面/.test(m3) && !/自动识别/.test(m3);
+        /* ④ 装修里 ⌘V / ⌘D 被拒：说「装修时」 */
+        kd65('v', { metaKey: true });
+        const m4a = msg65();
+        kd65('d', { metaKey: true });
+        const m4b = msg65();
+        const c4 = /装修时/.test(m4a) && /装修时/.test(m4b) && !/改户型时/.test(m4a + m4b);
+        /* ⑤ 3D 里进改户型：「改户型的工具在 2D 平面里」 */
+        setWallEdit(false);
+        await tick();
+        setView('doll');
+        await wait3D();
+        enterArea('build');
+        await tick();
+        const m5 = msg65();
+        const c5 = /改户型的工具在 2D 平面里/.test(m5);
+        setWallEdit(false);
+        setView('2d');
+        await tick();
+        /* ⑥ 摆家具的 2D 里切楼层（PageDown）：#wMsg 不显示、不和 #hint 叠 */
+        enterArea('build');
+        await tick();
+        addLevelUI('above');
+        await tick();
+        {
+          const top = LV.sortedLevels(DOC).slice(-1)[0];
+          if (top && top.id !== curLevelId()) switchLevel(top.id, true);
+        }
+        await tick();
+        setWallEdit(false);
+        await tick();
+        const lv0 = curLevelId();
+        kd65('PageDown');
+        await tick();
+        const moved = curLevelId() !== lv0;
+        const wm = Q('#wMsg');
+        const wmShown = getComputedStyle(wm).display !== 'none' && wm.getClientRects().length > 0;
+        const hr = Q('#hint').getBoundingClientRect(),
+          wr = wm.getBoundingClientRect();
+        const overlap = wmShown && wr.left < hr.right && wr.right > hr.left && wr.top < hr.bottom && wr.bottom > hr.top;
+        const c6 = moved && !wmShown && !overlap;
+        T('pb-s28c-60a-window-fail-right', c1, '「' + m1.slice(0, 50) + '」');
+        T('pb-s28c-60b-hint-mod-key', c2, 'Linux「' + hLin.slice(0, 40) + '」· Mac「' + hMac.slice(0, 40) + '」');
+        T('pb-s28c-60c-deco-idle-hint', c3, '「' + m3.slice(0, 50) + '」');
+        T('pb-s28c-60d-deco-clip-refusal', c4, '⌘V「' + m4a.slice(0, 30) + '」· ⌘D「' + m4b.slice(0, 30) + '」');
+        T('pb-s28c-60e-build-in-3d', c5, '「' + m5.slice(0, 40) + '」');
+        T(
+          'pb-s28c-60f-pagedown-no-wmsg',
+          c6,
+          '切层=' +
+            moved +
+            ' · #wMsg 显示=' +
+            wmShown +
+            '「' +
+            wm.textContent.slice(0, 30) +
+            '」· 与 #hint 重叠=' +
+            overlap
+        );
+        await delPlan65(pF);
+      } catch (e) {
+        T('pb-s28c-60a-window-fail-right', false, 'EXC ' + e.message);
+      }
+
+      if (wallEdit.on) setWallEdit(false);
+      if (PLAN_ID !== p65Builtin) switchPlan(p65Builtin, true);
+      await tick();
+      T(
+        'pb-s28c-clean-exit',
+        PLAN_ID === p65Builtin && PLAN_REG.plans.length === p65Plans,
+        'plans ' + p65Plans + '→' + PLAN_REG.plans.length
       );
     }
 

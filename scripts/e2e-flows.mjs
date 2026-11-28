@@ -969,9 +969,49 @@ export const FLOWS = [
         JSON.stringify(after)
       );
 
-      await t.step('清除：选中这间 → Delete（内置 / 导入的房间只清轮廓与地板，名字留着）');
+      await t.step(
+        '删范围：选中这间 → Delete（S28-41：只清轮廓，名字与地板留着）→ 再点一下 = 轮廓回来、地板还是人字拼'
+      );
       await t.click('#btnWallEdit');
       await t.waitFor(`wallEdit.on`, 5000, 'wallEdit.on');
+      await t.click('#wtoolSeg button[data-t="room"]');
+      await t.click(await t.planPoint(spot.p[0], spot.p[1]));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='room'`, 6000, '选中房间');
+      await t.key('Delete', 'Delete', 46);
+      await t.waitFor(
+        `(()=>{const r=(DOC.rooms||[]).find(x=>x.id===${JSON.stringify(r.id)});return !!r && !r.poly;})()`,
+        6000,
+        '轮廓清掉'
+      );
+      const kept = await t.eval(
+        `(()=>{const r=(DOC.rooms||[]).find(x=>x.id===${JSON.stringify(r.id)});return {mat:r&&r.floor&&r.floor.mat, msg:document.querySelector('#wMsg').textContent};})()`
+      );
+      t.assert(
+        'room-range-cleared',
+        kept.mat === 'oakHerring' && /范围/.test(kept.msg),
+        `地板 ${kept.mat} · 「${kept.msg.slice(0, 40)}」`
+      );
+      await t.click(await t.planPoint(spot.p[0], spot.p[1]));
+      await t.waitFor(
+        `(()=>{const r=(DOC.rooms||[]).find(x=>x.id===${JSON.stringify(r.id)});return !!r && !!r.poly && r.floor && r.floor.mat==='oakHerring';})()`,
+        6000,
+        '再点一下轮廓回来、地板还在'
+      );
+      t.assert('room-range-back', true, '重新识别：轮廓回来，人字拼还在');
+
+      await t.step('清除：装修 →「清除这个房间的装修」→ 改户型里 Delete 删范围');
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      await t.click(await t.planPoint(spot.p[0], spot.p[1]));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='room'`, 6000, '装修里选中房间');
+      await t.click('#rmDecoClear');
+      await t.waitFor(
+        `(()=>{const r=(DOC.rooms||[]).find(x=>x.id===${JSON.stringify(r.id)});return !!r && !r.floor;})()`,
+        6000,
+        '装修清掉'
+      );
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='build'`, 5000, '回改户型');
       await t.click('#wtoolSeg button[data-t="room"]');
       await t.click(await t.planPoint(spot.p[0], spot.p[1]));
       await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='room'`, 6000, '选中房间');
@@ -981,7 +1021,7 @@ export const FLOWS = [
         6000,
         '清掉了'
       );
-      t.assert('room-cleared', true, '轮廓与地板已清除');
+      t.assert('room-cleared', true, '装修与轮廓都已清除');
       await t.click('#wDone');
     },
   },
@@ -2264,6 +2304,138 @@ export const FLOWS = [
       await t.click('#btnPlanDel');
       await t.waitFor(`PLAN_ID===BUILTIN_PLAN_ID`, 8000, '删完切回内置');
       t.assert('aw-cleaned', true, '回到内置户型');
+    },
+  },
+
+  {
+    name: 's28c-length-enter',
+    title:
+      'S28c 改户型：空白户型画一圈墙 → 选中一段 → 真键盘在「长度」里打真实长度 → 真鼠标点「⋯」（这段墙不许先被改掉）→ 点「按选中这段的真实长度缩放整张图…」两次 → 整张图按比例缩放、构件数不变、Ctrl+Z 一步回去 → 焦点停在「⋯」/ 房间行 / 材质行 / 材质格子 / 「完成」上按真回车都能激活 → 删户型',
+    run: async (t) => {
+      await t.step('新建空白户型，真鼠标画一圈墙');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '切到空白户型');
+      const cv = await t.eval(
+        `(()=>{const P=floorPts();let x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;` +
+          `for(const q of P){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);x2=Math.max(x2,q[0]);y2=Math.max(y2,q[1]);}` +
+          `return {x1,y1,x2,y2};})()`
+      );
+      const A = [cv.x1 + 1, cv.y1 + 1],
+        B = [cv.x2 - 1, cv.y1 + 1],
+        C = [cv.x2 - 1, cv.y2 - 1],
+        D = [cv.x1 + 1, cv.y2 - 1];
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进入编辑');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      await t.eval(`document.querySelector('#wType').value='w'`);
+      for (const [p, q] of [
+        [A, B],
+        [B, C],
+        [C, D],
+        [D, A],
+      ]) {
+        await t.click(await t.planPoint(p[0], p[1]));
+        await t.click(await t.planPoint(q[0], q[1]));
+        await t.key('Enter', 'Enter', 13);
+        await t.waitFor(`wallEdit.drawPts.length===0`, 6000, '这段提交');
+      }
+      const nW = await t.eval(`DOC.walls.length`);
+      t.assert('s28c-walls-drawn', nW === 4, `画了 ${nW} 段墙`);
+
+      await t.step('选中上墙 → 真键盘在「长度」里打真实长度 → 真鼠标点「⋯」');
+      await t.click('#wtoolSeg button[data-t="select"]');
+      await t.waitFor(`wallEdit.tool==='select'`, 5000, 'tool=select');
+      const top = await t.eval(
+        `(()=>{const y=${A[1]};const w=DOC.walls.find(e=>Math.abs(e.geom.y1-y)<0.3&&Math.abs(e.geom.y2-y)<0.3);` +
+          `const g=w.geom;return {id:w.id,mx:(g.x1+g.x2)/2,my:(g.y1+g.y2)/2,L:Math.hypot(g.x2-g.x1,g.y2-g.y1)};})()`
+      );
+      await t.click(await t.planPoint(top.mx, top.my));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.id===${JSON.stringify(top.id)}`, 6000, '选中上墙');
+      const want = Math.round(top.L * 1.25 * 30.48);
+      await t.type('#wLen', String(want));
+      await t.click('#wMoreBtn');
+      await t.waitFor(`getComputedStyle(document.querySelector('#wMoreMenu')).display!=='none'`, 5000, '「⋯」菜单打开');
+      const afterMore = await t.eval(
+        `(()=>{const g=entById(${JSON.stringify(top.id)}).geom;return {L:Math.hypot(g.x2-g.x1,g.y2-g.y1), box:document.querySelector('#wLen').value, undo:undoRing.length};})()`
+      );
+      t.assert(
+        's28c-05-blur-no-commit',
+        Math.abs(afterMore.L - top.L) < 1e-6 && afterMore.box === String(want),
+        `点「⋯」之后墙长 ${(top.L * 30.48).toFixed(1)} → ${(afterMore.L * 30.48).toFixed(1)}cm · 框里 ${afterMore.box}`
+      );
+
+      await t.step('点「按选中这段的真实长度缩放整张图…」两次（第一次只确认）');
+      await t.click('#calBtn');
+      const arm = await t.eval(`document.querySelector('#wMsg').textContent`);
+      await t.click('#calBtn');
+      await t.waitFor(`/整图已按/.test(document.querySelector('#wMsg').textContent)`, 6000, '缩放完成');
+      const sc = await t.eval(
+        `(()=>{const g=entById(${JSON.stringify(top.id)}).geom;return {L:Math.hypot(g.x2-g.x1,g.y2-g.y1), n:DOC.walls.length, undo:undoRing.length, msg:document.querySelector('#wMsg').textContent};})()`
+      );
+      const k = sc.L / top.L;
+      t.assert(
+        's28c-05-rescaled',
+        /再点一次/.test(arm) && Math.abs(sc.L * 30.48 - want) < 0.6 && sc.n === nW && sc.undo === afterMore.undo + 1,
+        `第一次「${arm.slice(0, 24)}」· 缩放 ×${k.toFixed(4)} · 墙 ${nW}→${sc.n} · 撤销 +${sc.undo - afterMore.undo} · ${sc.msg.slice(0, 30)}`
+      );
+      await t.shot('s28c-rescaled');
+      await t.key('z', 'KeyZ', 90, 2);
+      await t.waitFor(
+        `(()=>{const g=entById(${JSON.stringify(top.id)}).geom;return Math.abs(Math.hypot(g.x2-g.x1,g.y2-g.y1)-${top.L})<1e-6;})()`,
+        6000,
+        'Ctrl+Z 回到缩放前'
+      );
+      t.assert('s28c-05-undo', true, 'Ctrl+Z 一步回到缩放前');
+
+      await t.step('焦点停在按钮上按真回车：「⋯」打开菜单');
+      /* 前提：「⋯」菜单是关着的（上一步点缩放时它开着；按钮是开关，回车 = 再点一下） */
+      await t.eval(
+        `(closeMenus(), document.activeElement&&document.activeElement.blur(), document.querySelector('#wMoreBtn').focus())`
+      );
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`getComputedStyle(document.querySelector('#wMoreMenu')).display!=='none'`, 4000, '回车打开「⋯」');
+      t.assert('s28c-40-enter-more', true, '焦点在「⋯」上回车 = 打开菜单');
+      await t.key('Escape', 'Escape', 27);
+
+      await t.step('识别一个房间 → 装修：房间行 / 材质行 / 材质格子上按真回车');
+      await t.click('#wtoolSeg button[data-t="room"]');
+      await t.click(await t.planPoint((A[0] + C[0]) / 2, (A[1] + C[1]) / 2));
+      await t.waitFor(`(DOC.rooms||[]).some(r=>r.poly)`, 6000, '识别出房间');
+      const rid = await t.eval(`DOC.rooms.find(r=>r.poly).id`);
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
+      await t.eval(`(wallEdit.sel=null, updateWallBarFromSel(), document.querySelector('#dpRooms .roomRow').focus())`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='room'`, 4000, '回车选中房间');
+      await t.eval(`document.querySelector('#mrFloor').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`document.querySelector('#matPicker').style.display!=='none'`, 4000, '回车打开地面选择器');
+      const cellId = await t.eval(
+        `(()=>{const b=[...document.querySelectorAll('#mpBody .mpGrid button')].find(x=>x.dataset.id&&x.dataset.id!=='oakSmoke'&&x.offsetParent);if(!b)return null;b.focus();return b.dataset.id;})()`
+      );
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(
+        `(()=>{const r=DOC.rooms.find(x=>x.id===${JSON.stringify(rid)});return !!(r&&r.floor&&r.floor.mat===${JSON.stringify(cellId)});})()`,
+        4000,
+        '回车选定这种地面'
+      );
+      t.assert('s28c-40-enter-deco', !!cellId, `房间行 → 选中 · 材质行 → 选择器 · 格子「${cellId}」→ 写进房间`);
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`document.querySelector('#matPicker').style.display==='none'`, 4000, 'Esc 关选择器');
+
+      await t.step('焦点停在「完成」上按真回车 = 回到摆家具');
+      await t.eval(`document.querySelector('#wDone').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`!wallEdit.on`, 4000, '回车 = 完成');
+      t.assert('s28c-40-enter-done', true, '焦点在「完成」上回车 = 回到摆家具');
+
+      await t.step('清除：删掉这份户型（两步）');
+      await ensureProTools(t);
+      await t.click('#btnPlanDel');
+      await t.click('#btnPlanDel');
+      await t.waitFor(`PLAN_ID===BUILTIN_PLAN_ID`, 8000, '删完切回内置');
     },
   },
 
