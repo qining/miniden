@@ -19142,6 +19142,151 @@ async function runPBTest() {
         T('pb-s28c-60a-window-fail-right', false, 'EXC ' + e.message);
       }
 
+      /* 65.9 S28c 复核第 1 轮：R1-01 删完范围的用户房间再按 Delete 整个删掉（选中留在它身上）· R1-02 删窗提示按平台写撤销键 ·
+         R1-03 导入户型的底图菜单写对原因 · 装修拒删房间时把「清除这个房间的装修」滚进视野 */
+      try {
+        const pV = await newPlan65();
+        const [X, Y] = corner65();
+        box65(X, Y, 12, 9);
+        await tick();
+        const r = pickRoomAt(X + 6, Y + 4.5);
+        r.label = '书房';
+        r.floor = { mat: 'walnut' };
+        geoChanged();
+        /* R1-01 */
+        enterArea('build');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: r.id };
+        updateWallBarFromSel();
+        const u0 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        const m1 = msg65();
+        const selKept = !!wallEdit.sel && wallEdit.sel.kind === 'room' && wallEdit.sel.id === r.id;
+        const delTxt = (Q('#wDelete') || {}).textContent || '';
+        const r1 = effRooms().find((x) => x.id === r.id);
+        kd65('Delete');
+        await tick();
+        const m2 = msg65();
+        const gone = !effRooms().some((x) => x.id === r.id);
+        const u2 = undoRing.length;
+        undoStep();
+        await tick();
+        const rb = effRooms().find((x) => x.id === r.id);
+        const c1 =
+          !!r1 &&
+          !r1.poly &&
+          r1.label === '书房' &&
+          selKept &&
+          /再按一次 Delete/.test(m1) &&
+          !/范围/.test(delTxt) &&
+          gone &&
+          /已删除房间/.test(m2) &&
+          u2 === u0 + 2 &&
+          !!rb &&
+          !rb.poly &&
+          rb.label === '书房' &&
+          !!rb.floor;
+        T(
+          'pb-s28c-r1-01-user-room-second-delete',
+          c1,
+          '第一次「' +
+            m1.slice(0, 30) +
+            '」· 选中留着=' +
+            selKept +
+            ' · 删除钮「' +
+            delTxt.trim() +
+            '」· 第二次「' +
+            m2.slice(0, 24) +
+            '」整条删=' +
+            gone +
+            ' · 撤销 +' +
+            (u2 - u0) +
+            ' · 撤一步回来=' +
+            !!rb
+        );
+        /* R1-02：删开在墙上的窗 —— 提示里的撤销键按平台写 */
+        const plat = (p) => Object.defineProperty(navigator, 'platform', { get: () => p, configurable: true });
+        const delWin = (at, p) => {
+          insertWindowAt(at);
+          const sw = wallEdit.sel;
+          plat(p);
+          if (sw && sw.kind === 'w') kd65('Delete');
+          const m = msg65();
+          delete navigator.platform;
+          return (sw && sw.kind === 'w' ? '' : '（没加上窗）') + m;
+        };
+        const wLin = delWin([X + 3, Y], 'Linux x86_64');
+        const wMac = delWin([X + 9, Y], 'MacIntel');
+        const c2 =
+          /已删除窗/.test(wLin) && /Ctrl\+Z/.test(wLin) && !/⌘Z/.test(wLin) && /⌘Z/.test(wMac) && !/Ctrl\+Z/.test(wMac);
+        T(
+          'pb-s28c-r1-02-window-delete-mod-key',
+          c2,
+          'Linux「' + wLin.slice(0, 36) + '」· Mac「' + wMac.slice(0, 36) + '」'
+        );
+        /* R1-03：导入户型的底图菜单（标志位临时置上，只读菜单文案） */
+        const im0 = DOC.imported,
+          bi0 = DOC.baseImage;
+        DOC.imported = true;
+        DOC.baseImage = { fake: 1 };
+        underlayMenuUI();
+        const whyImg = (Q('#underlayNoImg') || {}).textContent || '';
+        delete DOC.baseImage;
+        const pib0 = window.planIsBlank;
+        window.planIsBlank = () => false; /* 当成导入的 CAD 户型（不是空白户型） */
+        underlayMenuUI();
+        const whyCad = (Q('#underlayNoImg') || {}).textContent || '';
+        window.planIsBlank = pib0;
+        if (im0 === undefined) delete DOC.imported;
+        else DOC.imported = im0;
+        if (bi0 !== undefined) DOC.baseImage = bi0;
+        underlayMenuUI();
+        const whyBlank = (Q('#underlayNoImg') || {}).textContent || '';
+        const c3 =
+          /导入的那张图已经垫在平面图下面/.test(whyImg) &&
+          !/没有原户型图/.test(whyImg) &&
+          /只用于内置户型/.test(whyCad) &&
+          /CAD/.test(whyCad) &&
+          /没有原户型图/.test(whyBlank) &&
+          !/只用于内置户型/.test(whyBlank);
+        T(
+          'pb-s28c-r1-03-imported-underlay-why',
+          c3,
+          '导入扫描件「' +
+            whyImg.slice(0, 30) +
+            '」· 导入 CAD「' +
+            whyCad.slice(0, 30) +
+            '」· 空白「' +
+            whyBlank.slice(0, 20) +
+            '」'
+        );
+        /* 装修里拒删房间：提示叫用户点「清除这个房间的装修」→ 按钮滚进视野 */
+        const r2 = pickRoomAt(X + 6, Y + 4.5);
+        enterArea('deco');
+        await tick();
+        wallEdit.sel = { kind: 'room', id: r2.id };
+        drawWallEdit();
+        updateWallBarFromSel();
+        await tick();
+        const clr = Q('#rmDecoClear');
+        let scrolled = false;
+        const shownClr = shown65('#rmDecoClear');
+        if (clr) clr.scrollIntoView = () => (scrolled = true);
+        const u3 = undoRing.length;
+        kd65('Delete');
+        await tick();
+        if (clr) delete clr.scrollIntoView;
+        T(
+          'pb-s28c-r1-deco-refusal-scrolls-clear',
+          shownClr && scrolled && undoRing.length === u3 && /清除这个房间的装修/.test(msg65()),
+          '按钮显示=' + shownClr + ' · 滚进视野=' + scrolled + ' · 撤销 ' + u3 + '→' + undoRing.length
+        );
+        await delPlan65(pV);
+      } catch (e) {
+        T('pb-s28c-r1-01-user-room-second-delete', false, 'EXC ' + e.message);
+      }
+
       if (wallEdit.on) setWallEdit(false);
       if (PLAN_ID !== p65Builtin) switchPlan(p65Builtin, true);
       await tick();

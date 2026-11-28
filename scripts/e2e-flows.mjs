@@ -2310,7 +2310,7 @@ export const FLOWS = [
   {
     name: 's28c-length-enter',
     title:
-      'S28c 改户型：空白户型画一圈墙 → 选中一段 → 真键盘在「长度」里打真实长度 → 真鼠标点「⋯」（这段墙不许先被改掉）→ 点「按选中这段的真实长度缩放整张图…」两次 → 整张图按比例缩放、构件数不变、Ctrl+Z 一步回去 → 焦点停在「⋯」/ 房间行 / 材质行 / 材质格子 / 「完成」上按真回车都能激活 → 删户型',
+      'S28c 改户型：空白户型画一圈墙 → 选中一段 → 真键盘在「长度」里打真实长度 → 真鼠标点「⋯」（这段墙不许先被改掉）→ 点「按选中这段的真实长度缩放整张图…」两次 → 整张图按比例缩放、构件数不变、Ctrl+Z 一步回去 → 焦点停在「⋯」/ 房间行 / 材质行 / 材质格子 / 「完成」/「文件 ▾」上按真回车都能激活 → 删户型',
     run: async (t) => {
       await t.step('新建空白户型，真鼠标画一圈墙');
       await ensureProTools(t);
@@ -2430,6 +2430,18 @@ export const FLOWS = [
       await t.key('Enter', 'Enter', 13);
       await t.waitFor(`!wallEdit.on`, 4000, '回车 = 完成');
       t.assert('s28c-40-enter-done', true, '焦点在「完成」上回车 = 回到摆家具');
+
+      await t.step('焦点停在「文件 ▾」上按真回车 = 打开文件菜单（复核 R1-04）');
+      await t.eval(
+        `(closeMenus(), document.activeElement&&document.activeElement.blur(), document.querySelector('#btnMore').focus())`
+      );
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#proTools')).display!=='none'`,
+        4000,
+        '回车打开「文件 ▾」'
+      );
+      t.assert('s28c-40-enter-file', true, '焦点在「文件 ▾」上回车 = 打开文件菜单');
 
       await t.step('清除：删掉这份户型（两步）');
       await ensureProTools(t);
