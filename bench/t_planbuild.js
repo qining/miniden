@@ -20589,6 +20589,319 @@ async function runPBTest() {
         T('pb-s28d-38-panel-tabs-buttons', false, 'EXC ' + e.message);
       }
 
+      /* 66.16 S28d 复核第 1 轮：捏合打断拖动要落定存档（R1-01）、ctrl+鼠标滚轮一格不跳 ×2.7（R1-02）、
+         快捷键打开的对话框不把焦点还给很久以前点过的按钮（R1-03）、快捷键表里的 × / 关闭能用键盘按（R1-04）、
+         导出图片不画收起的家具名（R1-05）、toast 让开「＋ / − / 适配」（R1-06）、矮窗口整屋配色三列（F1）、
+         竖条焦点环往里画（F2）、提示行「? 快捷键」是按钮（F3）、#customForm 左缘对齐目录栏（F5）、对话框开着室内不走动（F6） */
+      try {
+        setView('2d');
+        frameAll();
+        await tick();
+        const spec = CATALOG.find((c) => /MALM/.test(c.name));
+        addItem(spec.id);
+        drawFurniture();
+        await tick();
+        const it = state.items[state.items.length - 1];
+        const x0 = it.x;
+        const g = Q('#furn .furn[data-uid="' + it.uid + '"]');
+        const r = g.getBoundingClientRect();
+        const cx = r.left + r.width / 2,
+          cy = r.top + r.height / 2;
+        const P = (type, id, x, y) =>
+          fire(type, x, y, {
+            pointerId: id,
+            pointerType: 'touch',
+            isPrimary: id === 21,
+            button: type === 'pointermove' ? -1 : 0,
+          });
+        P('pointerdown', 21, cx, cy);
+        for (let s = 1; s <= 5; s++) P('pointermove', 21, cx + 8 * s, cy);
+        await tick();
+        const moved = it.x !== x0;
+        P('pointerdown', 22, cx + 200, cy + 50);
+        P('pointermove', 22, cx + 260, cy + 50);
+        P('pointerup', 21, cx + 40, cy);
+        P('pointerup', 22, cx + 260, cy + 50);
+        await tick();
+        const sv = (JSON.parse(STORE.get(ITEMS_KEY)).items || []).find((i) => i.uid === it.uid);
+        T(
+          'pb-s28d-r1-pinch-commits-drag',
+          moved && !!sv && sv.x === it.x && sv.y === it.y && !document.querySelector('.furn.dragging'),
+          '一根手指拖开 ' +
+            moved +
+            ' → 第二根手指捏合：内存 ' +
+            it.x +
+            ' / 存档 ' +
+            (sv && sv.x) +
+            '（起手 ' +
+            x0 +
+            '）'
+        );
+        state.items = state.items.filter((i) => i.uid !== it.uid);
+        save();
+        drawFurniture();
+        frameAll();
+        await tick();
+      } catch (e) {
+        T('pb-s28d-r1-pinch-commits-drag', false, 'EXC ' + e.message);
+      }
+      try {
+        frameAll();
+        await tick();
+        const w0 = vb66()[2];
+        wheel66({ deltaY: 100, ctrlKey: true });
+        const kOut = vb66()[2] / w0;
+        frameAll();
+        wheel66({ deltaY: -100, ctrlKey: true });
+        const kIn = vb66()[2] / w0;
+        frameAll();
+        for (let i = 0; i < 10; i++) wheel66({ deltaY: -2, ctrlKey: true });
+        const kPad = vb66()[2] / w0;
+        frameAll();
+        setView('doll');
+        await wait3D();
+        await tick();
+        const dist = () => three.cam.position.distanceTo(three.controls.target);
+        const d0 = dist();
+        three.renderer.domElement.dispatchEvent(
+          new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true })
+        );
+        const k3 = dist() / d0;
+        setView('2d');
+        await tick();
+        T(
+          'pb-s28d-r1-ctrl-wheel-notch',
+          kOut >= 1.1 && kOut <= 1.3 && kIn >= 1 / 1.3 && kIn <= 1 / 1.1 && kPad < 0.95 && k3 >= 1.1 && k3 <= 1.3,
+          'ctrl+鼠标一格：2D Δy=100 ×' +
+            kOut.toFixed(3) +
+            ' · Δy=-100 ×' +
+            kIn.toFixed(3) +
+            ' · 触控板捏合 10×Δy=-2 仍 ×' +
+            kPad.toFixed(3) +
+            ' · 俯瞰 Δy=100 ×' +
+            k3.toFixed(3)
+        );
+      } catch (e) {
+        setView('2d');
+        T('pb-s28d-r1-ctrl-wheel-notch', false, 'EXC ' + e.message);
+      }
+      try {
+        closeMenus();
+        await tick();
+        const bm = Q('#btnMeas');
+        bm.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, button: 0 }));
+        bm.blur();
+        const st = Q('#stage').getBoundingClientRect();
+        fire('pointerdown', st.left + 30, st.top + st.height / 2);
+        fire('pointerup', st.left + 30, st.top + st.height / 2, { buttons: 0 });
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        await tick();
+        kd66('?', {}, document.body);
+        await tick();
+        await tick();
+        const opened = keysPanelOpen();
+        kd66('Escape');
+        await tick();
+        const ae = document.activeElement;
+        T(
+          'pb-s28d-r1-shortcut-dialog-no-stale-opener',
+          opened && !keysPanelOpen() && ae !== bm,
+          '点过「量尺寸」→ 点画布空白 → 按 ? 打开 / Esc 关：焦点在 ' +
+            (ae ? ae.id || ae.tagName : '无') +
+            '（不该是 btnMeas）'
+        );
+      } catch (e) {
+        T('pb-s28d-r1-shortcut-dialog-no-stale-opener', false, 'EXC ' + e.message);
+      }
+      try {
+        toggleKeysPanel(true);
+        await tick();
+        Q('#keysX').focus();
+        const e1 = kd66('Enter', {}, Q('#keysX'));
+        const e2 = kd66(' ', {}, Q('#keysClose'));
+        const e3 = kd66('w', {}, Q('#keysX'));
+        const stillOpen = keysPanelOpen();
+        toggleKeysPanel(false);
+        await tick();
+        T(
+          'pb-s28d-r1-keys-buttons-keyboard',
+          !e1.defaultPrevented && !e2.defaultPrevented && e3.defaultPrevented && stillOpen,
+          '× 上 Enter 被拦=' +
+            e1.defaultPrevented +
+            ' · 关闭上空格被拦=' +
+            e2.defaultPrevented +
+            ' · 别的键（W）照旧吞掉=' +
+            e3.defaultPrevented
+        );
+      } catch (e) {
+        toggleKeysPanel(false);
+        T('pb-s28d-r1-keys-buttons-keyboard', false, 'EXC ' + e.message);
+      }
+      try {
+        closeMenus();
+        await tick();
+        const lk = Q('#hint .keysLink');
+        lk.focus();
+        lk.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, button: 0 }));
+        lk.click();
+        await tick();
+        await tick();
+        const opened = keysPanelOpen();
+        kd66('Escape');
+        await tick();
+        T(
+          'pb-s28d-r1-hint-keys-link-button',
+          lk.tagName === 'BUTTON' && lk.tabIndex >= 0 && opened && !keysPanelOpen() && document.activeElement === lk,
+          '「? 快捷键」' +
+            lk.tagName +
+            ' tabIndex ' +
+            lk.tabIndex +
+            ' · 打开=' +
+            opened +
+            ' · Esc 后焦点回到它=' +
+            (document.activeElement === lk)
+        );
+        lk.blur();
+      } catch (e) {
+        T('pb-s28d-r1-hint-keys-link-button', false, 'EXC ' + e.message);
+      }
+      try {
+        const items0 = state.items.slice();
+        const small = CATALOG.filter((c) => /RÅSKOG/.test(c.name)).slice(0, 3);
+        for (const c of small) addItem(c.id);
+        selOnly(null);
+        drawFurniture();
+        await tick();
+        const onPage = document.querySelectorAll('#furn text.fl.fitHide').length;
+        const shown = document.querySelectorAll('#furn text.fl:not(.fitHide)').length;
+        const cl = export2DClone();
+        const inExp = cl.querySelectorAll('text.fl.fitHide').length,
+          shownExp = cl.querySelectorAll('text.fl:not(.fitHide)').length;
+        state.items = items0;
+        save();
+        drawFurniture();
+        await tick();
+        T(
+          'pb-s28d-r1-export-no-fithide',
+          onPage >= 1 && inExp === 0 && shownExp === shown,
+          '页面上收起的家具名 ' + onPage + ' 个 · 导出克隆里 ' + inExp + ' 个 · 显示的 ' + shown + ' → ' + shownExp
+        );
+      } catch (e) {
+        T('pb-s28d-r1-export-no-fithide', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('2d');
+        await tick();
+        toast('S28d 复核：一句比较长的提示，看它会不会压住右下角的「＋ / − / 适配」', 2000);
+        await tick();
+        const zc = Q('#zoomCtl'),
+          sr = Q('#stage').getBoundingClientRect(),
+          tr0 = Q('#toast').getBoundingClientRect();
+        const zw = zc.getBoundingClientRect().width;
+        /* 把按钮列挪到 toast 正下方（bench 窗口宽，自然位置上两者不重叠；1280 的真实几何在 E2E 里量） */
+        zc.style.right = Math.round(sr.right - (tr0.left + tr0.right) / 2 - zw / 2) + 'px';
+        toastPlace();
+        const hit = isect66(Q('#toast').getBoundingClientRect(), zc.getBoundingClientRect());
+        zc.style.right = '';
+        toastPlace();
+        T('pb-s28d-r1-toast-avoids-zoomctl', !hit, 'toast 与「＋ / − / 适配」相交=' + hit);
+      } catch (e) {
+        Q('#zoomCtl').style.right = '';
+        T('pb-s28d-r1-toast-avoids-zoomctl', false, 'EXC ' + e.message);
+      }
+      try {
+        const rules = [];
+        const walk = (list, media) => {
+          for (const r of list) {
+            if (r.cssRules && r.media) walk(r.cssRules, r.media.mediaText);
+            else if (r.selectorText) rules.push({ sel: r.selectorText, media, st: r.style });
+          }
+        };
+        for (const sh of document.styleSheets) {
+          try {
+            walk(sh.cssRules, '');
+          } catch (e) {}
+        }
+        const short = rules.find(
+          (r) => /max-height/.test(r.media) && /\.schemeGrid/.test(r.sel) && /repeat\(3/.test(r.st.gridTemplateColumns)
+        );
+        const ring = rules.find((r) => /\.panelTab:focus-visible/.test(r.sel));
+        T(
+          'pb-s28d-r1-scheme-short-and-tab-ring',
+          !!short &&
+            parseInt(short.media.match(/max-height:\s*(\d+)/)[1]) >= 713 &&
+            !!ring &&
+            parseFloat(ring.st.outlineOffset) < 0,
+          '矮窗口整屋配色三列：' +
+            (short ? short.media : '无') +
+            ' · 竖条焦点环 outline-offset ' +
+            (ring ? ring.st.outlineOffset : '无')
+        );
+      } catch (e) {
+        T('pb-s28d-r1-scheme-short-and-tab-ring', false, 'EXC ' + e.message);
+      }
+      try {
+        Q('#cfOpen').click();
+        await tick();
+        const a = Q('#customForm').getBoundingClientRect(),
+          b = Q('#catalog').getBoundingClientRect();
+        closeMenus();
+        await tick();
+        T(
+          'pb-s28d-r1-custom-form-left',
+          Math.abs(a.left - b.left) <= 1 && a.right <= b.right + 1,
+          '#customForm [' +
+            Math.round(a.left) +
+            ',' +
+            Math.round(a.right) +
+            '] · 目录栏 [' +
+            Math.round(b.left) +
+            ',' +
+            Math.round(b.right) +
+            ']'
+        );
+      } catch (e) {
+        closeMenus();
+        T('pb-s28d-r1-custom-form-left', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('fp');
+        await wait3D();
+        await tick();
+        Q('#btnScene').click();
+        await tick();
+        Q('#btnPT').click();
+        await tick();
+        await tick();
+        const open = getComputedStyle(Q('#ptModal')).display !== 'none';
+        const p0 = three.cam.position.toArray();
+        const ev = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true, cancelable: true });
+        (document.activeElement || document.body).dispatchEvent(ev);
+        const held = !!fpKeys.w;
+        for (let i = 0; i < 5; i++) await tick();
+        const p1 = three.cam.position.toArray();
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w', code: 'KeyW', bubbles: true }));
+        fpKeys.w = false;
+        if (Q('#ptCancel')) Q('#ptCancel').click();
+        Q('#ptModal').style.display = 'none';
+        setView('2d');
+        await tick();
+        T(
+          'pb-s28d-r1-fp-no-walk-under-dialog',
+          open && !held && p0.every((v, i) => Math.abs(v - p1[i]) < 1e-9),
+          '拍效果图对话框开着按 W：fpKeys.w=' +
+            held +
+            ' · 相机 ' +
+            p0.map((v) => v.toFixed(2)) +
+            ' → ' +
+            p1.map((v) => v.toFixed(2))
+        );
+      } catch (e) {
+        Q('#ptModal').style.display = 'none';
+        setView('2d');
+        T('pb-s28d-r1-fp-no-walk-under-dialog', false, 'EXC ' + e.message);
+      }
+
       if (wallEdit.on) setWallEdit(false);
       closeMenus();
       if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);

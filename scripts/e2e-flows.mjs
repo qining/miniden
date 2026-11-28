@@ -4412,8 +4412,10 @@ export const FLOWS = [
         return {vb:s.getAttribute('viewBox'),tight:Math.max((B.x-A.x)/r.width,(B.y-A.y)/(bot-top)),planTop:A.y,crumbsBot:cr?cr.bottom:null,nm,dm};})()`;
       const toastVsHint = `(()=>{toast('S28d：一句比较长的提示，看它会不会压住左下角的提示行和右下角的清单芯片',4000);
         const a=document.querySelector('#toast').getBoundingClientRect(),h=document.querySelector('#hint'),b=h.getBoundingClientRect();
-        const hit=a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
-        return {hit,role:document.querySelector('#toast').getAttribute('role'),t:[a.left,a.top,a.right,a.bottom].map(Math.round),h:[b.left,b.top,b.right,b.bottom].map(Math.round)};})()`;
+        const X=(p,q)=>p.left<q.right&&q.left<p.right&&p.top<q.bottom&&q.top<p.bottom;
+        const z=document.querySelector('#zoomCtl'),zr=z&&z.getClientRects().length?z.getBoundingClientRect():null;
+        const hit=X(a,b)||(!!zr&&X(a,zr));
+        return {hit,role:document.querySelector('#toast').getAttribute('role'),t:[a.left,a.top,a.right,a.bottom].map(Math.round),h:[b.left,b.top,b.right,b.bottom].map(Math.round),z:zr?[zr.left,zr.top,zr.right,zr.bottom].map(Math.round):null};})()`;
       const dollFrame = `(()=>{const c=three.cam;c.updateMatrixWorld(true);const fp=floorPts();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
         for(const p of fp){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1]);}
         const e=curElev(),top=e+(DOC.ceilingH||CEIL_H),out=[];
@@ -4452,7 +4454,7 @@ export const FLOWS = [
         t.assert(
           `s28d-66-toast-hint-2d-${W}`,
           !th.hit && th.role === 'status',
-          `toast ${th.t} · hint ${th.h} · role=${th.role}`
+          `toast ${th.t} · hint ${th.h} · ＋−适配 ${th.z} · role=${th.role}`
         );
         await t.shot(`s28d-${W}-2d`);
         if (W === 1280) {
@@ -4475,20 +4477,25 @@ export const FLOWS = [
           t.assert('s28d-65-keys-close-1280', kc.close || kc.x, `「关闭」在可视区=${kc.close} · 标题行 ×=${kc.x}`);
           await t.key('Escape', 'Escape', 27);
           await t.waitFor(`!keysPanelOpen()`, 4000, 'Esc 关掉快捷键表');
-          await t.step('1280：整屋配色第三排不被套用区挡住');
+          await t.step('1280：整屋配色第三排不被套用区挡住（视口 800 高与真窗口 1280×800 的 713 高）');
           await t.click('#modeDeco');
           await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
           await t.click('#schemeCard');
           await t.waitFor(`document.querySelectorAll('.schemeCard').length===6`, 5000, '整屋配色打开');
-          const sc =
-            await t.eval(`(()=>{const out=[];for(const c of document.querySelectorAll('.schemeCard')){for(const q of ['b','small']){const e=c.querySelector(q);const r=e.getBoundingClientRect();
+          for (const vh of [800, 713]) {
+            await t.viewport(1280, vh);
+            await t.eval(`(()=>{const b=document.querySelector('#mpBody'); if(b) b.scrollTop=0; return 1;})()`);
+            const sc =
+              await t.eval(`(()=>{const out=[];for(const c of document.querySelectorAll('.schemeCard')){for(const q of ['b','small']){const e=c.querySelector(q);const r=e.getBoundingClientRect();
               const h=document.elementFromPoint(r.left+Math.min(8,r.width/2),r.top+r.height/2);if(!h||!c.contains(h))out.push(c.querySelector('b').textContent+'·'+q+'→'+(h?(h.className||h.tagName):'无'));}}return out;})()`);
-          t.assert(
-            's28d-68-scheme-third-row-1280',
-            !sc.length,
-            sc.length ? '被挡：' + sc.join('；') : '6 张卡片的名字和描述都没被挡'
-          );
-          await t.shot('s28d-1280-scheme');
+            t.assert(
+              vh === 800 ? 's28d-68-scheme-third-row-1280' : 's28d-68-scheme-third-row-1280x713',
+              !sc.length,
+              (sc.length ? '被挡：' + sc.join('；') : '6 张卡片的名字和描述都没被挡') + ` · 视口 1280×${vh}`
+            );
+            await t.shot(vh === 800 ? 's28d-1280-scheme' : 's28d-1280x713-scheme');
+          }
+          await t.viewport(1280, 800);
           await t.key('Escape', 'Escape', 27);
           await t.click('#wDone');
           await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
