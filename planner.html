@@ -9561,7 +9561,12 @@ function addDivider(a, b){
   const got=claimRoomRegions(shared);   // 只有名字的房间认领自己那一块
   if(got.length) geoChanged();
   wallEdit.sel={kind:'zone', id:z.id}; drawWallEdit(); updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI();
-  const still=effRooms().filter(r=>shared.includes(r.id) && roomSharedWith(r));
+  /* S28a 复核第 3 轮 F1：只看这条线碰到的那块共用空间 —— 线画在别的房间里（没碰开放空间）时，开放空间照旧共用是正常的，
+     不能拿它来报「名字还在同一块里 / 没分出来」 */
+  const near=(r)=>{ if(!r.pos) return false; let reg=null; try{ const res=roomRegionAt(r.pos[0], r.pos[1]); reg=res && res.region; }catch(e){} if(!reg) return false;
+    const dx=B[0]-A[0], dy=B[1]-A[1], L=Math.hypot(dx,dy)||1, nx=-dy/L*0.3, ny=dx/L*0.3;
+    return [0.1,0.25,0.5,0.75,0.9].some(t=>{ const p=[A[0]+dx*t, A[1]+dy*t]; return ptInPoly([p[0]+nx,p[1]+ny], reg.poly) || ptInPoly([p[0]-nx,p[1]-ny], reg.poly); }); };
+  const still=effRooms().filter(r=>shared.includes(r.id) && roomSharedWith(r) && near(r));
   if(got.length) wMsg('已画分区线：'+got.map(r=>'「'+roomFallbackName(r)+'」').join('、')+'有了自己的范围，可以单独换地面 / 墙面了 ｜ Delete = 删掉这条线 · ⌘Z 撤回');
   else if(still.length){
     /* S28a 复核第 2 轮 R2-03（QA）：线确实分开了一块、只是两个名字落在同一侧 —— 原因是位置，不是缺口（以前一律说「两头要接到墙上、中间不能留缺口」，
@@ -25659,7 +25664,10 @@ MAT_SLOTS.faceTile=(F)=>{ const r=F.r, a=F.a, b=F.b;
 let _faceRunCache=null;   // build2D 时作废（几何变了）；预览只换材质，不重算墙段
 function roomFaceRuns(r){
   if(!_faceRunCache) _faceRunCache=new Map();
-  if(_faceRunCache.has(r.id)) return _faceRunCache.get(r.id);
+  /* S28a 复核 R3-01：键带上楼层 —— 每层的房间 id 都从 r01 编起，逐层算用量 / 整栋套用整屋配色时（withLevel 切层）
+     只按 id 存会读到另一层同 id 房间的墙段（强调墙落错墙、3D 点墙选成整间） */
+  const ck=(DOC.level||'')+'|'+r.id;
+  if(_faceRunCache.has(ck)) return _faceRunCache.get(ck);
   // 只要「整面墙」的段（门窗 / 开口那几段不算墙面：2D 色带不画、也点不中）
   // UX M04：只认真的墙（实墙 / 细墙压着的那段）；台柜正面、柱子这类不算一面「墙」
   const segs=effWalls().filter(q=>q.t==='w'||q.t==='i');
@@ -25667,7 +25675,7 @@ function roomFaceRuns(r){
     return segs.some(q=>{ const dx=q.x2-q.x1, dy=q.y2-q.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return false; const t=((m[0]-q.x1)*dx+(m[1]-q.y1)*dy)/L2; if(t<-0.01||t>1.01) return false;
       return Math.abs((m[0]-q.x1)*dy-(m[1]-q.y1)*dx)/Math.sqrt(L2) <= ((q.wd!=null?q.wd:6.5)/S)/2+0.05; }); };
   const top=CEIL_H-0.005, runs=roomPaintRuns(r).filter(c=>c.z.length===1 && c.z[0][0]<0.01 && c.z[0][1]>top-0.02 && Math.hypot(c.b[0]-c.a[0], c.b[1]-c.a[1])>0.15 && onWall(c));
-  _faceRunCache.set(r.id, runs); return runs;
+  _faceRunCache.set(ck, runs); return runs;
 }
 /* 墙的叫法：按平面图方位「上 / 右 / 下 / 左墙」（法线指向房间里：墙在法线的反方向）；同一侧有几面就编号。
    UX N04：编号只数「这个房间的墙」列表里的那些（≥ 30 cm 的真墙面，同一条边被窗切成几段也只算一面），按位置排，名字不重复 */
@@ -26671,7 +26679,9 @@ function schemeApplyNow(){
   const res=applyScheme(sc, SCHEME_UI.scope, SCHEME_UI.mode, false);
   geoChanged(); updateWallBarFromSel(); decoPanelUI();
   const z = /Mac|iPhone|iPad/.test(navigator.platform||'') ? '⌘Z' : 'Ctrl+Z';
-  const msg='已套用「'+sc.name+'」到 '+(SCHEME_UI.scope==='room' ? '这个房间' : SCHEME_UI.scope==='house' && hasLevelsNow() ? '整栋 '+res.rooms+' 个房间' : res.rooms+' 个房间')+(res.accent ? ' · 强调墙放在了各卧室最长的墙上' : '')+' · '+z+' 撤回';
+  const msg = (!res.rooms && !res.doors && !res.runs && SCHEME_UI.scope!=='room')
+    ? '已套用「'+sc.name+'」：只换了全屋地面（还没有识别出房间，点一下各个房间以后再套一次，墙面也会换）· '+z+' 撤回'   /* S28a 复核第 3 轮 F2：以前写「到 0 个房间」 */
+    : '已套用「'+sc.name+'」到 '+(SCHEME_UI.scope==='room' ? '这个房间' : SCHEME_UI.scope==='house' && hasLevelsNow() ? '整栋 '+res.rooms+' 个房间' : res.rooms+' 个房间')+(res.accent ? ' · 强调墙放在了各卧室最长的墙上' : '')+' · '+z+' 撤回';
   schemeRender($('#mpBody'));
   wMsg(msg); { const at=$('#mpBody .asT'); if(at){ at.textContent=msg; at.classList.add('done'); } }   // UX P01：不弹 toast（会盖住提示行），写在套用区标题和提示行里
 }
@@ -26709,7 +26719,9 @@ function schemeRender(body){
   // UX N01：「会改几项」按预览之前的文档算（悬停预览中点卡片时，文档已经是这套方案的样子，按它算就成了「都设过了」）
   let d=null; if(sc){ const live = MP.prevSnap!==null && mpBound() ? schemeSnap() : null; if(live) schemeRestore(MP.prevSnap);
     d=applyScheme(sc, SCHEME_UI.scope, SCHEME_UI.mode, true); if(live) schemeRestore(live); }
-  cnt.textContent = !sc ? '' : d.items ? '会改 '+d.rooms+' 个房间、'+d.doors+' 扇门、'+d.runs+' 组橱柜（共 '+d.items+' 项）' : '这套房子已经都设过了';
+  cnt.textContent = !sc ? '' : !d.items ? '这套房子已经都设过了'
+    : (!d.rooms && !d.doors && !d.runs) ? '还没有识别出房间：这次只换全屋地面（共 '+d.items+' 项）· 先在平面图上点一下各个房间，墙面、踢脚线、强调墙才会一起换'   /* S28a 复核第 3 轮 F2 */
+    : '会改 '+d.rooms+' 个房间、'+d.doors+' 扇门、'+d.runs+' 组橱柜（共 '+d.items+' 项）';
   const ap=document.createElement('button'); ap.type='button'; ap.className='btn primary'; ap.id='schemeApply'; ap.textContent='套用'; ap.disabled=!sc || !d.items; ap.onclick=()=>{ ap.blur(); schemeApplyNow(); };
   foot.appendChild(cnt); foot.appendChild(ap); sh.appendChild(foot);
 }
