@@ -284,6 +284,8 @@ export interface Store {
   flush(): Promise<StoreStats>;
   /** 主存的值和页面刚才同步读到的值不一样 → 通知（页面据此重新载入一次）。 */
   onHydrate(cb: (keys: string[]) => void): void;
+  /** S29-03：flush 里有键写主存失败 → 通知（页面据此把状态灯改成「没能保存」）。set 从不抛错，不靠这个回调 UI 永远不知道。 */
+  onFlushFail(cb: (keys: string[]) => void): void;
   stats(): StoreStats;
   degraded(): boolean;
   backend(): string;
@@ -300,6 +302,12 @@ export function createStore(o: StoreOptions): Store {
   const touched = new Set<string>(); // warm 完成前页面自己写过的键（它们比 warm 起点读到的值更新）
   const warmKeys = new Set<string>(o.warmKeys ?? []);
   const hydrateCbs: Array<(keys: string[]) => void> = [];
+  const flushFailCbs: Array<(keys: string[]) => void> = [];
+  /* S29-03：这些键的 LS 镜像这次没写成（配额满 / 超过 mirrorLimit）→ LS 里留着的是更旧的一份。
+     主存写成功、写进去的就是当前值时把那份旧副本删掉：否则主存之后只要写失败一次（降级），
+     下次载入就以 LS 为准，用旧副本盖掉主存里更新的存档、还回灌进主存（不可逆）。
+     不在 set 时就删：主存还没写成（或根本没有主存）时，LS 里那份是唯一一份存档。 */
+  const lsStale = new Set<string>();
   const hydrated = new Set<string>();
   const st: StoreStats = {
     migrated: 0,
@@ -506,15 +514,27 @@ export function createStore(o: StoreOptions): Store {
     pendingW.clear();
     pendingD.clear();
     if (!remote) return { ...st };
+    const failed: string[] = [];
     for (const [k, v] of ws) {
       const ok = await remote.write(k, v);
       if (ok) {
         st.idbWrites++;
         // 只有「写进主存的就是当前最新值」才划掉（flush 途中又写了一次 → 新值还在 pendingW 里）
-        if (cache.get(k) === v && !pendingW.has(k)) markAhead(k, false);
+        if (cache.get(k) === v && !pendingW.has(k)) {
+          markAhead(k, false);
+          if (lsStale.has(k)) {
+            lsStale.delete(k);
+            try {
+              ls?.removeItem(k);
+            } catch (_e) {
+              /* 删不掉：最坏退回旧口径 */
+            }
+          }
+        }
       } else {
         st.idbFails++;
         markDegraded();
+        failed.push(k);
       }
     }
     for (const k of ds) {
@@ -525,8 +545,16 @@ export function createStore(o: StoreOptions): Store {
       } else {
         st.idbFails++;
         markDegraded();
+        failed.push(k);
       }
     }
+    if (failed.length)
+      for (const cb of flushFailCbs)
+        try {
+          cb(failed);
+        } catch (_e) {
+          /* 回调抛错不影响存储 */
+        }
     return { ...st };
   }
 
@@ -552,18 +580,22 @@ export function createStore(o: StoreOptions): Store {
       if (v.length <= mirrorLimit) {
         if (lsSetRaw(k, v)) {
           st.lsMirrors++;
+          lsStale.delete(k);
           markAhead(k, true);
         } else {
           st.lsFails++;
+          lsStale.add(k); // S29-03：主存写成后删掉 LS 里那份旧的
           markAhead(k, false);
         }
       } else {
         st.skippedMirror++; // 太大：只进主存（这正是换 IndexedDB 的意义）
+        lsStale.add(k);
         markAhead(k, false); // LS 里没有它（或只有更旧的一份）：不许让 LS 赢
       }
       schedule();
     },
     remove(k) {
+      lsStale.delete(k);
       cache.set(k, null);
       touched.add(k);
       pendingW.delete(k);
@@ -593,6 +625,9 @@ export function createStore(o: StoreOptions): Store {
     onHydrate(cb) {
       hydrateCbs.push(cb);
       if (hydrated.size) cb(Array.from(hydrated));
+    },
+    onFlushFail(cb) {
+      flushFailCbs.push(cb);
     },
     stats: () => ({ ...st }),
     degraded: () => degraded,

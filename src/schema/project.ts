@@ -20,7 +20,7 @@
    ===================================================================== */
 
 import type { Geom, Pt, Seg } from './primitives';
-import { FLOOR_LAYS, checkRoomFinishS27, finishIssues, finishSchemaProps } from './finish';
+import { FLOOR_LAYS, checkRoomFinishS27, finishIssues, finishSchemaProps, sanitizeDoc } from './finish';
 
 export type WallKind = 'wall' | 'thin' | 'opening' | 'passage'; // opening=门洞(t:'d')，passage=开口(t:'o')，thin=细线(t:'i')
 /** 窗的开启方式。S22b 加：hung 提拉（北美单 / 双提拉，上下两扇）· tilt 内开内倒（中国 / 欧洲常见，单扇） */
@@ -1098,6 +1098,86 @@ export function dropDanglingWallRefs(doc: unknown): number {
       if (lv && typeof lv === 'object' && LEVEL_KEYS.some((k) => k in (lv as Record<string, unknown>)))
         fix(lv as Record<string, unknown>);
   return n;
+}
+
+/** S29-02：「丢掉坏字段后继续」。存档读不动（sanitize 修不掉、validate 又拒收）时，用户可以选择去掉坏的那几处接着用。
+ *  口径：按 validate 指出的路径一处一处去掉，每次只动一处，而且这一步必须让 validate 的错误数变少才留下（否则撤回、换下一种）：
+ *    ① 只删那个字段（可选字段坏了 → 构件还在）；
+ *    ② 删它所在的那个构件（数组里的一项；从最里层往外，别的楼层里的墙只删那段墙，不删整层）；
+ *    ③ 顶层那一键换回空白文档的缺省值（walls 不是数组 → []、env 坏了 → 缺省环境），空白文档里没有这一键就删掉。
+ *  所以不会越删越多，也不会写回又一份坏档：返回 ok=true 时 validate(doc) 必然为空。就地修改 doc。 */
+export function repairDoc(doc: unknown): { ok: boolean; dropped: string[] } {
+  const dropped: string[] = [];
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return { ok: false, dropped };
+  const d = doc as Record<string, unknown>;
+  const defaults = blankDoc() as unknown as Record<string, unknown>;
+  const clean = () => {
+    dropDanglingWallRefs(d);
+    for (const e of sanitizeDoc(d)) dropped.push(e.path);
+  };
+  const toks = (path: string): Array<string | number> =>
+    path
+      .replace(/\[(\d+)\]/g, '.$1')
+      .split('.')
+      .filter((t) => t !== '')
+      .map((t) => (/^\d+$/.test(t) ? +t : t));
+  /* 删掉 toks 指的那一处：数组里的一项 splice，对象的键 delete；只有一段 = 顶层键 → 缺省值 */
+  const drop = (ts: Array<string | number>): boolean => {
+    let cur: unknown = d;
+    for (let i = 0; i < ts.length - 1; i++) {
+      if (typeof cur !== 'object' || cur === null) return false;
+      cur = (cur as Record<string | number, unknown>)[ts[i]];
+    }
+    const last = ts[ts.length - 1];
+    if (typeof cur !== 'object' || cur === null) return false;
+    if (Array.isArray(cur)) {
+      if (typeof last !== 'number' || last >= cur.length) return false;
+      cur.splice(last, 1);
+      return true;
+    }
+    const o = cur as Record<string, unknown>;
+    if (ts.length === 1 && typeof last === 'string' && last in defaults) {
+      o[last] = JSON.parse(JSON.stringify(defaults[last]));
+      return true;
+    }
+    if (!(String(last) in o)) return false;
+    delete o[String(last)];
+    return true;
+  };
+  clean();
+  for (let guard = 0; guard < 400; guard++) {
+    const errs = validate(d);
+    if (!errs.length) return { ok: true, dropped };
+    const ts = toks(errs[0].path);
+    if (!ts.length || ts[0] === 'doc') return { ok: false, dropped };
+    /* 候选：整条路径 → 每个以数组下标结尾的前缀（由里往外）→ 顶层键 */
+    const cands: Array<Array<string | number>> = [ts];
+    for (let i = ts.length - 1; i >= 1; i--) if (typeof ts[i] === 'number') cands.push(ts.slice(0, i + 1));
+    if (ts.length > 1) cands.push(ts.slice(0, 1));
+    let done = false;
+    for (const c of cands) {
+      const snap = JSON.stringify(d);
+      if (drop(c)) {
+        dropDanglingWallRefs(d);
+        if (validate(d).length < errs.length) {
+          dropped.push(
+            c
+              .map((t) => (typeof t === 'number' ? `[${t}]` : `.${t}`))
+              .join('')
+              .replace(/^\./, '')
+          );
+          done = true;
+          break;
+        }
+      }
+      /* 没让错误变少：撤回（就地还原，调用方手里的引用不变） */
+      const back = JSON.parse(snap) as Record<string, unknown>;
+      for (const k of Object.keys(d)) delete d[k];
+      Object.assign(d, back);
+    }
+    if (!done) return { ok: false, dropped };
+  }
+  return { ok: validate(d).length === 0, dropped };
 }
 
 /** 几何字段形状检查。validate() 只验「geom 是个对象」，这里验它内部字段：

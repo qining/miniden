@@ -113,7 +113,8 @@ export function checkRoomFinishS27(
    ------------------------------------------------------------------- */
 type Rule = {
   key: string;
-  ok: (v: unknown) => boolean;
+  /** o = 字段所在的那个对象（S29-02：窗的 hand 要看 style —— 内开内倒没有对开） */
+  ok: (v: unknown, o?: Rec) => boolean;
   msg: string;
   /** 修子字段：返回 [修好的值 | undefined, 丢掉的子路径说明] */
   fix?: (v: unknown, at: string, drop: (path: string, msg: string) => void) => unknown;
@@ -301,7 +302,12 @@ export const WINDOW_RULES: Rule[] = [
   { key: 'muntin', ok: inList(MUNTINS), msg: '窗格必须是 ' + MUNTINS.join(' / '), fresh: true },
   { key: 'curtain', ok: curtainOk, msg: '窗帘必须是 {style, color:#hex, side?}', fix: fixCurtain },
   { key: 'panes', ok: inList([2, 3, 4]), msg: '推拉窗扇数只能是 2 / 3 / 4' },
-  { key: 'hand', ok: inList(['l', 'r', 'pair']), msg: '开启侧必须是 l / r / pair' },
+  /* S29-02：validate 拒「内开内倒 + 对开」（project.ts），这里同一条：tilt 时 pair 丢掉（回到缺省开启侧），不让整份存档读不动 */
+  {
+    key: 'hand',
+    ok: (v, o) => inList(['l', 'r', 'pair'])(v) && !(v === 'pair' && o?.style === 'tilt'),
+    msg: '开启侧必须是 l / r / pair（内开内倒没有对开）',
+  },
   { key: 'frost', ok: (v) => typeof v === 'boolean', msg: 'frost 必须是 true / false' },
 ];
 export const FIXTURE_RULES: Rule[] = [
@@ -325,16 +331,42 @@ export const FIXTURE_RULES: Rule[] = [
   { key: 'mz', ok: (v) => isNum(v) && v >= 40 && v <= 200, msg: '镜子离地必须是 40–200 cm', fresh: true },
   HW,
 ];
-export const RUN_RULES: Rule[] = [
+/** S29-01：台面深 / 台面高的允许范围（cm）。界面的输入框、画台面入口、sanitize 用同一份；
+    上限与 validate 对齐（project.ts：depth ≤ 4ft = 121.9cm、topH ≤ 8ft = 243.8cm）。 */
+export const RUN_DEPTH_CM = [15, 120] as const;
+export const RUN_TOPH_CM = [50, 243] as const;
+/* 已经写坏的旧存档（以前输入框不夹值：150cm / -90cm 都写得进去）：数值夹回范围，不是数就回到缺省（60 / 90cm）。
+   ok 与 validate 的判据逐字一致（> 0 且 ≤ 4 / 8 ft）：合法的旧值（比如 4ft 深）一个字节不动 */
+const ft2 = (v: number) => Math.round(v * 100) / 100;
+const runNum = (max: number, rng: readonly [number, number], dflt: number): Pick<Rule, 'ok' | 'fix'> => ({
+  ok: (v) => isNum(v) && v > 0 && v <= max,
+  fix: (v, at, drop) => {
+    const lo = rng[0] / 30.48,
+      hi = rng[1] / 30.48;
+    const nv = isNum(v) ? ft2(Math.min(hi, Math.max(lo, v))) : ft2(dflt / 30.48);
+    drop(at, `超出允许范围（${rng[0]}–${rng[1]} cm），已改成 ${Math.round(nv * 30.48)} cm`);
+    return nv;
+  },
+});
+const KITCHEN_RULES: Rule[] = [
   { key: 'door', ok: woodOrHex, msg: '柜门颜色必须是 #hex', fresh: true },
   { key: 'panel', ok: inList(RUN_PANELS), msg: '柜门门板必须是 ' + RUN_PANELS.join(' / '), fresh: true },
   { key: 'top', ok: inList(RUN_TOPS), msg: '台面材质认不出', fresh: true },
   { key: 'upper', ok: upperOk, msg: '吊柜必须是 {h: 0–200 cm, gap?, c?}', fix: fixUpper, fresh: true },
   HW,
 ];
-const KITCHEN_RULES: Rule[] = RUN_RULES;
+/* 台面 = 户型自带厨房的外观字段 + 自己的几何数值（depth / topH / h：validate 本来就报，不标 fresh，免得重复报） */
+export const RUN_RULES: Rule[] = [
+  ...KITCHEN_RULES,
+  { key: 'depth', msg: '台面深度超出范围', ...runNum(4, RUN_DEPTH_CM, 60) },
+  { key: 'topH', msg: '台面高超出范围', ...runNum(8, RUN_TOPH_CM, 90) },
+  { key: 'h', ok: (v) => isNum(v) && v > 0, msg: '柜体高必须是正数（ft）' },
+];
+const FLOORMAT_RULE: Rule = { key: 'floorMat', ok: matOk, msg: '整层地板预设名必须是 1–40 字符的文本' };
+/** S29-02：非当前层的外壳里能放的文档级字段只有 floorMat（LEVEL_KEYS）；kitchenLook 只在顶层 */
+const LEVEL_DOC_RULES: Rule[] = [FLOORMAT_RULE];
 const DOC_RULES: Rule[] = [
-  { key: 'floorMat', ok: matOk, msg: '整层地板预设名必须是 1–40 字符的文本' },
+  FLOORMAT_RULE,
   {
     key: 'kitchenLook',
     ok: (v) => isObj(v) && issuesOf(v, KITCHEN_RULES).length === 0,
@@ -346,7 +378,7 @@ const DOC_RULES: Rule[] = [
 
 function issuesOf(o: Rec, rules: Rule[]): string[] {
   const out: string[] = [];
-  for (const r of rules) if (o[r.key] !== undefined && !r.ok(o[r.key])) out.push(r.key);
+  for (const r of rules) if (o[r.key] !== undefined && !r.ok(o[r.key], o)) out.push(r.key);
   return out;
 }
 
@@ -361,7 +393,7 @@ function applyRules(
   for (const r of rules) {
     if (onlyFresh && !r.fresh) continue;
     const v = o[r.key];
-    if (v === undefined || r.ok(v)) continue;
+    if (v === undefined || r.ok(v, o)) continue;
     const p = `${at}.${r.key}`;
     if (!fix) {
       if (r.key === 'kitchenLook' && isObj(v)) {
@@ -421,7 +453,9 @@ export function sanitizeDoc(doc: unknown): FinishIssue[] {
   applyRules(doc, DOC_RULES, '', drop, true, false);
   if (Array.isArray(doc.levels))
     doc.levels.forEach((lv, i) => {
-      if (isObj(lv) && lv.id !== doc.level) walkContent(lv, `levels[${i}].`, drop, true, false);
+      if (!isObj(lv) || lv.id === doc.level) return;
+      walkContent(lv, `levels[${i}].`, drop, true, false);
+      applyRules(lv, LEVEL_DOC_RULES, `levels[${i}]`, drop, true, false); // S29-02：以前别的层只洗内容，坏 floorMat 让整份存档读不动
     });
   return out;
 }
