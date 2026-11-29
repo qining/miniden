@@ -22004,15 +22004,29 @@ async function runPBTest() {
           be === 'indexedDB' && !was && bad && !/已保存|已自动保存/.test(txt),
           '主存=' + be + ' · 注入前红=' + was + ' · ' + (bad ? ms + 'ms 内' : '1s 内没') + '变红「' + txt + '」'
         );
-        /* 收尾：撤掉降级标记（下一次 warm 重新读它）、灯回绿 */
+        /* 收尾（S29a 复核第 3 轮 R3-02）：注入的 put 已撤掉；再撤掉它留下的降级标记 —— 门面只在一轮 warm 重新读标记时放下它（红线 3），
+           所以触发一轮 warm 并等它真正跑完。不 await 真实 I/O（AGENTS §5）：按轮询次数等，上限内没跑完就红并写明原因；
+           不许「拿不准就放行」（以前收尾那条在 STORE.degraded() 为真时跳过状态灯，warm 一直没跑完的话那部分每次都被跳过） */
         localStorage.removeItem('planner_store_degraded');
-        /* 不 await 主存的真实 I/O（AGENTS §5：虚拟时间预算下 await 它整页可能出不来，S29a 复核第 2 轮实测）：只触发，按轮询次数等；
-           没等到时降级标记还在 —— 收尾那条把「注入出来的降级」单独说明，不算这一节的失败 */
-        let warmed = false;
-        STORE.warm(['__s29a_probe']).then(() => (warmed = true));
-        for (let i = 0; i < 40 && !warmed; i++) await tick();
+        const S29A_WARM_POLLS = 400;
+        let warmed = false,
+          polls = 0;
+        STORE.warm(['__s29a_probe_' + Date.now()]).then(() => (warmed = true));
+        for (; polls < S29A_WARM_POLLS && !warmed; polls++) await tick();
         saveGeo();
         await tick();
+        T(
+          'pb-s29a-flush-fail-recovered',
+          warmed && !STORE.degraded() && !Q('#saveState').classList.contains('bad'),
+          (warmed
+            ? 'warm 轮询 ' + polls + ' 次跑完'
+            : 'warm 在 ' + S29A_WARM_POLLS + ' 次轮询（每次 60ms 虚拟时间）内没跑完 —— 主存读没回来，降级标记撤不掉') +
+            ' · degraded=' +
+            STORE.degraded() +
+            ' · 状态灯「' +
+            Q('#saveState').textContent.trim() +
+            '」'
+        );
       }
 
       /* 收尾 */
@@ -22026,7 +22040,7 @@ async function runPBTest() {
       }
       if (PLAN_ID !== p67Builtin) switchPlan(p67Builtin, true);
       await tick();
-      /* 状态灯按此刻的实情重算一次（67.5 收尾的 warm 可能在 saveGeo 之后才撤掉降级标记，灯停在上一次的红） */
+      /* 状态灯按此刻的实情重算一次 */
       saveGeo();
       await tick();
       const bar = Q('#badDocBar');
@@ -22035,7 +22049,8 @@ async function runPBTest() {
         PLAN_ID === p67Builtin &&
           PLAN_REG.plans.length === p67Plans &&
           (!bar || getComputedStyle(bar).display === 'none') &&
-          (!Q('#saveState').classList.contains('bad') || STORE.degraded()) &&
+          !Q('#saveState').classList.contains('bad') &&
+          !STORE.degraded() &&
           !docArchiveUnreadable &&
           !STORE.get('planner_doc_bad:' + p67a),
         'plans ' +
@@ -22044,8 +22059,8 @@ async function runPBTest() {
           PLAN_REG.plans.length +
           ' · 状态灯「' +
           Q('#saveState').textContent.trim() +
-          '」' +
-          (STORE.degraded() ? '（67.5 注入的主存降级标记还没被 warm 撤掉：这是注入的，不算）' : '')
+          '」 · degraded=' +
+          STORE.degraded()
       );
     }
 

@@ -4396,6 +4396,159 @@ export const FLOWS = [
     },
   },
   {
+    name: 's29a-idb-opening-window',
+    title:
+      'S29a 复核第 3 轮：页面刚载入、主存（IndexedDB）还在读的那几秒 —— 改户型不许盖掉只在主存里的存档、摆的家具并进来、读完后 Ctrl+Z / 撤销不许把回退文档写回去',
+    run: async (t) => {
+      /* 直接读 IndexedDB（openCursor：不经过下面被推迟的 get），看主存里真正存着什么 */
+      const idbGet = (key) =>
+        t.eval(`new Promise((res)=>{const r=indexedDB.open('miniden-planner');
+          r.onsuccess=()=>{const db=r.result;try{const q=db.transaction('miniden_kv','readonly').objectStore('miniden_kv').openCursor(IDBKeyRange.only(${JSON.stringify(key)}));
+            q.onsuccess=()=>{const c=q.result;res(c?c.value:null);db.close();};q.onerror=()=>{res('ERR');db.close();};}catch(e){res('ERR '+e.message);db.close();}};
+          r.onerror=()=>res('ERR');})`);
+      const idbDoc = async (key) => {
+        const v = await idbGet(key);
+        try {
+          return JSON.parse(v);
+        } catch {
+          return null;
+        }
+      };
+      const DELAY = 6000;
+      /* 审查方的探针：把这份户型存档的 IndexedDB get 推迟 DELAY ms 才回调（真实 I/O 慢 / 存档很大时的那段窗口，放大到够真实操作） */
+      const delaySrc = `(()=>{const g0=IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get=function(k){const real=g0.apply(this,arguments);
+          if(!/^planner_(doc_)?v1:/.test(String(k))) return real;
+          window.__r3Delayed=(window.__r3Delayed||0)+1;
+          const fake={result:undefined,error:null,onsuccess:null,onerror:null};
+          real.onsuccess=()=>setTimeout(()=>{window.__r3Released=true;fake.result=real.result;if(fake.onsuccess)fake.onsuccess({target:fake});},${DELAY});
+          real.onerror=()=>setTimeout(()=>{window.__r3Released=true;if(fake.onerror)fake.onerror({target:fake});},${DELAY});
+          return fake;};})()`;
+      const reloadIntoWindow = async () => {
+        await t.cdp('Page.reload', { ignoreCache: true });
+        await t.waitFor(
+          `window.MINIDEN_STORE && typeof state!=='undefined' && typeof DOC!=='undefined' && !!document.querySelector('#svg2d') && (window.__r3Delayed||0)>0`,
+          DELAY,
+          '页面载入、存档的主存读已发出'
+        );
+      };
+      const settle = () =>
+        t.waitFor(
+          `window.__r3Released && typeof planArchiveUnknown!=='undefined' && !planArchiveUnknown.has(DOC_KEY) && !planArchiveUnknown.has(ITEMS_KEY)`,
+          DELAY + 15000,
+          '主存读完、写闸门解除'
+        );
+
+      await t.step('内置户型：northRotation=17、摆一件家具，写进主存后删掉 localStorage 镜像（存档只在主存里）');
+      if (await t.eval(`PLAN_ID!==BUILTIN_PLAN_ID`)) await pickPlan(t, await t.eval(`BUILTIN_PLAN_ID`));
+      await t.waitFor(`PLAN_ID===BUILTIN_PLAN_ID`, 8000, '内置户型');
+      /* 载入时本身就有一个「还在读」的窗口（源文件入口较慢时能有几百毫秒）：等它关上再布置，否则布置的写被挡住、读完才补写 */
+      await t.waitFor(`planArchiveUnknown.size===0`, 15000, '载入时的主存读完');
+      const keys = await t.eval(`({doc:DOC_KEY, items:ITEMS_KEY})`);
+      await t.eval(
+        `(async()=>{ pushUndo('e2e-r3-seed'); DOC.northRotation=17; geoChanged(); addItem('sap-aq-m'); await STORE.flush(); return true; })()`
+      );
+      for (let i = 0; i < 40; i++) {
+        const d = await idbDoc(keys.doc);
+        if (d && d.northRotation === 17) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      const seedDoc = await idbDoc(keys.doc);
+      const seedItems = await idbDoc(keys.items);
+      const n0 = seedItems && Array.isArray(seedItems.items) ? seedItems.items.length : -1;
+      const dropMirrors = () =>
+        t.eval(`(()=>{localStorage.removeItem(${JSON.stringify(keys.doc)});localStorage.removeItem(${JSON.stringify(keys.items)});
+          localStorage.removeItem('planner_store_degraded');
+          const a=JSON.parse(localStorage.getItem('planner_store_ls_ahead')||'[]');
+          return {lsDoc:localStorage.getItem(${JSON.stringify(keys.doc)}), ahead:a.filter(k=>k===${JSON.stringify(keys.doc)}||k===${JSON.stringify(keys.items)}).length};})()`);
+      const dm = await dropMirrors();
+      t.assert(
+        'r3-seed-only-in-idb',
+        !!seedDoc && seedDoc.northRotation === 17 && n0 >= 1 && dm.lsDoc === null && dm.ahead === 0,
+        `主存 nr=${seedDoc && seedDoc.northRotation} · 主存家具 ${n0} 件 · LS 镜像=${dm.lsDoc} · ahead 记着 ${dm.ahead} 个`
+      );
+
+      const { identifier } = await t.cdp('Page.addScriptToEvaluateOnNewDocument', { source: delaySrc });
+      try {
+        await t.step('刷新：主存读被推迟的窗口里，pushUndo + 改几何 + geoChanged');
+        await reloadIntoWindow();
+        const w1 =
+          await t.eval(`(()=>{const r={gate:planArchiveUnknown.has(DOC_KEY), gateItems:planArchiveUnknown.has(ITEMS_KEY), opening:STORE.opening?STORE.opening():null,
+            be:STORE.backend(), nr0:DOC.northRotation||0};
+          pushUndo('e2e-r3-geo'); DOC.northRotation=5; geoChanged();
+          r.nr1=DOC.northRotation; r.released=!!window.__r3Released; return r;})()`);
+        t.assert(
+          'r3-window-gate-set',
+          w1.gate && w1.gateItems && !w1.released && w1.nr0 !== 17,
+          `窗口期（主存读还没回来=${!w1.released}）：文档写闸门=${w1.gate} · 家具写闸门=${w1.gateItems} · 主存还在打开=${w1.opening} · backend()=${w1.be} · 页面上 nr=${w1.nr0}`
+        );
+        await settle();
+        const a1 = await t.eval(
+          `(async()=>{ await STORE.flush(); return {nr:DOC.northRotation||0, undo:undoRing.length, toast:(document.querySelector('#toast')||{}).textContent||''}; })()`
+        );
+        const d1 = await idbDoc(keys.doc);
+        t.assert(
+          'r3-window-geo-no-overwrite',
+          a1.nr === 17 && !!d1 && d1.northRotation === 17,
+          `读完：页面 nr=${a1.nr} · 主存 nr=${d1 && d1.northRotation} · 撤销环 ${a1.undo} 步`
+        );
+        t.assert(
+          'r3-window-geo-told',
+          a1.undo === 0 && /读完之前.*户型.*没有保存/.test(a1.toast),
+          `撤销环 ${a1.undo} 步 · 提示「${a1.toast.slice(0, 120)}」`
+        );
+        await t.step('读完后真键盘 Ctrl+Z：不许把窗口期的回退文档写回去');
+        await t.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur()`);
+        await t.key('z', 'KeyZ', 90, 2);
+        await new Promise((r) => setTimeout(r, 300));
+        const z1 = await t.eval(`(async()=>{ await STORE.flush(); return DOC.northRotation||0; })()`);
+        const dz1 = await idbDoc(keys.doc);
+        t.assert(
+          'r3-window-geo-undo-safe',
+          z1 === 17 && !!dz1 && dz1.northRotation === 17,
+          `Ctrl+Z 后：页面 nr=${z1} · 主存 nr=${dz1 && dz1.northRotation}`
+        );
+
+        await t.step(
+          '再刷新（镜像仍删掉）：窗口里 addItem 一件家具，读完后它并进存着的家具里；undoStep 不许把回退文档写回去'
+        );
+        await dropMirrors();
+        await reloadIntoWindow();
+        const w2 = await t.eval(`(()=>{ const r={gate:planArchiveUnknown.has(ITEMS_KEY), base:state.items.length};
+          addItem('sap-aq-m'); const it=state.items[state.items.length-1]; r.x=it.x; r.y=it.y; r.released=!!window.__r3Released; return r; })()`);
+        await settle();
+        const a2 = await t.eval(`(async()=>{ await STORE.flush();
+          const u=state.items.map(i=>i.uid); return {n:state.items.length, has:state.items.some(i=>i.ref==='sap-aq-m'&&i.x===${w2.x}&&i.y===${w2.y}),
+            uniq:new Set(u).size===u.length, undo:undoRing.length, toast:(document.querySelector('#toast')||{}).textContent||''}; })()`);
+        const i2 = await idbDoc(keys.items);
+        const ni = i2 && Array.isArray(i2.items) ? i2.items.length : -1;
+        t.assert(
+          'r3-window-item-merged',
+          !w2.released && w2.gate && a2.n === n0 + 1 && ni === n0 + 1 && a2.has && a2.uniq,
+          `窗口期摆的（读还没回来=${!w2.released}，家具写闸门=${w2.gate}）：页面 ${w2.base}→${a2.n} 件 · 主存 ${ni} 件（存着 ${n0} + 1）· 新摆的在=${a2.has} · uid 不重=${a2.uniq} · 提示「${a2.toast.slice(0, 120)}」`
+        );
+        const u2 = await t.eval(
+          `(async()=>{ undoStep(); await STORE.flush(); return {nr:DOC.northRotation||0, n:state.items.length}; })()`
+        );
+        const d2 = await idbDoc(keys.doc);
+        t.assert(
+          'r3-window-item-undo-safe',
+          u2.nr === 17 && !!d2 && d2.northRotation === 17,
+          `undoStep 后：页面 nr=${u2.nr} · 主存 nr=${d2 && d2.northRotation} · 家具 ${u2.n} 件`
+        );
+      } finally {
+        await t.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {});
+      }
+      await t.step('收尾：去掉推迟脚本，真实刷新后存档照常读回');
+      await t.reload();
+      await t
+        .waitFor(`(DOC.northRotation||0)===17 && planArchiveUnknown.size===0`, 10000, '读回 nr=17')
+        .catch(() => {});
+      const fin = await t.eval(`({nr:DOC.northRotation||0, gate:planArchiveUnknown.size})`);
+      t.assert('r3-after-clean-reload', fin.nr === 17, `nr=${fin.nr} · 闸门 ${fin.gate}`);
+    },
+  },
+  {
     name: 's28d-first-look',
     title:
       'S28d 第一印象：1280 / 1440 / 1920 首帧取景、标签字号、toast 与提示行、折行；真滚轮 / 真捏合 / ＋−适配 / 窄窗提示；键盘收起左栏后 Tab 回来；对话框 Esc 与焦点；de-DE / fr-CA 千分位',
