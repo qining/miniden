@@ -257,7 +257,7 @@
   #schemeCard b{display:block; font-size:13px;} #schemeCard small{display:block; font-size:11px; color:var(--muted);} #schemeCard .ar{margin-left:auto; color:var(--muted);}
   body.calib #schemeCard{display:none !important;}
   body.pipette #svg2d, body.pipette #c3d{cursor:crosshair;}
-  .plFixedHead small{font-weight:400; color:var(--muted);} .decoUse .useBasis{display:block; font-size:11px; color:var(--muted);}
+  .plFixedHead small{font-weight:400; color:var(--muted);} .decoUse .useBasis{display:block; font-size:11px; color:var(--muted);} .decoUse .useBasis>span{white-space:nowrap;}
   .mrow.c{min-height:40px; padding:4px 8px 4px 0; gap:8px; background:none; border-color:transparent; border-radius:6px;}
   .mrow.c:hover, .mrow.c[aria-expanded=true]{background:var(--panel2); border-color:var(--line);}
   .mrow.c.open{background:var(--sel-bg); border-color:var(--accent-line); box-shadow:inset 3px 0 0 var(--accent);}
@@ -26827,10 +26827,15 @@ function labSwRow(box, opts, cur, onPick){
 }
 const BASE_NAME={wall:'跟墙', white:'白', door:'跟门', black:'黑', floor:'跟地面', wains:'跟墙裙'};
 /* S29b（S29-05）：用量行的踢脚线名 —— 跟随类写上实际颜色「跟地面（自然橡木色）」：用量按实际颜色分行，只写「跟地面」两行就同名、分不出买哪种 */
+/* 复核 R1-02 / F1：「跟墙」解析出来的颜色名 —— 没设墙色 =「白墙」；墙纸 = 墙纸的底色（踢脚线 / 天花刷的是底色，不是花色名） */
+function wallFollowName(w){
+  if(!w) return '白墙'; if(w.color) return paintName(w.color);
+  const p=paperParse(w.paper), q=p && PAINT_PRESETS.find(x=>x[0]===p.bg); return (q ? q[1]+' · ' : '')+'墙纸底色';
+}
 function baseUsageName(r, b, fin){
   const rel=BASE_NAME[b.c]; if(!rel) return paintName(b.c); if(b.c==='white' || b.c==='black') return rel;
   let nm='';
-  if(b.c==='wall'){ const w=fin ? fin.wall : null; nm = !w ? '白墙' : w.color ? paintName(w.color) : ((paperParse(w.paper)||{}).name || '墙纸'); }
+  if(b.c==='wall') nm=wallFollowName(fin ? fin.wall : null);
   else if(b.c==='door'){ const hx=roomDoorHex(r); nm = !hx ? '白' : hx==='#5b3a24' ? '胡桃木色' : hx==='#b48a5a' ? '橡木色' : paintName(hx); }
   else if(b.c==='floor'){ const p=floorPreset(r.floor && floorPreset(r.floor.mat) ? r.floor.mat : lvMatNow()); nm = p ? String(p.name).split(' · ')[0]+(p.cat==='wood' && !/色$/.test(String(p.name).split(' · ')[0]) ? '色' : '') : '地面色'; }
   else if(b.c==='wains'){ const w=(fin && fin.wains) || r.wains; nm = w ? paintName(w.c) : '白'; }
@@ -27786,8 +27791,13 @@ function decoUsage(){
         basis='2 遍 · '+(!e.cv ? ar(e.v) : e.v-e.cv>1e-6 ? '墙 '+ar(e.v-e.cv)+' + 天花 '+ar(e.cv) : '天花 '+ar(e.cv)); }
       else if(e.cat==='墙纸'){ qty=Math.max(1, Math.ceil(am/5.3)); unit='卷'; basis=(m2 ? (Math.round(am*10)/10)+' m²' : Math.round(af)+' ft²')+' · 5.3 m²/卷'; }
       else { qty = m2 ? Math.round(am*10)/10 : Math.round(af); unit = m2 ? 'm²' : 'ft²'; basis='按贴的面积'; } }
-    out.push({cat:e.cat, name:e.name, sw:e.sw, where, rooms, qty, unit, basis, approx:e.cat==='涂料', first:e.first, v:e.v, level:e.level, lvId:e.lvId, lvOrder:e.lvOrder});
+    out.push({cat:e.cat, name:e.name, alt:e.alt, sw:e.sw, where, rooms, qty, unit, basis, approx:e.cat==='涂料', first:e.first, v:e.v, level:e.level, lvId:e.lvId, lvOrder:e.lvOrder});
   }
+  /* 复核 R1-01：同一层、同一类撞名的几行（按实际颜色分行，但颜色名解析成一样）→ 先换完整名，还撞就补色号 */
+  const nameKey=u=>u.lvId+'|'+u.cat+'|'+u.name, dupOf=()=>{ const n=new Map(); out.forEach(u=>n.set(nameKey(u), (n.get(nameKey(u))||0)+1)); return n; };
+  let nd=dupOf(); out.forEach(u=>{ if(nd.get(nameKey(u))>1 && u.alt) u.name=u.alt; });
+  nd=dupOf(); out.forEach(u=>{ if(nd.get(nameKey(u))>1) u.name+=' · '+u.sw; });
+  out.forEach(u=>{ delete u.alt; });
   out.sort((a,b)=>a.lvOrder-b.lvOrder || order.indexOf(a.cat)-order.indexOf(b.cat) || b.v-a.v);
   out.missing=missing;
   return out;
@@ -27795,7 +27805,7 @@ function decoUsage(){
 /* 一层的装修用量（在那一层被切到文档顶层时调）：累加进 acc（键带楼层：两层同一种涂料各算各的） */
 function decoUsageLevel(acc, missing, lv, li, multi){
   const add=(key, cat, name, sw, v, where, first, ceil)=>{ const k=(lv ? lv.id+'|' : '')+key; let e=acc.get(k);
-    if(!e){ e={cat, name, sw, v:0, cv:0, rooms:new Set(), first, level: multi && lv ? lv.name : '', lvId: lv ? lv.id : null, lvOrder:li}; acc.set(k, e); } e.v+=v; if(ceil) e.cv+=v; e.rooms.add(where); };
+    if(!e){ e={cat, name, sw, v:0, cv:0, rooms:new Set(), first, level: multi && lv ? lv.name : '', lvId: lv ? lv.id : null, lvOrder:li}; acc.set(k, e); } e.v+=v; if(ceil) e.cv+=v; e.rooms.add(where); return e; };
   const top=CEIL_H-0.005;
   const seenPoly=new Set();
   for(const r of effRooms()){
@@ -27819,12 +27829,15 @@ function decoUsageLevel(acc, missing, lv, li, multi){
             if(fin.wall){ const a=L*((t0-lo)+(hi-t1)); if(a>0) paintAdd(fin.wall, a, where, first); } continue; } }
         if(fin.wall && hi>lo) paintAdd(fin.wall, L*(hi-lo), where, first);
       }
-      if(fin.base && c.z.some(z=>z[0]<0.01)){ const hx=baseHex(r, fin.base, fin); add('base:'+hx+':'+fin.base.h, '踢脚线', baseUsageName(r, fin.base, fin)+' · '+fin.base.h+' cm', hx, L, where, first); }
+      if(fin.base && c.z.some(z=>z[0]<0.01)){ const hx=baseHex(r, fin.base, fin), e=add('base:'+hx+':'+fin.base.h, '踢脚线', baseUsageName(r, fin.base, fin)+' · '+fin.base.h+' cm', hx, L, where, first);
+        /* 复核 R1-01：同基础名、不同色调的地面（自然橡木 · 直铺 / 宽板）会解析成同一个短名 —— 备一个完整地面名，汇总时撞名才换上 */
+        if(fin.base.c==='floor' && !e.alt){ const p=floorPreset(r.floor && floorPreset(r.floor.mat) ? r.floor.mat : lvMatNow()); if(p) e.alt='跟地面（'+p.name+'） · '+fin.base.h+' cm'; } }
     }
     /* S29b（S29-04）：天花 = 房间面积。「跟墙」且墙是涂料 → 并进那一行涂料（同一桶漆）；其余（自选颜色 / 跟墙但墙是墙纸或没设墙色）单列「天花」一行 */
     if(r.ceil){ const ca=Math.abs(roomArea(r));
       if(ca>0.01){ const cf={room:r.id, a:null, b:null, ceil:true};
         if(r.ceil==='wall' && !r.wallPaper && r.wallColor) paintAdd({color:r.wallColor}, ca, nm, cf, true);
+        else if(r.ceil==='wall'){ const hx=ceilHex(r); add('ceil:wall:'+hx, '涂料', '天花 · 跟墙（'+wallFollowName(r.wallPaper ? {paper:r.wallPaper} : null)+'）', hx, ca, nm, cf, true); }   /* 复核 R1-02：不把 #f4f2ee / 墙纸底色交给 paintName（会写成「自定义 #…」） */
         else { const hx=ceilHex(r); add('ceil:'+hx, '涂料', '天花 · '+paintName(hx), hx, ca, nm, cf, true); } } }
   }
   function paintAdd(w, a, where, first, ceil){
@@ -27840,7 +27853,7 @@ function decoUsageUI(host){
   for(const u of rows){
     if(multi && u.lvId!==lastLv){ lastLv=u.lvId; const g=document.createElement('div'); g.className='decoLvHead'; g.textContent=u.level || levelName(u.lvId); host.appendChild(g); }
     const row=document.createElement('div'); row.className='plRow floorRow decoUse'; row.title=u.basis;
-    row.innerHTML=`<div class="dot" style="background:${escTxt(u.sw)}"></div><span>${escHtml(u.cat)} · ${escHtml(u.name)} · ${escHtml(u.where)}<small class="useBasis">${escHtml(u.basis)}</small></span><span class="plPrice">${u.approx ? '约 ' : ''}${u.qty} ${u.unit}</span>`;
+    row.innerHTML=`<div class="dot" style="background:${escTxt(u.sw)}"></div><span>${escHtml(u.cat)} · ${escHtml(u.name)} · ${escHtml(u.where)}<small class="useBasis">${escHtml(u.basis).split(/( · | \+ )/).map((t,i)=>i%2 ? t : '<span>'+t+'</span>').join('')}</small></span><span class="plPrice">${u.approx ? '约 ' : ''}${u.qty} ${u.unit}</span>`;
     row.onclick=()=>{ if(multi && u.lvId && u.lvId!==curLevelId()) switchLevel(u.lvId);   // 别的楼层的那一行：先切过去再选那面墙
       const r=effRooms().find(q=>q.id===u.first.room); if(!r) return; if(!wallEdit.on || wallEdit.area!=='deco') enterArea('deco');
       if(!u.first.a){ wallEdit.sel={kind:'room', id:r.id}; drawWallEdit(); updateWallBarFromSel(); return; }   // S29b：只有天花的那一行 = 选中房间
