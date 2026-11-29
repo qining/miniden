@@ -4477,23 +4477,30 @@ export const FLOWS = [
           t.assert('s28d-65-keys-close-1280', kc.close || kc.x, `「关闭」在可视区=${kc.close} · 标题行 ×=${kc.x}`);
           await t.key('Escape', 'Escape', 27);
           await t.waitFor(`!keysPanelOpen()`, 4000, 'Esc 关掉快捷键表');
-          await t.step('1280：整屋配色第三排不被套用区挡住（视口 800 高与真窗口 1280×800 的 713 高）');
+          await t.step(
+            '整屋配色第三排不被套用区挡住（视口 1280×800、真窗口 1280×800 的 713 高；第 2 轮 R2-01：1440×763、1536×777）'
+          );
           await t.click('#modeDeco');
           await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
           await t.click('#schemeCard');
           await t.waitFor(`document.querySelectorAll('.schemeCard').length===6`, 5000, '整屋配色打开');
-          for (const vh of [800, 713]) {
-            await t.viewport(1280, vh);
+          for (const [vw, vh] of [
+            [1280, 800],
+            [1280, 713],
+            [1440, 763],
+            [1536, 777],
+          ]) {
+            await t.viewport(vw, vh);
             await t.eval(`(()=>{const b=document.querySelector('#mpBody'); if(b) b.scrollTop=0; return 1;})()`);
             const sc =
               await t.eval(`(()=>{const out=[];for(const c of document.querySelectorAll('.schemeCard')){for(const q of ['b','small']){const e=c.querySelector(q);const r=e.getBoundingClientRect();
               const h=document.elementFromPoint(r.left+Math.min(8,r.width/2),r.top+r.height/2);if(!h||!c.contains(h))out.push(c.querySelector('b').textContent+'·'+q+'→'+(h?(h.className||h.tagName):'无'));}}return out;})()`);
             t.assert(
-              vh === 800 ? 's28d-68-scheme-third-row-1280' : 's28d-68-scheme-third-row-1280x713',
+              vh === 800 ? 's28d-68-scheme-third-row-1280' : `s28d-68-scheme-third-row-${vw}x${vh}`,
               !sc.length,
-              (sc.length ? '被挡：' + sc.join('；') : '6 张卡片的名字和描述都没被挡') + ` · 视口 1280×${vh}`
+              (sc.length ? '被挡：' + sc.join('；') : '6 张卡片的名字和描述都没被挡') + ` · 视口 ${vw}×${vh}`
             );
-            await t.shot(vh === 800 ? 's28d-1280-scheme' : 's28d-1280x713-scheme');
+            await t.shot(vh === 800 ? 's28d-1280-scheme' : `s28d-${vw}x${vh}-scheme`);
           }
           await t.viewport(1280, 800);
           await t.key('Escape', 'Escape', 27);

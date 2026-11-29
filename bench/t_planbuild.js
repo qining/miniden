@@ -20822,18 +20822,14 @@ async function runPBTest() {
             walk(sh.cssRules, '');
           } catch (e) {}
         }
-        const short = rules.find(
-          (r) => /max-height/.test(r.media) && /\.schemeGrid/.test(r.sel) && /repeat\(3/.test(r.st.gridTemplateColumns)
-        );
+        /* 第 2 轮 R2-01：三列不再按窗口高度（max-height 媒体查询），改成 schemeFit 实测后加 .schemeGrid.c3 */
+        const short = rules.find((r) => /\.schemeGrid\.c3/.test(r.sel) && /repeat\(3/.test(r.st.gridTemplateColumns));
         const ring = rules.find((r) => /\.panelTab:focus-visible/.test(r.sel));
         T(
           'pb-s28d-r1-scheme-short-and-tab-ring',
-          !!short &&
-            parseInt(short.media.match(/max-height:\s*(\d+)/)[1]) >= 713 &&
-            !!ring &&
-            parseFloat(ring.st.outlineOffset) < 0,
+          !!short && !!ring && parseFloat(ring.st.outlineOffset) < 0,
           '矮窗口整屋配色三列：' +
-            (short ? short.media : '无') +
+            (short ? short.sel : '无') +
             ' · 竖条焦点环 outline-offset ' +
             (ring ? ring.st.outlineOffset : '无')
         );
@@ -20900,6 +20896,129 @@ async function runPBTest() {
         Q('#ptModal').style.display = 'none';
         setView('2d');
         T('pb-s28d-r1-fp-no-walk-under-dialog', false, 'EXC ' + e.message);
+      }
+
+      /* 66.17 S28d 复核第 2 轮：整屋配色按实测换三列（R2-01）、.dimlabel（台面 / 墙段尺寸）按屏幕尺寸 ≥ 10px（R2-02）、
+         场景面板标签一列控件一列（R2-03） */
+      try {
+        enterArea('deco');
+        await tick();
+        Q('#schemeCard').click();
+        await tick();
+        const body = Q('#mpBody');
+        const out = [];
+        let ok = document.querySelectorAll('#mpBody .schemeCard').length === 6;
+        const fold0 = body.style.flex;
+        for (const h of [1200, 760, 640, 560, 520, 480]) {
+          body.style.flex = '0 0 ' + h + 'px';
+          body.scrollTop = 0;
+          schemeFit(body);
+          const grid = body.querySelector('.schemeGrid'),
+            sh = body.querySelector('.applySheet').getBoundingClientRect();
+          const c3 = grid.classList.contains('c3');
+          const last = grid.lastElementChild.getBoundingClientRect();
+          const covered = last.bottom > sh.top + 0.5;
+          /* 两列放得下就是两列；两列被挡就必须换三列（三列也放不下时只能滚动，不算） */
+          grid.classList.remove('c3');
+          const cov2 =
+            grid.lastElementChild.getBoundingClientRect().bottom >
+            body.querySelector('.applySheet').getBoundingClientRect().top + 0.5;
+          if (c3) grid.classList.add('c3');
+          const good = cov2 ? c3 : !c3 && !covered;
+          if (!good) ok = false;
+          out.push(h + ':' + (c3 ? 3 : 2) + '列' + (covered ? '·挡' : '') + (cov2 ? '(两列会挡)' : ''));
+        }
+        const anyC3 = out.some((x) => /:3列/.test(x)),
+          any2 = out.some((x) => /:2列/.test(x));
+        body.style.flex = fold0;
+        schemeFit(body);
+        mpClose();
+        setWallEdit(false);
+        await tick();
+        T('pb-s28d-r2-scheme-fit', ok && anyC3 && any2, '#mpBody 高度 → 列数：' + out.join(' · '));
+      } catch (e) {
+        try {
+          mpClose();
+          setWallEdit(false);
+        } catch (e2) {}
+        T('pb-s28d-r2-scheme-fit', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('2d');
+        frameAll();
+        await tick();
+        let tmp = null;
+        let labs = [...pbSvg.querySelectorAll('text.dimlabel')].filter((e) => e.getBoundingClientRect().width > 0);
+        if (!labs.length) {
+          tmp = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          tmp.setAttribute('class', 'dimlabel');
+          tmp.setAttribute('font-size', '9');
+          tmp.textContent = '台面';
+          pbSvg.appendChild(tmp);
+          labs = [tmp];
+        }
+        const px = () => {
+          const a = pbSvg.getScreenCTM().a;
+          return Math.min(...labs.map((e) => parseFloat(getComputedStyle(e).fontSize) * a));
+        };
+        const p0 = px();
+        for (let i = 0; i < 6; i++) wheel66({ deltaY: 100 });
+        await tick();
+        const p1 = px();
+        frameAll();
+        for (let i = 0; i < 6; i++) wheel66({ deltaY: -100 });
+        await tick();
+        const fsIn = parseFloat(getComputedStyle(labs[0]).fontSize);
+        frameAll();
+        await tick();
+        if (tmp) tmp.remove();
+        T(
+          'pb-s28d-r2-dimlabel-screen-px',
+          p0 >= 9.99 && p1 >= 9.99 && fsIn >= 9.5 - 1e-6,
+          (tmp ? '（户型里没有 .dimlabel，临时挂一个）' : labs.length + ' 个 .dimlabel') +
+            ' · 首帧最小 ' +
+            p0.toFixed(2) +
+            'px · 缩小 6 格 ' +
+            p1.toFixed(2) +
+            'px · 放大后不小于 9.5 用户单位（' +
+            fsIn.toFixed(2) +
+            '）'
+        );
+      } catch (e) {
+        T('pb-s28d-r2-dimlabel-screen-px', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('doll');
+        await wait3D();
+        await tick();
+        Q('#btnScene').click();
+        await tick();
+        const rows = [...document.querySelectorAll('#scenePanel .setRow')].map((row) => {
+          const l = row.querySelector('label').getBoundingClientRect(),
+            s = row.querySelector('.seg').getBoundingClientRect();
+          const tops = new Set(
+            [...row.querySelectorAll('.seg button')].map((b) => Math.round(b.getBoundingClientRect().top))
+          );
+          return {
+            n: row.querySelector('label').textContent,
+            sl: Math.round(s.left),
+            lr: Math.round(l.right),
+            lines: tops.size,
+          };
+        });
+        closeMenus();
+        setView('2d');
+        await tick();
+        const cols = new Set(rows.map((r) => r.sl));
+        T(
+          'pb-s28d-r2-scene-rows-grid',
+          rows.length === 3 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
+          rows.map((r) => r.n + ' 控件左缘 ' + r.sl + ' / 标签右缘 ' + r.lr + ' · ' + r.lines + ' 行').join(' · ')
+        );
+      } catch (e) {
+        closeMenus();
+        setView('2d');
+        T('pb-s28d-r2-scene-rows-grid', false, 'EXC ' + e.message);
       }
 
       if (wallEdit.on) setWallEdit(false);
