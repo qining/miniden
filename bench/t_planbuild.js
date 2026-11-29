@@ -22432,6 +22432,100 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s29b-r1-row-names', false, 'EXC ' + e.message);
       }
+      /* 68.5c 复核第 2 轮 R2-01 / F1 / F2 / F3：
+         墙纸房间的「跟墙」天花和自选同色的天花 = 一行（同一桶漆）、行名写色名；
+         同色调不同铺法的地面并在一行时，撞名后的完整名写全这一行的铺法（不是第一个房间的）；
+         房间没识别范围时，预告（dry）的计数 = 真套的计数，含强调墙，预告不往文档里写范围；
+         用量行名里的「（…）」不在中间折行 */
+      try {
+        const S0 = schemeSnap();
+        const byId = (r) => effRooms().find((q) => q.id === r.id);
+        let a = byId(rA),
+          b = byId(rB),
+          w = byId(rW);
+        // R2-01
+        b.wallPaper = 'paper:linen:0';
+        delete b.wallColor;
+        delete b.faces;
+        b.ceil = 'wall';
+        a.ceil = '#e9e4da';
+        geoChanged();
+        let rows = usage();
+        const ceilRows = rows.filter((u) => u.cat === '涂料' && /^天花/.test(u.name) && u.sw === '#e9e4da');
+        const okR = ceilRows.length === 1 && ceilRows[0].name === '天花 · 米白' && ceilRows[0].rooms.length === 2;
+        // F1
+        delete a.ceil;
+        a.floor = { mat: 'oakHerring' };
+        b.floor = { mat: 'oakNatural' };
+        w.floor = { mat: 'oakWide' };
+        a.base = { c: 'floor', h: 6, st: 'flat' };
+        b.base = { c: 'floor', h: 6, st: 'flat' };
+        w.base = { c: 'floor', h: 6, st: 'flat' };
+        geoChanged();
+        rows = usage();
+        const bs = rows.filter((u) => u.cat === '踢脚线').map((u) => u.name);
+        const okF1 =
+          bs.includes('跟地面（自然橡木 · 人字拼 / 直铺） · 6 cm') &&
+          bs.includes('跟地面（自然橡木 · 宽板 24cm） · 6 cm');
+        // F3
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        decoUsageUI(host);
+        const nws = [...host.querySelectorAll('.decoUse > span > .nw')];
+        const okF3 =
+          nws.some((x) => x.textContent === '（自然橡木 · 人字拼 / 直铺）') &&
+          nws.every((x) => /^（[^）]*）$/.test(x.textContent) && getComputedStyle(x).whiteSpace === 'nowrap');
+        host.remove();
+        schemeRestore(S0);
+        geoChanged();
+        // F2：去掉三间的范围（保留标签点），复古「覆盖」的预告 vs 真套
+        a = byId(rA);
+        b = byId(rB);
+        w = byId(rW);
+        [a, b, w].forEach((r) => delete r.poly);
+        geoChanged();
+        const vint = schemeById('vintage');
+        const dry = applyScheme(vint, 'all', 'over', true);
+        const noPolyAfterDry = [a, b, w].every((r) => !r.poly);
+        const sn = schemeSnap();
+        const real = applyScheme(vint, 'all', 'over', false);
+        schemeRestore(sn);
+        geoChanged();
+        const pv = await schemeUI('vintage', 'over', 'all');
+        const okF2 =
+          noPolyAfterDry &&
+          JSON.stringify(dry) === JSON.stringify(real) &&
+          dry.accent === 2 &&
+          /含 2 面强调墙/.test(pv);
+        schemeRestore(S0);
+        geoChanged();
+        T(
+          'pb-s29b-r2-polish',
+          okR && okF1 && okF3 && okF2,
+          '同色天花一行=' +
+            okR +
+            JSON.stringify(ceilRows.map((u) => u.name + '/' + u.rooms.join('、'))) +
+            ' · 铺法合写=' +
+            okF1 +
+            JSON.stringify(bs) +
+            ' · 括号不折=' +
+            okF3 +
+            JSON.stringify(nws.map((x) => x.textContent).slice(0, 4)) +
+            ' · 无范围预告=' +
+            okF2 +
+            '（' +
+            JSON.stringify(dry) +
+            ' / ' +
+            JSON.stringify(real) +
+            ' 预告后无范围=' +
+            noPolyAfterDry +
+            ' 「' +
+            pv +
+            '」）'
+        );
+      } catch (e) {
+        T('pb-s29b-r2-polish', false, 'EXC ' + e.message);
+      }
       /* 68.6 多层（research/18 §5）：二层（带外壳）再分两间卧室；整栋「覆盖」先复古再日式 → 两层的单面墙都清掉、用量没有墨绿；整栋奶油风 → 每层各自一行带天花 */
       try {
         if (Q('#lvCopyShell')) Q('#lvCopyShell').checked = true;
