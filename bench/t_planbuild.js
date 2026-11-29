@@ -21714,6 +21714,155 @@ async function runPBTest() {
         T('pb-s29a-bad-archive', false, 'EXC ' + e.message);
       }
 
+      /* 67.6 S29a 复核 R1：修不好的坏档（内置 dataV 对不上 / 自包含 JSON 截断）—— 提示条不收、原样还在；
+         再走 toast 指的那条出路（内置：改户型 → ⋯ → 恢复原始户型；自包含：删掉这份户型），出路必须真能脱身、之后改动能写存档。
+         顺带：过期页里读不动提示条让位给 #staleBar（两条同一位置）；读不动时不弹空户型引导卡 */
+      {
+        const visible67 = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
+        const cf67 = window.confirm;
+        const reload67 = async (pid) => {
+          const other = pid === p67Builtin ? p67a : p67Builtin;
+          switchPlan(other, true);
+          await tick();
+          switchPlan(pid, true);
+          await tick();
+        };
+        const clickFix67 = async () => {
+          const b = Q('#badDocBar [data-a=fix]');
+          if (b) b.click();
+          for (let i = 0; i < 3; i++) await tick();
+        };
+        /* 内置户型：dataV 对不上（以后每升一次 DOC_DATA_VERSION，改过内置户型的人都会走到这里） */
+        try {
+          if (PLAN_ID !== p67Builtin) switchPlan(p67Builtin, true);
+          await tick();
+          const raw0 = STORE.get(DOC_KEY),
+            bk = 'planner_doc_bad:' + p67Builtin;
+          STORE.remove(bk);
+          const d = JSON.parse(JSON.stringify(DOC));
+          d.dataV = 1;
+          const raw = JSON.stringify(d);
+          STORE.set(DOC_KEY, raw);
+          await reload67(p67Builtin);
+          const barOn = visible67(Q('#badDocBar'));
+          await clickFix67();
+          const barStill = visible67(Q('#badDocBar')),
+            keyKept = STORE.get(DOC_KEY) === raw && STORE.get(bk) === raw;
+          /* 过期页 × 读不动：只留 #staleBar（不叠在同一个位置） */
+          planStale = true;
+          staleUI();
+          const stOn = visible67(Q('#staleBar')),
+            badHid = !visible67(Q('#badDocBar'));
+          planStale = false;
+          staleUI();
+          const badBack = visible67(Q('#badDocBar'));
+          T(
+            'pb-s29a-stale-over-bad',
+            stOn && badHid && badBack,
+            '过期时 staleBar=' + stOn + ' badDocBar 让位=' + badHid + ' · 不过期后 badDocBar 回来=' + badBack
+          );
+          /* toast 指的出路：恢复原始户型 */
+          window.confirm = () => true;
+          try {
+            Q('#wRestore').click();
+          } finally {
+            window.confirm = cf67;
+          }
+          for (let i = 0; i < 3; i++) await tick();
+          let sd = null;
+          try {
+            sd = JSON.parse(STORE.get(DOC_KEY));
+          } catch (e) {
+            sd = null;
+          }
+          const freed =
+            !docArchiveUnreadable &&
+            !visible67(Q('#badDocBar')) &&
+            !!sd &&
+            sd.dataV === DOC_DATA_VERSION &&
+            !storedErr67().length &&
+            !Q('#saveState').classList.contains('bad');
+          /* 之后的改动能写存档、刷新还在 */
+          DOC.northRotation = 23;
+          geoChanged();
+          for (let i = 0; i < 3; i++) await tick();
+          await reload67(p67Builtin);
+          const persisted = DOC.northRotation === 23 && !visible67(Q('#badDocBar')) && !docArchiveUnreadable;
+          const bkCleared = !STORE.get(bk);
+          T(
+            'pb-s29a-unfixable-builtin',
+            barOn && barStill && keyKept && freed && persisted && bkCleared,
+            '提示条=' +
+              barOn +
+              ' · 点「继续」后不收=' +
+              barStill +
+              ' 原样还在=' +
+              keyKept +
+              ' · 恢复原始户型后脱身=' +
+              freed +
+              '（存档 dataV ' +
+              (sd && sd.dataV) +
+              '）· 改动刷新还在=' +
+              persisted +
+              ' · 再次干净载入后另存那份清掉=' +
+              bkCleared
+          );
+          if (raw0) STORE.set(DOC_KEY, raw0);
+          else STORE.remove(DOC_KEY);
+          STORE.remove(bk);
+          await reload67(p67Builtin);
+        } catch (e) {
+          window.confirm = cf67;
+          T('pb-s29a-unfixable-builtin', false, 'EXC ' + e.message);
+        }
+        /* 自包含户型：JSON 截断 */
+        try {
+          Q('#btnPlanNew').click();
+          await tick();
+          const pz = PLAN_ID,
+            bk = 'planner_doc_bad:' + pz;
+          const d = JSON.parse(STORE.get(PLANS.docKeyFor(p67a)));
+          const raw = JSON.stringify(d).slice(0, 200);
+          STORE.set(DOC_KEY, raw);
+          await reload67(pz);
+          const barOn = visible67(Q('#badDocBar')),
+            cardOff = !visible67(Q('#emptyCard'));
+          await clickFix67();
+          geoChanged();
+          await tick();
+          const barStill = visible67(Q('#badDocBar')),
+            keyKept = STORE.get(DOC_KEY) === raw && STORE.get(bk) === raw;
+          /* toast 指的出路：删掉这份户型 */
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          const gone =
+            PLAN_ID !== pz &&
+            !PLANS.hasPlan(PLAN_REG, pz) &&
+            !STORE.get(PLANS.docKeyFor(pz)) &&
+            !STORE.get(bk) &&
+            !visible67(Q('#badDocBar')) &&
+            !Q('#saveState').classList.contains('bad');
+          T(
+            'pb-s29a-unfixable-self',
+            barOn && cardOff && barStill && keyKept && gone,
+            '提示条=' +
+              barOn +
+              ' 空户型卡不出=' +
+              cardOff +
+              ' · 点「继续」后不收=' +
+              barStill +
+              ' 原样还在=' +
+              keyKept +
+              ' · 删掉这份户型后脱身=' +
+              gone
+          );
+        } catch (e) {
+          T('pb-s29a-unfixable-self', false, 'EXC ' + e.message);
+        }
+      }
+
       /* 67.5 S29-03：主存（IndexedDB）写失败 → 1 s 内状态灯变「没能保存」（以前 set 从不抛错、flush 失败不回调，灯一直绿） */
       {
         if (PLAN_ID !== p67a) switchPlan(p67a, true);
