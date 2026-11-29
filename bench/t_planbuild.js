@@ -22352,6 +22352,86 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s29b-base-row-names', false, 'EXC ' + e.message);
       }
+      /* 68.5b 复核第 1 轮 R1-01 / R1-02 / F1 / F2：
+         两间卧室地面是同一基础名、不同色调的两款橡木 → 踢脚线两行不同名（同名时写完整地面名）；
+         没设墙色的房间天花「跟墙」→ 行名「天花 · 跟墙（白墙）」，不是「自定义 #…」；
+         墙纸房间的「跟墙」踢脚线 / 天花写墙纸底色，不写花色名；用量依据每段「数 + 单位」不折开 */
+      const rA0 = rA,
+        rB0 = rB;
+      try {
+        /* 撤销换过文档里的房间对象：按 id 重新取 */
+        const rA = effRooms().find((r) => r.id === rA0.id),
+          rB = effRooms().find((r) => r.id === rB0.id);
+        const KS = ['floor', 'wallColor', 'wallPaper', 'faces', 'ceil', 'base'];
+        const keep = [rA, rB].map((r) => KS.map((k) => (k in r ? JSON.stringify(r[k]) : null)));
+        rA.floor = { mat: 'oakWide' };
+        rB.floor = { mat: 'oakNatural' };
+        geoChanged();
+        let rows = usage();
+        let names = rows.map((u) => u.cat + '|' + u.name);
+        const dupA = names.filter((n, i) => names.indexOf(n) !== i);
+        const bsA = rows.filter((u) => u.cat === '踢脚线').map((u) => u.name);
+        const okA =
+          !dupA.length &&
+          bsA.includes('跟地面（自然橡木 · 宽板 24cm） · 6 cm') &&
+          bsA.includes('跟地面（自然橡木 · 直铺） · 6 cm');
+        delete rA.wallColor;
+        delete rA.wallPaper;
+        delete rA.faces;
+        rA.ceil = 'wall';
+        rB.wallPaper = 'paper:linen:0';
+        delete rB.wallColor;
+        delete rB.faces;
+        rB.base = { c: 'wall', h: 10 };
+        rB.ceil = 'wall';
+        geoChanged();
+        rows = usage();
+        names = rows.map((u) => u.cat + '|' + u.name);
+        const dupB = names.filter((n, i) => names.indexOf(n) !== i);
+        const all = rows.map((u) => u.name);
+        const okB =
+          !dupB.length &&
+          all.includes('天花 · 跟墙（白墙）') &&
+          all.includes('天花 · 跟墙（米白 · 墙纸底色）') &&
+          all.includes('跟墙（米白 · 墙纸底色） · 10 cm') &&
+          !all.some((n) => /自定义 #|跟墙（素色布纹）/.test(n));
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        decoUsageUI(host);
+        const bas = [...host.querySelectorAll('.useBasis')];
+        const segs = bas.flatMap((b) => [...b.querySelectorAll('span')]);
+        const okC =
+          bas.length > 0 &&
+          bas.every((b) => {
+            const u = rows.find((x) => b.closest('.decoUse').title === x.basis);
+            return !!u && b.textContent === u.basis;
+          }) &&
+          segs.some((s) => /^天花 [\d.]+ m²$/.test(s.textContent)) &&
+          segs.every((s) => getComputedStyle(s).whiteSpace === 'nowrap');
+        host.remove();
+        T(
+          'pb-s29b-r1-row-names',
+          okA && okB && okC,
+          '同基础名地面=' +
+            okA +
+            JSON.stringify(bsA) +
+            ' · 跟墙天花 / 墙纸=' +
+            okB +
+            JSON.stringify(all.filter((n) => /天花|跟墙/.test(n))) +
+            ' · 依据不折开=' +
+            okC +
+            JSON.stringify(segs.map((s) => s.textContent + '/' + getComputedStyle(s).whiteSpace).slice(0, 6))
+        );
+        [rA, rB].forEach((r, i) =>
+          KS.forEach((k, j) => {
+            if (keep[i][j] === null) delete r[k];
+            else r[k] = JSON.parse(keep[i][j]);
+          })
+        );
+        geoChanged();
+      } catch (e) {
+        T('pb-s29b-r1-row-names', false, 'EXC ' + e.message);
+      }
       /* 68.6 多层（research/18 §5）：二层（带外壳）再分两间卧室；整栋「覆盖」先复古再日式 → 两层的单面墙都清掉、用量没有墨绿；整栋奶油风 → 每层各自一行带天花 */
       try {
         if (Q('#lvCopyShell')) Q('#lvCopyShell').checked = true;
