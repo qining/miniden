@@ -269,6 +269,12 @@ export interface Store {
   warm(keys?: string[]): Promise<StoreStats>;
   /** 这些键里有没有「已经登记要 warm、但还没同步完」的。 */
   warming(keys: string[]): boolean;
+  /** S29a R3-01：主存还没打开完（此刻还不知道主存是 IndexedDB 还是没有）。这段时间 backend() 报的名字不可信。 */
+  opening(): boolean;
+  /** S29a R3-01：这些键可能有一份只存在主存里、页面同步读没看见的值 ——
+      登记了 warm 还没同步完，且主存要么还在打开、要么确实不是 localStorage。
+      消费端拿它决定「回退出来的值许不许写回去」，不要再拿 backend() 一瞬间的值拼这个判断。 */
+  remoteUnknown(keys: string[]): boolean;
   /** 最近一次 warm 的完成（没 warm 过则等第一次）。 */
   ready(): Promise<StoreStats>;
   get(k: string): string | null;
@@ -322,6 +328,21 @@ export function createStore(o: StoreOptions): Store {
 
   let idb: KVBackend | null = null;
   let opening: Promise<KVBackend | null> | null = null;
+  /* S29a R3-01：主存打开完没有。o.idb 是 Promise（浏览器入口：openIdb()）时，打开完之前 idb 还是 null、
+     backend() 报 'localStorage' —— app 载入期同步执行的那一段正落在这里。单独记下「还在打开」，并在打开完的那一刻就把 idb 定下来。 */
+  const idbArg = o.idb ?? null;
+  let primaryOpen = !(idbArg && typeof (idbArg as Promise<KVBackend | null>).then === 'function');
+  if (primaryOpen) idb = idbArg as KVBackend | null;
+  else
+    (idbArg as Promise<KVBackend | null>).then(
+      (b) => {
+        if (!idb) idb = b ?? null;
+        primaryOpen = true;
+      },
+      () => {
+        primaryOpen = true; // 打不开 = 没有主存
+      }
+    );
   let degraded = false;
   let warmChain: Promise<StoreStats> = Promise.resolve({
     migrated: 0,
@@ -566,6 +587,12 @@ export function createStore(o: StoreOptions): Store {
         消费端用这个量区分「存档不存在」与「存档还在读」：后者不许写。 */
     warming(keys: string[]) {
       return keys.some((k) => warmKeys.has(k) && !warmed.has(k));
+    },
+    opening: () => !primaryOpen,
+    remoteUnknown(keys: string[]) {
+      if (!keys.some((k) => warmKeys.has(k) && !warmed.has(k))) return false;
+      if (!primaryOpen) return true; // 还不知道主存是谁：按「可能有」处理
+      return !!idb && idb.name !== 'localStorage'; // 没有主存 / 主存就是 LS：同步读的就是那份存放
     },
     ready: () => warm(),
     get(k) {
