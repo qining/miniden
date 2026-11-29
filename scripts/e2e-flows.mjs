@@ -4478,7 +4478,7 @@ export const FLOWS = [
           await t.key('Escape', 'Escape', 27);
           await t.waitFor(`!keysPanelOpen()`, 4000, 'Esc 关掉快捷键表');
           await t.step(
-            '整屋配色第三排不被套用区挡住（视口 1280×800、真窗口 1280×800 的 713 高；第 2 轮 R2-01：1440×763、1536×777）'
+            '整屋配色第三排不被套用区挡住（视口 1280×800、真窗口 1280×800 的 713 高；第 2 轮 R2-01：1440×763、1536×777；第 3 轮 R3-01：1440×870 / 875 与它们真窗口的视口 783 / 788）'
           );
           await t.click('#modeDeco');
           await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进装修');
@@ -4489,12 +4489,17 @@ export const FLOWS = [
             [1280, 713],
             [1440, 763],
             [1536, 777],
+            [1440, 870],
+            [1440, 875],
+            [1440, 783],
+            [1440, 788],
           ]) {
             await t.viewport(vw, vh);
             await t.eval(`(()=>{const b=document.querySelector('#mpBody'); if(b) b.scrollTop=0; return 1;})()`);
             const sc =
               await t.eval(`(()=>{const out=[];for(const c of document.querySelectorAll('.schemeCard')){for(const q of ['b','small']){const e=c.querySelector(q);const r=e.getBoundingClientRect();
-              const h=document.elementFromPoint(r.left+Math.min(8,r.width/2),r.top+r.height/2);if(!h||!c.contains(h))out.push(c.querySelector('b').textContent+'·'+q+'→'+(h?(h.className||h.tagName):'无'));}}return out;})()`);
+              const h=document.elementFromPoint(r.left+Math.min(8,r.width/2),r.top+r.height/2);if(!h||!c.contains(h))out.push(c.querySelector('b').textContent+'·'+q+'→'+(h?(h.className||h.tagName):'无'));}
+              const sh=document.querySelector('#mpBody .applySheet').getBoundingClientRect(),cb=c.getBoundingClientRect().bottom;if(cb>sh.top)out.push(c.querySelector('b').textContent+'·卡片下沿 '+cb.toFixed(1)+' > 套用区上沿 '+sh.top.toFixed(1));}return out;})()`);
             t.assert(
               vh === 800 ? 's28d-68-scheme-third-row-1280' : `s28d-68-scheme-third-row-${vw}x${vh}`,
               !sc.length,

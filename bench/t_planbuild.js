@@ -21021,6 +21021,328 @@ async function runPBTest() {
         T('pb-s28d-r2-scene-rows-grid', false, 'EXC ' + e.message);
       }
 
+      /* 66.18 S28d 复核第 3 轮：整屋配色按套用区的实际位置判（R3-01a，留 4px 余量）、左栏宽度 / 高度 / 收起展开之后自动重判（R3-01b）、
+         .dimlabel（台面 / 设备块名字）放不下就收起、悬停 / 选中才显示，导出图里不画收起的（R3-02） */
+      const cov18 = (body) => {
+        const grid = body.querySelector('.schemeGrid'),
+          sh = body.querySelector('.applySheet');
+        const cb = Math.max(...[...grid.children].map((c) => c.getBoundingClientRect().bottom));
+        return { c3: grid.classList.contains('c3'), over: cb - sh.getBoundingClientRect().top };
+      };
+      let h18 = null;
+      /* ResizeObserver 在渲染帧里回调、schemeFit 再节流到下一帧；virtual-time 下帧很稀（约 0.5s 一帧）：轮询到条件成立，最多 2.4s */
+      const until18 = async (pred) => {
+        for (let i = 0; i < 40 && !pred(); i++) await tick();
+      };
+      try {
+        enterArea('deco');
+        await tick();
+        Q('#schemeCard').click();
+        await tick();
+        const body = Q('#mpBody'),
+          grid = body.querySelector('.schemeGrid');
+        const fold0 = body.style.flex;
+        const top0 = body.getBoundingClientRect().top;
+        const bad = [],
+          seen = { 2: 0, 3: 0 };
+        /* 视口高度 640–960 每 2px 扫一遍（#mpBody 高度 = 视口高 − 它的上沿），每次都显式重判一次 */
+        for (let vh = 640; vh <= 960; vh += 2) {
+          body.style.flex = '0 0 ' + (vh - top0) + 'px';
+          body.scrollTop = 0;
+          schemeFit(body);
+          const s = cov18(body);
+          seen[s.c3 ? 3 : 2]++;
+          if (s.over > 0) bad.push(vh + '：' + (s.c3 ? 3 : 2) + '列被挡 ' + s.over.toFixed(1) + 'px');
+          else if (!s.c3 && s.over > -4) bad.push(vh + '：两列只剩 ' + (-s.over).toFixed(1) + 'px（要 ≥ 4）');
+          else if (s.c3) {
+            grid.classList.remove('c3');
+            const o2 = cov18(body).over;
+            grid.classList.add('c3');
+            if (o2 <= -4) bad.push(vh + '：两列放得下（余 ' + (-o2).toFixed(1) + 'px）却排了三列');
+          }
+          if (!s.c3 && h18 === null) h18 = vh - top0;
+        }
+        body.style.flex = fold0;
+        body.scrollTop = 0;
+        schemeFit(body);
+        T(
+          'pb-s28d-r3-scheme-fit-sweep',
+          !bad.length && seen[2] > 0 && seen[3] > 0,
+          '视口 640–960 每 2px：两列 ' +
+            seen[2] +
+            ' 次 · 三列 ' +
+            seen[3] +
+            ' 次 · ' +
+            (bad.length ? bad.length + ' 处不对：' + bad.slice(0, 6).join('；') : '每个高度第三排都在套用区上面 ≥ 4px')
+        );
+      } catch (e) {
+        T('pb-s28d-r3-scheme-fit-sweep', false, 'EXC ' + e.message);
+      }
+      try {
+        /* 不调 schemeFit：从「两列刚好放得下」起手，真拖左栏分隔条、窗口改大小（改 #mpBody 高度 + resize 事件）、
+           收起时改高度再展开 —— 都要自己重判（页面里另有 ResizeObserver 兜其余情况；virtual-time 下没有渲染帧，它在这里不触发） */
+        const body = Q('#mpBody'),
+          cat = Q('#catalog'),
+          sp = Q('#splitL');
+        const fold0 = body.style.flex,
+          w0 = cat.style.width,
+          ps0 = JSON.stringify(panelState());
+        const out = [];
+        let ok = h18 !== null;
+        const check = (nm) => {
+          body.scrollTop = 0;
+          const s = cov18(body);
+          if (s.over > 0) ok = false;
+          out.push(nm + ' ' + (s.c3 ? 3 : 2) + '列' + (s.over > 0 ? '·挡 ' + s.over.toFixed(1) + 'px' : ''));
+          return s;
+        };
+        const pev = (type, x, y) =>
+          sp.dispatchEvent(
+            new PointerEvent(type, {
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+              cancelable: true,
+              pointerId: 7,
+              isPrimary: true,
+              button: 0,
+              buttons: type === 'pointerup' ? 0 : 1,
+            })
+          );
+        if (ok) {
+          body.style.flex = '0 0 ' + h18 + 'px';
+          schemeFit(body);
+          await tick();
+          check('起手');
+          const r = sp.getBoundingClientRect(),
+            x0 = r.left + r.width / 2,
+            y0 = r.top + r.height / 2,
+            cw0 = cat.getBoundingClientRect().width;
+          pev('pointerdown', x0, y0);
+          for (let k = 1; k <= 4; k++) pev('pointermove', x0 + 30 * k, y0);
+          pev('pointerup', x0 + 120, y0);
+          await until18(() => cov18(body).over <= 0);
+          check('拖分隔条加宽 ' + Math.round(cat.getBoundingClientRect().width - cw0) + 'px');
+          panelSave(JSON.parse(ps0));
+          cat.style.width = w0;
+          applyPanels();
+          body.style.flex = '0 0 ' + (h18 + 40) + 'px';
+          window.dispatchEvent(new Event('resize'));
+          await until18(() => !cov18(body).c3);
+          if (check('高度 +40px').c3) ok = false; /* 放得下了要回到两列，下面两步才有意义 */
+          body.style.flex = '0 0 ' + (h18 - 24) + 'px';
+          window.dispatchEvent(new Event('resize'));
+          await until18(() => cov18(body).over <= 0);
+          check('高度 −24px');
+          body.style.flex = '0 0 ' + (h18 + 40) + 'px';
+          window.dispatchEvent(new Event('resize'));
+          await until18(() => !cov18(body).c3);
+          setPanel('cat', true);
+          for (let k = 0; k < 4; k++) await tick();
+          body.style.flex = '0 0 ' + (h18 - 24) + 'px';
+          setPanel('cat', false);
+          await until18(() => cov18(body).over <= 0);
+          check('收起时改高度再展开');
+        }
+        panelSave(JSON.parse(ps0));
+        cat.style.width = w0;
+        applyPanels();
+        body.style.flex = fold0;
+        await tick();
+        schemeFit(body);
+        mpClose();
+        setWallEdit(false);
+        await tick();
+        T('pb-s28d-r3-scheme-fit-observer', ok, (h18 === null ? '扫描里没找到两列的高度 · ' : '') + out.join(' · '));
+      } catch (e) {
+        try {
+          Q('#catalog').style.width = '';
+          setPanel('cat', false);
+          mpClose();
+          setWallEdit(false);
+        } catch (e2) {}
+        T('pb-s28d-r3-scheme-fit-observer', false, 'EXC ' + e.message);
+      }
+      /* .dimlabel：看得见的每一个都在自己那块（前一个兄弟 polygon / path）里面，彼此不重叠，也不压房间名 / 尺寸字 */
+      const shown18 = (e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
+      const blk18 = (e) => {
+        const b = e.previousElementSibling;
+        return b && /^(polygon|path)$/i.test(b.tagName) ? b : null;
+      };
+      const dimCheck18 = () => {
+        const labs = [...pbSvg.querySelectorAll('text.dimlabel')];
+        const vis = labs.filter(shown18);
+        const rooms = [...pbSvg.querySelectorAll('text.roomlabel')]
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width > 0);
+        const bad = [];
+        vis.forEach((e, i) => {
+          const r = e.getBoundingClientRect(),
+            b = blk18(e);
+          if (b) {
+            const q = b.getBoundingClientRect();
+            if (r.left < q.left - 0.5 || r.right > q.right + 0.5 || r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5)
+              bad.push(e.textContent + ' 出了自己那块');
+          }
+          for (const f of vis.slice(i + 1))
+            if (isect66(r, f.getBoundingClientRect())) bad.push(e.textContent + ' 压 ' + f.textContent);
+          if (rooms.some((q) => isect66(r, q))) bad.push(e.textContent + ' 压房间字');
+          /* 画在它上面的别的块（整条台面上的灶台 / 水槽）盖住了字 */
+          for (const f of labs) {
+            const fb = blk18(f);
+            if (
+              f !== e &&
+              b &&
+              fb &&
+              fb !== b &&
+              b.compareDocumentPosition(fb) & 4 &&
+              isect66(r, fb.getBoundingClientRect())
+            )
+              bad.push(e.textContent + ' 被「' + f.textContent + '」那块盖住');
+          }
+        });
+        return { n: labs.length, vis: vis.length, bad };
+      };
+      try {
+        setView('2d');
+        await tick();
+        const out = [],
+          bad = [];
+        let n = 0;
+        if (legacyFraming()) {
+          /* 个人入口的首帧（黄金态同一个 viewBox） */
+          pbSvg.setAttribute('viewBox', '-33 -22 1232 1012');
+          view2DChanged();
+          await tick();
+          const c = dimCheck18();
+          n = Math.max(n, c.n);
+          out.push('首帧 ' + c.vis + '/' + c.n);
+          bad.push(...c.bad.map((x) => '首帧：' + x));
+        }
+        frameAll();
+        await tick();
+        for (let i = 0; i <= 5; i++) {
+          if (i) wheel66({ deltaY: 100 });
+          await tick();
+          const c = dimCheck18();
+          n = Math.max(n, c.n);
+          out.push((i ? '缩小 ' + i + ' 格 ' : '适配 ') + c.vis + '/' + c.n);
+          bad.push(...c.bad.map((x) => (i ? '缩小 ' + i + ' 格：' : '适配：') + x));
+        }
+        frameAll();
+        await tick();
+        T(
+          'pb-s28d-r3-dimlabel-fit',
+          n > 0 && !bad.length,
+          (n ? '看得见 / 总数：' + out.join(' · ') : '户型里没有 .dimlabel') +
+            (bad.length ? ' · ' + bad.slice(0, 6).join('；') : ' · 都在自己那块里、互不重叠')
+        );
+      } catch (e) {
+        T('pb-s28d-r3-dimlabel-fit', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('2d');
+        frameAll();
+        await tick();
+        /* 缩小到有名字收起为止（至少 5 格） */
+        let hid = [],
+          steps = 0;
+        for (; steps < 24; steps++) {
+          hid = [...pbSvg.querySelectorAll('text.dimlabel')].filter((e) => blk18(e) && !shown18(e));
+          if (steps >= 5 && hid.length) break;
+          wheel66({ deltaY: 100 });
+          await tick();
+        }
+        const out = ['缩小 ' + steps + ' 格后收起 ' + hid.length + ' 个'];
+        let ok = hid.length > 0;
+        if (ok) {
+          /* 导出图：收起的不画，看得见的照画 */
+          const cl = export2DClone();
+          const nVis = [...pbSvg.querySelectorAll('text.dimlabel')].filter(shown18).length,
+            nCl = cl.querySelectorAll('text.dimlabel').length;
+          if (nCl !== nVis) ok = false;
+          out.push('导出图 .dimlabel ' + nCl + ' 个（看得见 ' + nVis + '）');
+          /* 悬停那一块 → 显示；移开 → 收回 */
+          const e = hid[0],
+            b = blk18(e),
+            q = b.getBoundingClientRect();
+          const pe = (type) =>
+            b.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                clientX: q.left + q.width / 2,
+                clientY: q.top + q.height / 2,
+                pointerId: 1,
+                isPrimary: true,
+              })
+            );
+          pe('pointerover');
+          await tick();
+          const onHov = shown18(e);
+          pe('pointerout');
+          await tick();
+          const offHov = !shown18(e);
+          if (!onHov || !offHov) ok = false;
+          out.push(
+            '悬停「' + e.textContent + '」' + (onHov ? '显示' : '不显示') + ' · 移开' + (offHov ? '收回' : '还在')
+          );
+          /* 选中（装修里点户型自带的厨房）→ 厨房里收起的名字显示 */
+          enterArea('deco');
+          await tick();
+          frameAll();
+          await tick();
+          for (let i = 0; i < steps; i++) wheel66({ deltaY: 100 });
+          await tick();
+          const inv = pbSvg.getScreenCTM().inverse();
+          const inK = (el) => {
+            const r = blk18(el).getBoundingClientRect();
+            const p = new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(inv);
+            return kitchenAt(p.x / S, p.y / S) ? [r.left + r.width / 2, r.top + r.height / 2] : null;
+          };
+          const kh = [...pbSvg.querySelectorAll('text.dimlabel')].filter((el) => blk18(el) && !shown18(el) && inK(el));
+          if (!kh.length) {
+            ok = false;
+            out.push('厨房里没有收起的名字可选');
+          } else {
+            const [kx, ky] = inK(kh[0]);
+            fire('pointerdown', kx, ky);
+            await tick();
+            fire('pointerup', kx, ky);
+            await tick();
+            const selK = !!wallEdit.sel && wallEdit.sel.kind === 'kitchen';
+            const showSel = kh.filter(shown18).length;
+            wallEdit.sel = null;
+            drawWallEdit();
+            updateWallBarFromSel();
+            await tick();
+            const back = kh.filter(shown18).length;
+            if (!selK || showSel !== kh.length || back !== 0) ok = false;
+            out.push(
+              '选中厨房=' +
+                selK +
+                ' · 收起的 ' +
+                kh.length +
+                ' 个里显示 ' +
+                showSel +
+                ' 个 · 取消选中后还显示 ' +
+                back +
+                ' 个'
+            );
+          }
+          setWallEdit(false);
+          await tick();
+        }
+        frameAll();
+        await tick();
+        T('pb-s28d-r3-dimlabel-hover-sel', ok, out.join(' · '));
+      } catch (e) {
+        try {
+          if (wallEdit.on) setWallEdit(false);
+          frameAll();
+        } catch (e2) {}
+        T('pb-s28d-r3-dimlabel-hover-sel', false, 'EXC ' + e.message);
+      }
+
       if (wallEdit.on) setWallEdit(false);
       closeMenus();
       if (PLAN_ID !== p66Builtin) switchPlan(p66Builtin, true);
