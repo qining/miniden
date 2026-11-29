@@ -21355,6 +21355,427 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 67. S29a 存档安全链（research/18 §3.3）：台面数值夹值 + 每个数字输入框喂超范围值后文档仍过 validate（S29-01）、
+       读不动的存档不删 / 持久提示条 / 下载原始存档 / 丢掉坏字段后继续（S29-02）、主存写失败 1 s 内状态灯变「没能保存」（S29-03） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p67Builtin = PLAN_ID,
+        p67Plans = PLAN_REG.plans.length;
+      const vErr67 = (d) =>
+        SCHEMA.Project.validate(JSON.parse(JSON.stringify(d || DOC))).map((e) => e.path + ' ' + e.message);
+      const storedErr67 = () => {
+        try {
+          return vErr67(JSON.parse(STORE.get(DOC_KEY)));
+        } catch (e) {
+          return ['存档读不出: ' + e.message];
+        }
+      };
+      const msg67 = () => (Q('#wMsg') ? Q('#wMsg').textContent : '');
+      const feed67 = async (sel, v, how) => {
+        const el = Q(sel);
+        el.value = String(v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        if (how === 'enter')
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        else el.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+      };
+      /* 一间 12 × 10 ft 的房：底边中间一扇门、顶边中间一扇窗，房里一段台面 / 一面镜子 / 一部楼梯 */
+      Q('#btnPlanNew').click();
+      await tick();
+      const p67a = PLAN_ID;
+      const X = 0,
+        Y = 0,
+        W = 12,
+        H = 10,
+        wd67 = cmToWd(15);
+      pushUserWall(X, Y, X + 3, Y, 'w', wd67);
+      const win67 = pushUserWindow(X + 3, Y, X + 6, Y, wd67);
+      pushUserWall(X + 6, Y, X + W, Y, 'w', wd67);
+      const wR67 = pushUserWall(X + W, Y, X + W, Y + H, 'w', wd67);
+      pushUserWall(X + W, Y + H, X + 7, Y + H, 'w', wd67);
+      const door67 = pushUserDoor(X + 7, Y + H, X + 4, Y + H);
+      pushUserWall(X + 4, Y + H, X, Y + H, 'w', wd67);
+      pushUserWall(X, Y + H, X, Y, 'w', wd67);
+      const run67 = pushUserRun(
+        [
+          [X + 1, Y + 1.2],
+          [X + 2.6, Y + 1.2],
+        ],
+        60 / 30.48,
+        90 / 30.48
+      );
+      const mir67 = pushUserFixture('mirror', X + 10, Y + H - 0.4, 0);
+      const st67 = pushUserStair(
+        [
+          [X + 9, Y + 1],
+          [X + 9, Y + 9],
+        ],
+        3
+      );
+      geoChanged();
+      setWallEdit(true);
+      frameAll();
+      await tick();
+
+      /* 67.1 S29-01：选中台面，「深」填 150 / -10 / 0、「台面高」填 300 / -90 → 夹回范围、文档过 validate、提示行写出允许范围 */
+      {
+        const out = [];
+        let ok = vErr67().length === 0;
+        if (!ok) out.push('起点就不过：' + vErr67()[0]);
+        for (const [sel, v, rng] of [
+          ['#runDepth', 150, '15–120'],
+          ['#runDepth', -10, '15–120'],
+          ['#runDepth', 0, '15–120'],
+          ['#runTopH', 300, '50–243'],
+          ['#runTopH', -90, '50–243'],
+        ]) {
+          wallEdit.sel = { kind: 'run', id: run67.id };
+          updateWallBarFromSel();
+          await feed67(sel, v);
+          const r = (DOC.runs || []).find((q) => q.id === run67.id);
+          const e = vErr67(),
+            se = storedErr67(),
+            m = msg67();
+          const k = sel === '#runDepth' ? 'depth' : 'topH';
+          const cm = r ? Math.round(r[k] * 30.48) : NaN;
+          const good = !e.length && !se.length && m.indexOf(rng) >= 0;
+          if (!good) ok = false;
+          out.push(
+            sel.slice(4) +
+              '=' +
+              v +
+              ' → ' +
+              cm +
+              'cm' +
+              (e.length ? ' 错:' + e[0] : '') +
+              (good ? '' : ' 提示「' + m + '」')
+          );
+        }
+        T('pb-s29a-run-input-clamped', ok, out.join(' · '));
+      }
+
+      /* 67.2 S29-01：画台面入口同样夹值（框里先填 150 / -90 再画一段） */
+      {
+        await setTool('run');
+        Q('#runDepth').value = '150';
+        Q('#runTopH').value = '-90';
+        const n0 = (DOC.runs || []).length;
+        await tap(X + 3.5, Y + H - 1.2);
+        await tap(X + 6, Y + H - 1.2);
+        key('Enter');
+        await tick();
+        const r = (DOC.runs || [])[n0];
+        const e = vErr67(),
+          m = msg67();
+        T(
+          'pb-s29a-run-draw-clamped',
+          !!r &&
+            r.depth * 30.48 <= 120.5 &&
+            r.topH * 30.48 >= 49.5 &&
+            !e.length &&
+            !storedErr67().length &&
+            m.indexOf('15–120') >= 0 &&
+            m.indexOf('50–243') >= 0,
+          r
+            ? '深 ' +
+                Math.round(r.depth * 30.48) +
+                'cm · 台面高 ' +
+                Math.round(r.topH * 30.48) +
+                'cm · 提示「' +
+                m +
+                '」' +
+                (e.length ? ' · 错 ' + e[0] : '')
+            : '没画出台面'
+        );
+        T(
+          'pb-s29a-run-input-max',
+          +Q('#runTopH').max <= 243 && +Q('#runDepth').max <= 121,
+          'runTopH.max=' + Q('#runTopH').max + ' runDepth.max=' + Q('#runDepth').max
+        );
+        await setTool('select');
+      }
+
+      /* 67.3 S29-01 遍历：app.html 里每个数字输入框（vitest 守着这张表与 app.html 的清单一致）——
+         会写文档的：选中对应的东西，喂几个超范围 / 不是数的值，每喂一次 validate(DOC) 与存档都必须为空；
+         不写文档的写明理由（偏好 / 家具 / 自定义目录各自有洗法） */
+      {
+        let ol67 = null;
+        await setTool('outlet');
+        await tap(X + 0.3, Y + 5);
+        ol67 = (DOC.outlets || [])[0] || null;
+        await setTool('select');
+        const selW = (id) => () => {
+          wallEdit.sel = { kind: 'w', id };
+        };
+        const selK = (kind, ent) => () => {
+          wallEdit.sel = ent ? { kind, id: ent.id } : null;
+        };
+        const S29A_NUM_INPUTS = {
+          fxRate: '不写文档：币种汇率（偏好键 md_money_v1，S28-26 有自己的范围）',
+          dWidth: { pick: selK('door', door67), vals: [0, -40, 99999, 'x'] },
+          waW: '没有 onchange：开窗时 winToolVals 交给 winHeightsErr / 宽度判据（38.x 已有拒收断言）',
+          waSill: '没有 onchange：同上',
+          waH: '没有 onchange：同上',
+          wWinSill: { pick: selW(win67.id), vals: [-10, 99999, 'x'] },
+          wWinH: { pick: selW(win67.id), vals: [0, -5, 99999] },
+          fxRot: { pick: selK('fx', mir67), vals: [-720, 99999, 'x'] },
+          olH: { pick: selK('outlet', ol67), vals: [-5, 0, 99999] },
+          stW: { pick: selK('stair', st67), vals: [0, -10, 99999] },
+          runDepth: { pick: selK('run', run67), vals: [150, -10, 0, 'x'] },
+          runTopH: { pick: selK('run', run67), vals: [300, -90, 0] },
+          wThick: { pick: selW(wR67.id), vals: [0, -5, 99999, 'x'] },
+          wLen: { pick: selW(wR67.id), vals: [0, -3, 'x'], how: 'enter' },
+          imgDist: '不写文档：底图标定的已知距离（只在确认框里用，<= 0 拒收）',
+          catW: '不写文档：目录包条目编辑（自定义目录走 sanitizeCustomEntry）',
+          catD: '不写文档：同上',
+          cfW: '不写文档：自定义家具（state.customCat，CUSTOM_MIN_CM–CUSTOM_MAX_CM 夹值）',
+          cfD: '不写文档：同上',
+          cfH: '不写文档：同上',
+          cfPrice: '不写文档：同上',
+          lvCeil: { pick: () => {}, vals: [100, 99999, -5] },
+          pRot: '不写文档：家具（state.items）旋转，轮㉓ 有拒收断言',
+          pZ: '不写文档：家具离地，S19a 有拒收断言',
+          mirZ: { pick: selK('fx', mir67), vals: [0, 999, -5] },
+        };
+        const bad = [],
+          seen = [];
+        let n = 0;
+        for (const id of Object.keys(S29A_NUM_INPUTS)) {
+          const c = S29A_NUM_INPUTS[id];
+          if (typeof c === 'string') continue;
+          if (!Q('#' + id)) {
+            bad.push('#' + id + ' 不在页面上');
+            continue;
+          }
+          for (const v of c.vals) {
+            c.pick();
+            updateWallBarFromSel();
+            await feed67('#' + id, v, c.how);
+            n++;
+            const e = vErr67(),
+              se = storedErr67();
+            if (e.length || se.length) bad.push('#' + id + '=' + v + ' → ' + (e[0] || se[0]));
+          }
+          seen.push(id);
+        }
+        /* 页面上的数字框都在表里（与 vitest 同一条，这里在运行时再核一次，含动态生成的） */
+        const all = [...document.querySelectorAll('input[type=number]')].map((e) => e.id).filter(Boolean);
+        const miss = all.filter((id) => !(id in S29A_NUM_INPUTS));
+        T(
+          'pb-s29a-num-inputs-validate',
+          !bad.length && !miss.length && n >= 30 && !!ol67 && !!st67 && !!mir67,
+          '喂了 ' +
+            n +
+            ' 个值（' +
+            seen.length +
+            ' 个框）' +
+            (bad.length ? ' · 不过: ' + bad.slice(0, 4).join(' | ') : '') +
+            (miss.length ? ' · 表里没有: ' + miss.join(' ') : '') +
+            (ol67 ? '' : ' · 没放上插座') +
+            (st67 ? '' : ' · 没建成楼梯')
+        );
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+      }
+      setWallEdit(false);
+      await tick();
+
+      /* 67.4 S29-02：读不动的存档 —— 原始 JSON 还在、持久提示条带两个按钮、状态灯不写「已保存」、改动不写回；
+         下载 = 原样那份；丢掉坏字段后继续 = 只去掉坏的那件，其余（墙色 / 墙）都在，存档过 validate */
+      const anchorClick0 = HTMLAnchorElement.prototype.click;
+      const badCase67 = async (label, pid, mutate, keep) => {
+        const out = [];
+        let ok = true;
+        if (PLAN_ID !== pid) switchPlan(pid, true);
+        await tick();
+        const key0 = DOC_KEY,
+          badKey = 'planner_doc_bad:' + pid;
+        STORE.remove(badKey);
+        const d = JSON.parse(JSON.stringify(DOC));
+        mutate(d);
+        d.fixtures = (d.fixtures || []).concat([
+          { id: 'fxS29bad', t: 'nope', x1: 0, y1: 0, x2: 1, y2: 1, src: 'user' },
+        ]);
+        const raw = JSON.stringify(d);
+        STORE.set(key0, raw);
+        /* 「刷新」：切走再切回来（switchPlan → loadDoc，与载入同一条路） */
+        switchPlan(pid === p67Builtin ? p67a : p67Builtin, true);
+        await tick();
+        switchPlan(pid, true);
+        await tick();
+        const bar = Q('#badDocBar');
+        const barOn = !!bar && getComputedStyle(bar).display !== 'none' && bar.getClientRects().length > 0;
+        const btns = bar ? [...bar.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+        const st = Q('#saveState');
+        const stTxt = st ? st.textContent : '';
+        const rawKept = STORE.get(key0) === raw || STORE.get(badKey) === raw;
+        if (!barOn || btns.indexOf('下载原始存档') < 0 || btns.indexOf('丢掉坏字段后继续') < 0) ok = false;
+        if (!rawKept || /已保存|已自动保存/.test(stTxt) || !st.classList.contains('bad')) ok = false;
+        out.push(
+          '提示条=' +
+            barOn +
+            ' 按钮[' +
+            btns.join('/') +
+            '] · 原始存档还在=' +
+            rawKept +
+            ' · 状态灯「' +
+            stTxt.trim() +
+            '」'
+        );
+        /* 改一下：不许写回（写一次就把读不动的那份盖掉） */
+        geoChanged();
+        await tick();
+        const notOverwritten = STORE.get(key0) === raw;
+        if (!notOverwritten) ok = false;
+        out.push('改动后存档没被盖=' + notOverwritten);
+        /* 下载原始存档 = 原样那份 */
+        let dl = null;
+        HTMLAnchorElement.prototype.click = function () {
+          dl = { href: this.href, name: this.download };
+        };
+        const bDl = bar && [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === '下载原始存档');
+        if (bDl) bDl.click();
+        HTMLAnchorElement.prototype.click = anchorClick0;
+        let dlTxt = '';
+        if (dl && dl.href)
+          try {
+            dlTxt = await (await fetch(dl.href)).text();
+          } catch (e) {
+            dlTxt = 'EXC ' + e.message;
+          }
+        if (dlTxt !== raw || !dl || !/\.json$/.test(dl.name || '')) ok = false;
+        out.push('下载「' + (dl ? dl.name : '-') + '」= 原样' + (dlTxt === raw));
+        /* 丢掉坏字段后继续 */
+        const bGo = bar && [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === '丢掉坏字段后继续');
+        if (bGo) bGo.click();
+        for (let i = 0; i < 4; i++) await tick();
+        const e = vErr67(),
+          se = storedErr67();
+        const gone = !(DOC.fixtures || []).some((f) => f.id === 'fxS29bad');
+        const kept = keep();
+        const barOff = !bar || getComputedStyle(bar).display === 'none';
+        const stTxt2 = Q('#saveState').textContent;
+        if (e.length || se.length || !gone || !kept || !barOff || Q('#saveState').classList.contains('bad')) ok = false;
+        if (STORE.get(badKey) !== raw) ok = false;
+        out.push(
+          '继续后：坏件去掉=' +
+            gone +
+            ' 其余还在=' +
+            kept +
+            ' validate ' +
+            (e.length + se.length ? '不过 ' + (e[0] || se[0]) : '为空') +
+            ' · 提示条收起=' +
+            barOff +
+            ' · 状态灯「' +
+            stTxt2.trim() +
+            '」 · 原始另存=' +
+            (STORE.get(badKey) === raw)
+        );
+        T('pb-s29a-bad-archive-' + label, ok, out.join(' · '));
+        return badKey;
+      };
+      try {
+        /* 内置户型：以前直接 STORE.remove(DOC_KEY)，刷新后改动全没、没有任何提示 */
+        switchPlan(p67Builtin, true);
+        await tick();
+        const raw0 = STORE.get(DOC_KEY);
+        const hasRoom = (DOC.rooms || []).length > 0;
+        const bk = await badCase67(
+          'builtin',
+          p67Builtin,
+          (d) => {
+            if (hasRoom) d.rooms[0].wallColor = '#123456';
+            else d.northRotation = 17;
+          },
+          () => (hasRoom ? DOC.rooms[0].wallColor === '#123456' : DOC.northRotation === 17)
+        );
+        /* 还原内置户型的存档（后面没有段落了，但跑完的页面状态要干净） */
+        if (raw0) STORE.set(DOC_KEY, raw0);
+        else STORE.remove(DOC_KEY);
+        STORE.remove(bk);
+        switchPlan(p67a, true);
+        await tick();
+        switchPlan(p67Builtin, true);
+        await tick();
+        /* 自包含户型：以前显示空白却挂着「已保存」 */
+        const nW = (JSON.parse(STORE.get(PLANS.docKeyFor(p67a))).walls || []).length;
+        const bk2 = await badCase67(
+          'self',
+          p67a,
+          () => {},
+          () => DOC.walls.length === nW && nW >= 6
+        );
+        STORE.remove(bk2);
+      } catch (e) {
+        HTMLAnchorElement.prototype.click = anchorClick0;
+        T('pb-s29a-bad-archive', false, 'EXC ' + e.message);
+      }
+
+      /* 67.5 S29-03：主存（IndexedDB）写失败 → 1 s 内状态灯变「没能保存」（以前 set 从不抛错、flush 失败不回调，灯一直绿） */
+      {
+        if (PLAN_ID !== p67a) switchPlan(p67a, true);
+        await tick();
+        saveStateUI(true);
+        const be = STORE.backend();
+        const was = Q('#saveState').classList.contains('bad');
+        const put0 = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function () {
+          throw new DOMException('injected', 'UnknownError');
+        };
+        let ms = 0,
+          bad = false;
+        try {
+          DOC.northRotation = (DOC.northRotation || 0) + 1;
+          geoChanged();
+          for (; ms <= 1000; ms += 50) {
+            if (Q('#saveState').classList.contains('bad')) {
+              bad = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        } finally {
+          IDBObjectStore.prototype.put = put0;
+        }
+        const txt = Q('#saveState').textContent.trim();
+        T(
+          'pb-s29a-flush-fail-light',
+          be === 'indexedDB' && !was && bad && !/已保存|已自动保存/.test(txt),
+          '主存=' + be + ' · 注入前红=' + was + ' · ' + (bad ? ms + 'ms 内' : '1s 内没') + '变红「' + txt + '」'
+        );
+        /* 收尾：撤掉降级标记（下一次 warm 重新读它）、灯回绿 */
+        localStorage.removeItem('planner_store_degraded');
+        await STORE.warm(['__s29a_probe']);
+        saveGeo();
+        await tick();
+      }
+
+      /* 收尾 */
+      if (PLANS.hasPlan(PLAN_REG, p67a)) {
+        if (PLAN_ID !== p67a) switchPlan(p67a, true);
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      }
+      if (PLAN_ID !== p67Builtin) switchPlan(p67Builtin, true);
+      await tick();
+      const bar = Q('#badDocBar');
+      T(
+        'pb-s29a-clean-exit',
+        PLAN_ID === p67Builtin &&
+          PLAN_REG.plans.length === p67Plans &&
+          (!bar || getComputedStyle(bar).display === 'none') &&
+          !Q('#saveState').classList.contains('bad') &&
+          !STORE.get('planner_doc_bad:' + p67a),
+        'plans ' + p67Plans + '→' + PLAN_REG.plans.length + ' · 状态灯「' + Q('#saveState').textContent.trim() + '」'
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {

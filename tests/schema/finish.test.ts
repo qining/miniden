@@ -235,6 +235,10 @@ const PROPS: Array<[string, unknown[]]> = [
   ['runs[0].upper.gap', ['abc', -1, 999, null, [], {}]],
   ['runs[0].upper.c', ['red', 3, null, XSS, [], {}]],
   ['runs[0].hw', ['zzz', 3, null, XSS, [], {}]],
+  /* S29-01：台面深 / 台面高 / 柜体高（以前不在表里：UI 写出 150cm 深的台面，刷新后整份存档读不动） */
+  ['runs[0].depth', ['x', -1, 0, 4.92, null, {}]],
+  ['runs[0].topH', ['x', -2.95, 0, 9.84, null, []]],
+  ['runs[0].h', ['x', -1, 0, null, [], {}]],
   ['kitchenLook', ['x', 3, null, [], true, XSS]],
   ['kitchenLook.door', ['red', 3, null, XSS, [], {}]],
   ['kitchenLook.panel', ['zzz', 3, null, XSS, [], {}]],
