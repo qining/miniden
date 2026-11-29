@@ -519,6 +519,7 @@ collapsed 679 像素（0.037%），全在阳台那一块（旧：阳台外沿一
 | S28d 复核 3 | 1060（未变） | t_planbuild 759×3（+4：66.18 节，四条放回 HEAD 9689b7d 的 app.html 上全红）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页一次过） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2；整屋配色第三排加 1440×870 / 875、1440×783 / 788 四个视口并加卡片下沿检查，783 / 788 在 HEAD 上红） | md5 不变 · 8/8，2d / 2d-sel / ft / collapsed 用 --update 重拍（差异包围盒 2d / 2d-sel (818,433)–(934,542)、ft (867,433)–(934,441)、collapsed (808,393)–(816,402)，只在台面 / 设备块名字上：收起被盖剩的半截「面」、DW、中岛名（ft 下中岛名放得下照常显示），重拍前 gate 本来也在 0.3% 以内：0.0267 / 0.0267 / 0.0083 / 0.0044%），3d / fp / night / dlg 0 差异 | 包体 app.html 2058KB / 2100KB（98.0%）· dist 4884KB / 5049KB（96.7%），预算没动。vitest 1060 · tsc 0 · eslint 0 · prettier 通过 |
 | S29a | 1135（+75：s29a-archive 52 条（台面数值 15、窗 pair / 别的楼层 floorMat 4、repairDoc 6、数字框清单 27）、store-s29 5 条、finish「属性 × 坏值」+18 组（runs 的 depth / topH / h）） | t_planbuild 767×3（+8：第 67 节；起点上 7 条红）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（第一遍 11 页一次过；改完提示条样式后整套再跑：t_3d.html 首次 NO TEST OUTPUT（GPU stall 瞬态），run-bench 原样重跑通过，其余一次过；最后只挪了一行注释，重新构建后 calib / ui-gate / t_planbuild_app 767 又核一遍） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 dist/app.html 与 dist/planner.html 各一遍（内置 + 自画两种户型）全过 | md5 不变 · 8/8 未重拍（全部 0.0000%：提示条只在读不动时出现） | 包体 app.html 2069KB / 2100KB（98.5%）· dist 4896KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
 | S29a 复核 1 | 1135（未变） | t_planbuild 770×3（+3：67.6 节，三条在复核前的 app.html 上全红）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页；t_planbuild_app 首次 NO TEST OUTPUT（GPU stall 瞬态），run-bench 自动重跑通过，其余一次过） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 dist/planner.html 与 dist/app.html 各一遍 | md5 不变 · 8/8 未重拍（全部 0.0000%） | 包体 app.html 2071KB / 2100KB（98.7%）· dist 4897KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
+| S29a 复核 2 | 1135（未变） | t_planbuild 772×3（+2：67.7 节，两条在复核前的 app.html 上都红；预算 200000/220000 → 260000/280000）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页一次过） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 p3（dist/app.html、dist/planner.html）+ p3imp（导入，dist/app.html） | md5 不变 · 8/8 未重拍（全部 0.0000%） | 包体 app.html 2073KB / 2100KB（98.8%）· dist 4899KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
 
 #### S28a 复核第 3 轮（独立代码审查 R3-01 · 真实点击验收 F1–F2；主工程修）
 
@@ -741,3 +742,18 @@ research/18（10 个视角 → 20 条，逐条独立验证）定的执行顺序�
 - **真实点击**（CDP 探针 /tmp/s28/S29a-r1fix/pl.mjs，`Page.reload`，dist/planner.html 与 dist/app.html 各一遍）：正常存档改一处 → 刷新还在；存档 dataV 改 1 → 刷新：提示条、灯「存档读不动 · 未保存」→ 真点「丢掉坏字段后继续」不收 → 真点 改户型 → ⋯ → 恢复原始户型：提示条收起、灯「已自动保存」、存档 dataV 2 → 再改一处 → 刷新还在、`planner_doc_bad:` 清掉，零页面异常。审查者的 p5.mjs（dist/app.html）同样走通。
 - **与验收标准的偏差**：无新增。
 - 门禁读数见上表「S29a 复核 1」一行；calib md5 `1ac26921871db50ef1c055674c10e6e7`。
+
+#### S29a 复核第 2 轮（独立代码审查 R2-01（P0）· 真实点击验收 R2-01（P2）；主工程修）
+
+先写会红的测试：t_planbuild 67.7 两条（`pb-s29a-undo-back-builtin` / `pb-s29a-undo-back-self`），在复核前的 app.html 上两条都红（读数：「新建空白后 Ctrl+Z：回到读不动=false 原样=false 灯『已自动保存』」），修后全绿（770 → 772×3）。
+
+- **R2-01（P0，代码审查）读不动的户型切走再撤销回来，原始存档永久丢失**：`restoreState` 的换户型分支直接 `DOC=o.d`（快照里是回退出来的 freshDoc / 空白文档），不重判读不动；而新建空白（`createBlankPlan`）和导入（`applyImportedDoc`）已把 `docArchiveUnreadable` 清成 false —— 于是末尾的 `saveGeo()` 把回退文档写进存档键，下一次干净载入时复核第 1 轮 F3 的清理又删掉 `planner_doc_bad:`，状态灯一直写「已自动保存」。现在：
+  - 新函数 `rejudgeDocArchive()`：撤销 / 重做切回一份户型时按 `loadDoc` 的口径（抽成 `docUsable()`，两处同一个判据）重判它存着的文档：读不动 → 标记设回、原始 JSON 记下、另存一份（`saveGeo` 被挡住，提示条回来，灯「存档读不动 · 未保存」）；读得动 → 标记清掉。
+  - 快照在读不动时多带一个 `dau:1`：切回时存档已经读得动了（比如别的标签页把它修好了）而快照是读不动时拍的 → 采用存着的那份，不拿快照里的回退文档去盖它。
+  - 存档还在从主存读（warm 中）时不判（`saveGeo` 本来就被 `planArchiveUnknown` 挡着），读到后 `reloadCurrentPlan` 走 `loadDoc`。
+  - 67.7：读不动的内置户型（dataV=1）/ 自包含户型（未知洁具）→ 新建空白 → `undoStep` → 断言存档键仍是原始 JSON、`planner_doc_bad:` 还在、提示条出现、灯不写已保存；再重做（回到干净的新户型，提示条收起）、再撤销（又回来）、切走切回两次，原样都还在。导入路径走的是同一条换户型分支，CDP 探针单独核过（见下）。
+- **R2-01（P2，真实点击）提示条说「改动不会保存」，摆家具其实照常保存**：家具存档是另一个键，读不动期间照常写（不扩大不保存的范围）。提示条第二行改成「选之前户型本身（墙、门窗、台面等）的改动不会保存，摆家具照常保存……」，状态灯的 title 同样写清；67.7 断言这两处文案。
+- **测试台预算**：t_planbuild 这一页的虚拟时间加到约 207 s（67.7 之前已经约 204 s，`t_planbuild.html` 的 200 s 预算其实已经贴边 —— 上两轮的「首次 NO TEST OUTPUT、重跑通过」就是它）。`scripts/run-bench.mjs` 与 AGENTS §3 的预算上调：t_planbuild 200000 → 260000、dist / app 220000 → 280000。顺带把 67.5 收尾的 `await STORE.warm(...)` 改成「只触发、按轮询次数等」（AGENTS §5「测试台里 await 真实 I/O」那条：预算 250000 / 260000 / 280000 下整页实测都出不来、400000 又能出来，非单调），收尾断言对「67.5 注入的降级标记还没撤掉」单独说明、状态灯先按实情重算一次再读。
+- **真实点击 / 刷新**（审查者的 /tmp/s28/S29a-r2/p3.mjs，`Page.reload`，dist/app.html 与 dist/planner.html 各一遍；/tmp/s28/S29a-r3/p3imp.mjs 把「新建空白」换成导入）：内置户型 northRotation=17、存档改 dataV=1 → 刷新：提示条、灯「存档读不动 · 未保存」→ 新建空白 → Ctrl+Z：`{u:true, bar:flex, dv:1, nrStored:17, bad:true}`、灯「存档读不动 · 未保存」→ 刷新：原样还在（dv 1、nr 17、`planner_doc_bad:` 在）。三遍读数一致，页面零异常。
+- **与验收标准的偏差**：无新增。
+- 门禁读数见上表「S29a 复核 2」一行；calib md5 `1ac26921871db50ef1c055674c10e6e7`。
