@@ -21863,6 +21863,115 @@ async function runPBTest() {
         }
       }
 
+      /* 67.7 S29a 复核第 2 轮 R2-01：读不动的户型切到别的户型（新建空白）再撤销回来 —— 以前 restoreState 直接 DOC=快照（回退出来的文档）、
+         不恢复「读不动」标记，saveGeo 就把回退文档写进存档键；下次干净载入再把另存的原始存档清掉 = 真实户型永久丢失、全程不提示。
+         现在切回时按存档的实际状态重判：原样还在、提示条回来、灯不写已保存；重做切走 / 再撤销 / 切走切回都不丢 */
+      {
+        const visible67 = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
+        const reload67b = async (pid) => {
+          switchPlan(pid === p67Builtin ? p67a : p67Builtin, true);
+          await tick();
+          switchPlan(pid, true);
+          await tick();
+        };
+        const undoBack67 = async (label, pid, raw, cleanup) => {
+          const out = [];
+          let ok = true;
+          const bk = 'planner_doc_bad:' + pid;
+          const kept = () => STORE.get(PLANS.docKeyFor(pid)) === raw && STORE.get(bk) === raw;
+          const barOn0 = visible67(Q('#badDocBar')) && docArchiveUnreadable;
+          if (!barOn0 || !kept()) ok = false;
+          out.push('载入：提示条=' + barOn0 + ' 原样=' + kept());
+          /* 复核第 2 轮 P2：读不动期间摆家具照常写家具存档 —— 提示条 / 状态灯的说法要和实际一致（只是户型本身不保存） */
+          const st2 = (Q('#badDocBar .st2') || {}).textContent || '',
+            ttl = Q('#saveState').title || '';
+          const said = /摆家具照常保存/.test(st2) && /户型/.test(st2) && /家具照常保存/.test(ttl);
+          if (!said) ok = false;
+          out.push('文案说家具照常保存=' + said);
+          Q('#btnPlanNew').click();
+          for (let i = 0; i < 2; i++) await tick();
+          const pNew = PLAN_ID;
+          const offOnNew = pNew !== pid && !docArchiveUnreadable && !visible67(Q('#badDocBar'));
+          if (!offOnNew) ok = false;
+          undoStep();
+          for (let i = 0; i < 3; i++) await tick();
+          const st = Q('#saveState');
+          const back =
+            PLAN_ID === pid &&
+            docArchiveUnreadable &&
+            visible67(Q('#badDocBar')) &&
+            st.classList.contains('bad') &&
+            !/已保存|已自动保存/.test(st.textContent);
+          if (!back || !kept()) ok = false;
+          out.push(
+            '新建空白后 Ctrl+Z：回到读不动=' + back + ' 原样=' + kept() + ' 灯「' + st.textContent.trim() + '」'
+          );
+          /* 重做：回到新建的那份（干净的）；再撤销：又回来、仍不写 */
+          redoStep();
+          for (let i = 0; i < 3; i++) await tick();
+          const redoOk = PLAN_ID === pNew && !docArchiveUnreadable && !visible67(Q('#badDocBar'));
+          undoStep();
+          for (let i = 0; i < 3; i++) await tick();
+          const back2 = PLAN_ID === pid && docArchiveUnreadable && visible67(Q('#badDocBar'));
+          if (!redoOk || !back2 || !kept()) ok = false;
+          out.push('重做=' + redoOk + ' 再撤销=' + back2 + ' 原样=' + kept());
+          /* 「刷新」两次：另存那份不许被清掉 */
+          await reload67b(pid);
+          await reload67b(pid);
+          const after = kept() && docArchiveUnreadable && visible67(Q('#badDocBar'));
+          if (!after) ok = false;
+          out.push('切走切回两次后原样还在=' + after);
+          T('pb-s29a-undo-back-' + label, ok, out.join(' · '));
+          cleanup();
+        };
+        /* 内置户型：dataV 对不上（修不好那种，最容易丢） */
+        try {
+          if (PLAN_ID !== p67Builtin) switchPlan(p67Builtin, true);
+          await tick();
+          const raw0 = STORE.get(DOC_KEY),
+            bk = 'planner_doc_bad:' + p67Builtin;
+          STORE.remove(bk);
+          const d = JSON.parse(JSON.stringify(DOC));
+          d.dataV = 1;
+          d.northRotation = 17;
+          const raw = JSON.stringify(d);
+          STORE.set(DOC_KEY, raw);
+          await reload67b(p67Builtin);
+          await undoBack67('builtin', p67Builtin, raw, () => {
+            if (raw0) STORE.set(PLANS.docKeyFor(p67Builtin), raw0);
+            else STORE.remove(PLANS.docKeyFor(p67Builtin));
+            STORE.remove(bk);
+          });
+          await reload67b(p67Builtin);
+        } catch (e) {
+          T('pb-s29a-undo-back-builtin', false, 'EXC ' + e.message);
+        }
+        /* 自包含户型：validate 不过（未知洁具） */
+        try {
+          Q('#btnPlanNew').click();
+          await tick();
+          const pz = PLAN_ID,
+            bk = 'planner_doc_bad:' + pz;
+          const d = JSON.parse(STORE.get(PLANS.docKeyFor(p67a)));
+          d.fixtures = (d.fixtures || []).concat([
+            { id: 'fxS29r2', t: 'nope', x1: 0, y1: 0, x2: 1, y2: 1, src: 'user' },
+          ]);
+          const raw = JSON.stringify(d);
+          STORE.set(DOC_KEY, raw);
+          await reload67b(pz);
+          await undoBack67('self', pz, raw, () => {});
+          if (PLAN_ID !== pz) switchPlan(pz, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          STORE.remove(bk);
+        } catch (e) {
+          T('pb-s29a-undo-back-self', false, 'EXC ' + e.message);
+        }
+      }
+
       /* 67.5 S29-03：主存（IndexedDB）写失败 → 1 s 内状态灯变「没能保存」（以前 set 从不抛错、flush 失败不回调，灯一直绿） */
       {
         if (PLAN_ID !== p67a) switchPlan(p67a, true);
@@ -21897,7 +22006,11 @@ async function runPBTest() {
         );
         /* 收尾：撤掉降级标记（下一次 warm 重新读它）、灯回绿 */
         localStorage.removeItem('planner_store_degraded');
-        await STORE.warm(['__s29a_probe']);
+        /* 不 await 主存的真实 I/O（AGENTS §5：虚拟时间预算下 await 它整页可能出不来，S29a 复核第 2 轮实测）：只触发，按轮询次数等；
+           没等到时降级标记还在 —— 收尾那条把「注入出来的降级」单独说明，不算这一节的失败 */
+        let warmed = false;
+        STORE.warm(['__s29a_probe']).then(() => (warmed = true));
+        for (let i = 0; i < 40 && !warmed; i++) await tick();
         saveGeo();
         await tick();
       }
@@ -21913,15 +22026,26 @@ async function runPBTest() {
       }
       if (PLAN_ID !== p67Builtin) switchPlan(p67Builtin, true);
       await tick();
+      /* 状态灯按此刻的实情重算一次（67.5 收尾的 warm 可能在 saveGeo 之后才撤掉降级标记，灯停在上一次的红） */
+      saveGeo();
+      await tick();
       const bar = Q('#badDocBar');
       T(
         'pb-s29a-clean-exit',
         PLAN_ID === p67Builtin &&
           PLAN_REG.plans.length === p67Plans &&
           (!bar || getComputedStyle(bar).display === 'none') &&
-          !Q('#saveState').classList.contains('bad') &&
+          (!Q('#saveState').classList.contains('bad') || STORE.degraded()) &&
+          !docArchiveUnreadable &&
           !STORE.get('planner_doc_bad:' + p67a),
-        'plans ' + p67Plans + '→' + PLAN_REG.plans.length + ' · 状态灯「' + Q('#saveState').textContent.trim() + '」'
+        'plans ' +
+          p67Plans +
+          '→' +
+          PLAN_REG.plans.length +
+          ' · 状态灯「' +
+          Q('#saveState').textContent.trim() +
+          '」' +
+          (STORE.degraded() ? '（67.5 注入的主存降级标记还没被 warm 撤掉：这是注入的，不算）' : '')
       );
     }
 
