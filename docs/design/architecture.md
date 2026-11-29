@@ -123,7 +123,7 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
     走 STORE.lsGet / lsRemove；采用前 docMatchesPlan() 逐坐标核对，且只在内置户型下查
 ```
 
-**门面的七条红线**（`tests/storage/store.test.ts` 22 条 + `store-warm.test.ts` 10 条 + `store-ahead.test.ts` 5 条 +
+**门面的八条红线**（第 8 条 S29a 加）（`tests/storage/store.test.ts` 22 条 + `store-warm.test.ts` 10 条 + `store-ahead.test.ts` 5 条 + `store-s29.test.ts` 5 条 +
 `plans.test.ts` 30+ 条守着）：
 
 1. **同步读**：`warm()` 未完成前 `get()` 直接读 localStorage —— 与旧行为逐字节一致，
@@ -149,8 +149,19 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
    刷新后变回拖动前的 6.85）。现在每个键「LS 领先主存」这件事同步记在 LS（`planner_store_ls_ahead`）：
    `set` / `remove` 时记，主存写成功**且写进去的就是当前最新值**时划掉；warm 时被记着的键以 LS 为准并回灌主存
    （删除同样记，否则删掉的东西会从主存里复活）。太大没镜像进 LS 的值不记（LS 里没有它，让 LS 赢等于删掉它）。
+8. **镜像没写成时，LS 里的旧副本要在主存写成后删掉**（S29a · S29-03）：LS 写失败（配额满）或超过 1.5MB 被跳过时，LS 里还留着更旧的一份；
+   主存之后只要写失败一次（降级标记），下次载入就按第 3 条以 LS 为准 —— 用旧副本盖掉主存里更新的存档、还回灌进主存。
+   现在这类键记在 `lsStale`，主存写成功且写进去的就是当前值时 `removeItem` 掉 LS 那份（不在 set 时就删：主存还没写成 / 根本没有主存时，
+   LS 里那份是唯一一份存档）。这是「删 LS」唯一的一条路，删的是同一个键的过期副本，不是旧键迁移（第 2 条不变）。
+   flush 里有键写主存失败 → `onFlushFail(keys)` 回调，app 据此把状态灯改成「没能保存」（`set` 从不抛错，以前灯一直绿）。
 
-**多标签页（S28b · S28-04，2026-11）**：同一份户型被两个标签页同时打开时，门面的七条红线管不到「另一页的内存状态整份写回」。
+**存档读不动（S29a · S29-02）**：`loadDoc` 读到了存档但 `usable()` 不过（JSON 坏 / validate 不过 / 内置数据版本对不上）时，
+内置户型与自包含户型一个口径 —— 存档键原样留着（`docArchiveUnreadable` 期间 `saveGeo` 不写），另存一份 `planner_doc_bad:<户型id>`，
+`#badDocBar` 常驻提示条给「下载原始存档 / 丢掉坏字段后继续」。后者 = `SCHEMA.Project.repairDoc`（按 validate 指出的路径一处一处去掉，
+每一步都必须让错误数变少）+ 内置数据版本闸 + 再过一遍 validate，才写回；修不好就原样留着、说清还能怎么办。以前内置户型这里直接 `STORE.remove`。
+删掉这份户型时 `planner_doc_bad:<户型id>` 一起删。
+
+**多标签页（S28b · S28-04，2026-11）**：同一份户型被两个标签页同时打开时，门面的红线管不到「另一页的内存状态整份写回」。
 补的是 app 侧的一层，不动门面语义：每份户型一个修订号 `planner_rev_v1:<户型id>`，**只在 localStorage**（`STORE.lsGet / lsSet`：
 几个字节、所有标签页同步读得到；主存缓存是这一页自己的视角，看不见别的页写的），写文档 / 家具之前比对、写成功加一；
 对不上 = 这一页过期（不写，提示重新载入），`storage` 事件让过期即时出现；内容一字不差就不写、不推修订号。
