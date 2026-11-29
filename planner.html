@@ -242,7 +242,7 @@
   .schemeCard svg{width:100%; height:auto; border-radius:5px; display:block;}
   .schemeCard b{font-size:12px; font-weight:600;} .schemeCard small{font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   .schemeCard.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);} .schemeCard.prev{border-color:#7fb8ff;}
-  @media (max-height:760px){ .schemeGrid{grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px;} }   /* S28d 复核 F1：矮窗口（1280×800 的窗口视口 713 高）三列两排，第三排不再被吸底的套用区盖住 */
+  .schemeGrid.c3{grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px;}   /* S28d 复核 F1 / 第 2 轮 R2-01：两列时第三排会被吸底的套用区盖住 → 三列两排（schemeFit 按实测加 .c3，不按固定窗口高度：1440×763 这类视口两列也放不下） */
   .applySheet .seg{flex-wrap:wrap;} .applySheet #schemeScope button{padding:4px 7px; white-space:nowrap;}   /* S28-01：范围三选一在 1280 宽的左栏里也排一行 */
   .applySheet{position:sticky; bottom:0; display:flex; flex-direction:column; gap:6px; padding:8px; margin-top:8px; border-top:1px solid var(--line); background:var(--menu-bg);}
   .applySheet .asT{font-size:12px; font-weight:600;} .applySheet .asF{display:flex; align-items:center; gap:8px;} .applySheet .asN{flex:1; font-size:11px; color:var(--muted);}
@@ -673,7 +673,8 @@
   #stageTR{position:absolute; right:12px; top:12px; z-index:9; display:flex; gap:6px; align-items:center;}
   #stage.refOn #stageTR{right:254px;}
   #stageTR .seg, #stageTR .btn{background:var(--totals-bg);}
-  #scenePanel{min-width:300px;}
+  #scenePanel{min-width:410px;}
+  #scenePanel .setRow{display:grid; grid-template-columns:84px minmax(0,1fr); align-items:center;} #scenePanel .setRow > .seg{justify-self:start; flex-wrap:wrap;}   /* S28d 复核第 2 轮 R2-03：标签一列、控件一列 —— 「窗外」五个按钮不再整排掉到标签下面、贴着面板左缘 */
   #scenePanel #btnPT{margin:4px 10px;}
   #scenePanel #ptDiv{display:none;} body.v3dfp #scenePanel #ptDiv{display:block;}   /* S28-69：俯瞰里「拍一张效果图」藏着，它前面的分隔线一起藏（以前面板末尾挂一条空线） */
   #refPhoto{
@@ -784,6 +785,7 @@
   #furn text.fl.fitHide{display:none;} #furn .furn.hov text.fl.fitHide, #furn .furn.sel text.fl.fitHide{display:inline;}
   body:not(.calib) .roomlabel.onLight{fill:#2a2622; stroke:rgba(255,255,255,.55);} body:not(.calib) .roomlabel.onLight tspan.dim{fill:#3d3832; stroke:rgba(255,255,255,.5);}   /* UX X61：浅色地板上用深字 */   /* UX X49：小字的光晕按字号收窄，不然糊成一团 */
   .dimlabel{fill:var(--drw-dimlabel); font-size:9.5px; text-anchor:middle;}
+  body:not(.calib) .dimlabel{font-size:var(--lblDimL, 9.5px);}   /* S28d 复核第 2 轮 R2-02：台面 / 中岛 / 结构块名和墙段尺寸字也按屏幕尺寸画（≥ 10px；calib 照旧 9.5 用户单位） */
   .furn{cursor:grab;}
   .furn.dragging{cursor:grabbing;}
   .furn.marqHit{filter:drop-shadow(0 0 2px #7fb8ff) drop-shadow(0 0 3px #4c8dff);}   /* S20：框选拖动中，框住的件先亮出来 */
@@ -5563,8 +5565,8 @@ function gridZoomUI(){
   let px=0; try{ px=blankGridSteps().minor*pxPerFt(); }catch(e){}
   g.classList.toggle('noMinor', px>0 && px<6);
 }
-/* S28-36：2D 标签按屏幕尺寸画 —— 房间名 ≥ 11px、房间尺寸 ≥ 10px、家具名 ≥ 9px（换算 = 用户单位 × getScreenCTM().a）。
-   只改 #svg2d 上的三个 CSS 变量和家具名的「放得下」标记，不重建 2D；放不下的家具名只在悬停 / 选中时显示。
+/* S28-36：2D 标签按屏幕尺寸画 —— 房间名 ≥ 11px、房间尺寸 ≥ 10px、台面名 / 墙段尺寸（.dimlabel）≥ 10px、家具名 ≥ 9px（换算 = 用户单位 × getScreenCTM().a）。
+   只改 #svg2d 上的四个 CSS 变量和家具名的「放得下」标记，不重建 2D；放不下的家具名只在悬停 / 选中时显示。
    calib 视图不受影响（那几条规则都挂在 body:not(.calib) 上；calib 里也没有家具）。 */
 const LBL_ROOM_PX=11, LBL_DIM_PX=10, LBL_FURN_PX=9;
 function labelScaleUI(){
@@ -5574,6 +5576,7 @@ function labelScaleUI(){
   const up=v=>(Math.ceil(v*1000)/1000)+'px';   // 往上取整：写成字符串时不许掉到下限以下
   svg.style.setProperty('--lblRoom', up(Math.max(13, LBL_ROOM_PX/a)));
   svg.style.setProperty('--lblDim', up(Math.max(11, LBL_DIM_PX/a)));
+  svg.style.setProperty('--lblDimL', up(Math.max(9.5, LBL_DIM_PX/a)));   /* R2-02：.dimlabel（台面名、墙段尺寸） */
   svg.style.setProperty('--lblFurn', up(ff));
   for(const t of svg.querySelectorAll('#furn text.fl')){
     const fs=Math.max(+t.dataset.fs||0, ff);
@@ -27480,7 +27483,19 @@ function schemeRender(body){
     : '会改 '+d.rooms+' 个房间、'+d.doors+' 扇门、'+d.runs+' 组橱柜（共 '+d.items+' 项）';
   const ap=document.createElement('button'); ap.type='button'; ap.className='btn primary'; ap.id='schemeApply'; ap.textContent='套用'; ap.disabled=!sc || !d.items; ap.onclick=()=>{ ap.blur(); schemeApplyNow(); };
   foot.appendChild(cnt); foot.appendChild(ap); sh.appendChild(foot);
+  schemeFit(body);
 }
+/* S28d 复核第 2 轮 R2-01：整屋配色两列放不下（滚动到顶时最后一排卡片的底边落进吸底套用区）就换三列。
+   按实测判断而不是按窗口高度：卡片高度随左栏宽度变，固定阈值总有一段视口两列放不下、又没换三列。 */
+function schemeFit(body){
+  body = body || $('#mpBody'); const grid = body && body.querySelector('.schemeGrid'), sh = body && body.querySelector('.applySheet');
+  if(!grid || !sh || !body.clientHeight) return;
+  grid.classList.remove('c3');
+  const top = body.getBoundingClientRect().top - body.scrollTop, last = grid.lastElementChild;
+  const bottom = last ? last.getBoundingClientRect().bottom - top : 0;
+  if(bottom > body.clientHeight - sh.offsetHeight) grid.classList.add('c3');
+}
+window.addEventListener('resize', ()=>{ if(MP.slot && MP.slot.key==='scheme') schemeFit(); });
 /* ---------- S27d：装修用量（清单页签 · materials §d.5）：涂料 L、墙纸卷、墙砖 / 护墙板 m²、踢脚线 m；不含损耗、不计价 ----------
    面积 = 房间轮廓每条边上真的刷 / 贴的那几段（roomPaintRuns：窗洞、门洞已扣掉）× 高度区间；踢脚线长 = 落地那几段的长度（门洞扣掉）。
    S28-01：整栋一张单 —— 逐层真的切过去算（withLevel：roomPaintRuns 读的是那一层的墙、CEIL_H 是那一层的层高；算完切回来，层高一起恢复），
