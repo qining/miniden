@@ -2433,13 +2433,30 @@ function blankFallbackDoc(){
    顶上一条常驻提示条给两个选择：下载原始存档 / 丢掉坏字段后继续（repairDoc：只去掉 validate 指出的那几处，再过一遍 validate 才写回）。 */
 let docArchiveUnreadable=false, docArchiveRaw=null;
 function badDocKey(){ return 'planner_doc_bad:'+PLAN_ID; }
+function docUsable(d){ SCHEMA.Project.dropDanglingWallRefs(d); SCHEMA.Finish.sanitizeDoc(d); return !SCHEMA.Project.validate(d).length && (d.imported || d.dataV===DOC_DATA_VERSION); }
+/* S29a 复核第 2 轮 R2-01：撤销 / 重做切回一份户型时（restoreState 的换户型分支），按 loadDoc 的口径重判它存着的文档。
+   以前直接采用快照里的文档、「读不动」标记停在切走时的值（新建空白 / 导入已把它清成 false）：读不动的户型 → 新建空白 → Ctrl+Z，
+   回退出来的文档就被 saveGeo 写进存档键，下次干净载入又把另存的原始存档清掉 —— 真实户型永久丢失、全程写着「已自动保存」。
+   读不动 → 标记设回、原始 JSON 记下并另存（saveGeo 被挡住、提示条回来）；读得动而快照是读不动时拍的（snapDau：快照里那份只是回退文档）
+   → 返回存着的那份给调用方采用（别的标签页可能已经修好它）；存档还没读到（主存 warm 中）→ 不判，等 watchPlanArchive 读到后 reloadCurrentPlan 重载 */
+function rejudgeDocArchive(snapDau){
+  docArchiveUnreadable=false; docArchiveRaw=null;
+  let ds=null; try{ ds=STORE.get(DOC_KEY); }catch(e){ ds=null; }
+  if(ds==null) return null;
+  let d=null; try{ d=JSON.parse(ds); }catch(e){ d=null; }
+  let ok=false; try{ ok = !!(d && typeof d==='object' && !Array.isArray(d) && docUsable(d)); }catch(e){ ok=false; }
+  if(ok) return snapDau ? cleanDocEnv(d) : null;
+  docArchiveUnreadable=true; docArchiveRaw=ds;
+  try{ if(!revOff() && STORE.get(badDocKey())!==ds) STORE.set(badDocKey(), ds); }catch(e){}
+  return null;
+}
 function loadDoc(){
   docArchiveUnreadable=false; docArchiveRaw=null;
   const self=planIsSelfContained();
   const A=v=>Array.isArray(v)?v:[], O=v=>(v&&typeof v==='object'&&!Array.isArray(v))?v:{};
   // S22a #91：以前删墙留下的悬空 wallId 先修掉再判（只是置空「挨着哪段墙」的提示，不丢几何）——否则这份存档永远「读不动」
   // S28-25 ④：可选的装修 / 外观字段坏了先洗掉（只丢那个字段）再判断 —— 坏的 faces / 五金色不许让整份存档「读不动」或被删
-  const usable=(d)=>{ SCHEMA.Project.dropDanglingWallRefs(d); SCHEMA.Finish.sanitizeDoc(d); return !SCHEMA.Project.validate(d).length && (d.imported || d.dataV===DOC_DATA_VERSION); };
+  const usable=docUsable;
   // 1) 本户型的文档快照：validate 通过且 dataV 匹配 → 原样采用
   const ds=STORE.get(DOC_KEY);
   if(ds){
@@ -2951,6 +2968,7 @@ function snapState(withOthers){
      S24c：再带上「哪套方案」（v）。 */
   try{
     const o={d:DOC, i:state.items, c:state.customCat, u:uidSeq, su:showUnderlay, st:showTrace, p:PLAN_ID, r:PLAN_REG, m:meas.list, v:LAY.cur};
+    if(docArchiveUnreadable) o.dau=1;   /* S29a 复核第 2 轮 R2-01：这份快照里的文档只是读不动时的回退文档（切回时见 rejudgeDocArchive） */
     return JSON.stringify(withOthers && Object.keys(LAY.other).length ? Object.assign({X:LAY.other}, o) : o);
   }catch(e){ return null; }
 }
@@ -3051,6 +3069,8 @@ function restoreState(s){
   PLAN_REG = regNext;   // 复核第 2 / 3 轮：见本函数开头
   const regChanged = PLANS.serializeRegistry(PLAN_REG) !== PLANS.serializeRegistry(regPrev);
   DOC = o.d; state.items = Array.isArray(o.i)? o.i : []; state.customCat = Array.isArray(o.c)? o.c : [];
+  /* S29a 复核第 2 轮 R2-01：切回的那份读不动 → 下面的 saveGeo 被挡住、提示条回来。存档还在从主存读（warm 中）→ 先不判（saveGeo 本来就被挡），读到后 reloadCurrentPlan 走 loadDoc */
+  if(switching){ if(planArchiveUnknown.has(DOC_KEY)){ docArchiveUnreadable=false; docArchiveRaw=null; } else { const nd = rejudgeDocArchive(!!o.dau); if(nd) DOC = nd; } }
   if(typeof o.su === 'boolean'){ showUnderlay = o.su; $('#btnUnderlay').classList.toggle('on', showUnderlay); }
   if(typeof o.st === 'boolean' && _traceCache){ showTrace = o.st; $('#btnTrace').classList.toggle('on', showTrace); }
   uidSeq = Math.max(0, ...state.items.map(i=>i.uid||0), 0) + 1;
@@ -5754,7 +5774,7 @@ function badDocUI(){
     b.querySelector('[data-a=dl]').onclick=(ev)=>{ ev.currentTarget.blur(); downloadBadDoc(); };
     b.querySelector('[data-a=fix]').onclick=(ev)=>{ ev.currentTarget.blur(); repairBadDocUI(); };
     (document.getElementById('stage') || document.body).appendChild(b); }
-  b.querySelector('.st2').textContent='选之前这里的改动不会保存。「丢掉坏字段后继续」只去掉认不出的那几处；要留底先点「下载原始存档」。';
+  b.querySelector('.st2').textContent='选之前户型本身（墙、门窗、台面等）的改动不会保存，摆家具照常保存。「丢掉坏字段后继续」只去掉认不出的那几处；要留底先点「下载原始存档」。';   /* 复核第 2 轮 P2：家具存档另一个键，照常写 */
   b.style.display='flex';
   try{ emptyCardUI(); }catch(e){}   /* S29a 复核 F2：读不动时空户型引导卡让位（载入早期 wallEdit 可能还没声明，try 住） */
 }
@@ -5807,7 +5827,7 @@ function saveStateUI(ok){
   badDocUI();
   /* S29-02：存档读不动、用户还没选怎么办 —— 这期间的改动不写存档，灯不许写「已保存」 */
   if(docArchiveUnreadable && !planStale){ el.classList.add('bad'); el.querySelector('.t').textContent='存档读不动 · 未保存';
-    el.title='这份户型的存档读不动：在顶上那条提示里选「下载原始存档」或「丢掉坏字段后继续」之前，这里的改动不会保存。'; return; }
+    el.title='这份户型的存档读不动：在顶上那条提示里选「下载原始存档」或「丢掉坏字段后继续」之前，户型本身（墙、门窗、台面等）的改动不会保存；摆家具照常保存。'; return; }
   /* S28-04：过期的那一页不许再写「已自动保存」（两页同时写着「已自动保存」、其实一边在盖另一边） */
   if(planStale){ el.classList.add('bad'); el.querySelector('.t').textContent = planGone ? '另一页删了 · 重新载入' : '另一页改过 · 重新载入';
     el.title = (planGone ? '这份户型已在另一个标签页里删除' : '这份户型在另一个标签页里改过')+'：这一页的改动不再保存。点这里重新载入'; return; }
