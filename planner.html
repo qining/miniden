@@ -4439,7 +4439,10 @@ function loadDoc(){
   if(ds){
     let d=null; try{ d=JSON.parse(ds); }catch(e){ d=null; }
     // imported 文档（S5 DXF 导入）不含内置实体，dataV 对它无意义 → 不跟内置版本闸
-    try{ if(d && typeof d==='object' && usable(d)) return cleanDocEnv(d); }catch(e){}
+    /* S29a 复核 F3：读得动 = 上一次「丢掉坏字段后继续 / 恢复原始户型」已经写成、这次又干净地读回来了 →
+       读不动时另存的那份原始存档到这里才清掉（以前永不清理：每份修过的户型永久多一份完整存档，还占 LS 镜像配额） */
+    try{ if(d && typeof d==='object' && usable(d)){ try{ if(!revOff() && STORE.get(badDocKey())!=null) STORE.remove(badDocKey()); }catch(_){}
+      return cleanDocEnv(d); } }catch(e){}
     /* 读不动（JSON 坏了 / validate 不过 / 内置数据版本对不上）：坏存档留着。原先自包含户型留着、内置户型直接 STORE.remove ——
        把唯一能修 / 能取回的数据删了（bug 猎 #27；S29-02 内置户型同样）。另存一份，「丢掉坏字段后继续」写回之后原样还在 */
     docArchiveUnreadable=true; docArchiveRaw=ds;
@@ -7737,15 +7740,17 @@ $('#fileAny').addEventListener('change', ev=>{
    修不好（JSON 坏了 / 内置数据版本对不上）就不动它：提示条留着，告诉用户还能怎么办 —— 绝不拿空白文档盖掉 */
 function badDocUI(){
   let b=document.getElementById('badDocBar');
-  if(!docArchiveUnreadable || CALIB || revOff()){ if(b) b.style.display='none'; return; }
+  /* S29a 复核 R1-03：过期页里 #staleBar 优先（两条同一位置；过期页不能修存档，先重新载入）—— staleUI 收起时经 saveStateUI 再调到这里 */
+  if(!docArchiveUnreadable || CALIB || revOff() || planStale){ if(b) b.style.display='none'; return; }
   if(!b){ b=document.createElement('div'); b.id='badDocBar'; b.setAttribute('role','alert');
     b.innerHTML='<span class="stx"><span class="st1">这份户型的存档读不动 · 原样留着，没有删</span><span class="st2"></span></span>'+
       '<button class="btn" type="button" data-a="dl">下载原始存档</button><button class="btn primary" type="button" data-a="fix">丢掉坏字段后继续</button>';
     b.querySelector('[data-a=dl]').onclick=(ev)=>{ ev.currentTarget.blur(); downloadBadDoc(); };
     b.querySelector('[data-a=fix]').onclick=(ev)=>{ ev.currentTarget.blur(); repairBadDocUI(); };
     (document.getElementById('stage') || document.body).appendChild(b); }
-  b.querySelector('.st2').textContent='选之前这里的改动不会保存。「丢掉坏字段后继续」只去掉认不出的那几处，原始存档另存一份。';
+  b.querySelector('.st2').textContent='选之前这里的改动不会保存。「丢掉坏字段后继续」只去掉认不出的那几处；要留底先点「下载原始存档」。';
   b.style.display='flex';
+  try{ emptyCardUI(); }catch(e){}   /* S29a 复核 F2：读不动时空户型引导卡让位（载入早期 wallEdit 可能还没声明，try 住） */
 }
 function badDocRaw(){ return docArchiveRaw || STORE.get(badDocKey()) || STORE.get(DOC_KEY); }
 function downloadBadDoc(){
@@ -7767,7 +7772,7 @@ function repairBadDocUI(){
     if(res.ok && SCHEMA.Project.validate(d).length) res.ok=false;   // 双检：绝不写回又一份坏档
   }
   if(!res.ok){
-    toast('这份存档修不好（'+why+'），原样留着。可以先「下载原始存档」；想重新开始：'+(planIsSelfContained() ? '删掉这份户型或重新导入' : '改户型 → ⋯ → 恢复原始户型')+'。', 10000);
+    toast('这份存档修不好（'+why+'），原样留着。可以先「下载原始存档」；想重新开始：'+(planIsSelfContained() ? '户型 ▾ → 删除这份户型（再点一次确认），或从备份恢复成一份新的' : '改户型 → ⋯ → 恢复原始户型（整份回到最初的样子）')+'。', 10000);
     return;
   }
   try{ if(STORE.get(badDocKey())!==raw) STORE.set(badDocKey(), raw); }catch(e){}
@@ -7776,9 +7781,9 @@ function repairBadDocUI(){
   resetUndoRings(); invalidateEditLayer(); applyPlanChrome();
   geoDirty3D=true; build2D(); if(wallEdit.on) drawWallEdit(); refresh();
   if(state.view!=='2d') setView(state.view);
-  saveGeo();
+  saveGeo(); emptyCardUI();
   const n=res.dropped.length, names=[...new Set(res.dropped.map(badPathName))];
-  toast(n ? '已去掉 '+n+' 处认不出的设置（'+names.slice(0,3).join('、')+(names.length>3 ? ' 等' : '')+'），接着用。原始存档另存了一份。' : '存档已经能读了，接着用。原始存档另存了一份。', 9000);
+  toast(n ? '已去掉 '+n+' 处认不出的设置（'+names.slice(0,3).join('、')+(names.length>3 ? ' 等' : '')+'），接着用。原始存档暂存一份，下次打开这份户型时清掉。' : '存档已经能读了，接着用。原始存档暂存一份，下次打开这份户型时清掉。', 9000);
 }
 /* repairDoc 给的路径（fixtures[4] / runs[0].depth / levels[1].floorMat）→ 给人看的说法（洁具第 5 件 / 台面第 1 段的深度 / 第 2 层的全屋地面） */
 function badPathName(p){
@@ -25315,7 +25320,7 @@ function setWallEdit(on, area){
 /* F5（facelift §2.9.1）：空白户型的空状态卡 —— 一段墙都没有、又不在改户型里时持续显示；画好第一段墙就消失 */
 function emptyCardUI(){
   const c=$('#emptyCard'); if(!c) return;
-  const show = !CALIB && !IMGONLY && !wallEdit.on && !(state.items&&state.items.length) && effWalls().length===0;
+  const show = !CALIB && !IMGONLY && !wallEdit.on && !docArchiveUnreadable && !(state.items&&state.items.length) && effWalls().length===0;   /* S29a 复核 F2：读不动时不引导在不会保存的空白文档上画墙 */
   c.style.display = show ? 'flex' : 'none';
 }
 $('#ecImport').onclick=()=>{ $('#ecImport').blur(); $('#btnImportAny').click(); };
@@ -25775,6 +25780,22 @@ $('#wRestore').onclick=()=>{
       switchPlan(BUILTIN_PLAN_ID);
     }
     return;
+  }
+  /* S29a 复核 R1-01：内置户型的存档读不动又修不好（内置数据版本对不上 / JSON 坏了）时，这里是 toast 指的出路 ——
+     整份回到内置户型并正常写存档（读不动标记一起清掉；原始那份留在 planner_doc_bad:<户型id>，下次干净载入时清）。
+     以前走 restoreBuiltins 不碰标记：saveGeo 一直 return，这份户型从此改了什么都存不下 */
+  if(docArchiveUnreadable){
+    if(planStaleRefuse('恢复原始户型') || photoFrozen('恢复原始户型')) return;
+    if(confirm('回到'+BUILTIN_WORD+'最初的样子？读不动的那份存档会被放弃（还没下载的话，先点顶上的「下载原始存档」留底）；已摆的家具保留。')){
+      matEndPreview();
+      DOC=freshDoc(); docArchiveUnreadable=false; docArchiveRaw=null;
+      measDropForGeometry();
+      resetUndoRings(); invalidateEditLayer(); applyPlanChrome();
+      wallEdit.sel=null; geoDirty3D=true; build2D(); if(wallEdit.on) drawWallEdit(); refresh();
+      if(state.view!=='2d') setView(state.view);
+      saveGeo(); saveStateUI(true); emptyCardUI(); updateWallBarFromSel();
+      toast('已回到'+BUILTIN_WORD+'最初的样子，接着用。', 5000);
+    } return;
   }
   if(docImported()){   // 旧存档（E26 之前导入写在内置键上）：整套回到内置户型
     if(confirm('回到'+BUILTIN_WORD+'？（导入的户型与其中改动——包括放置的洁具——将丢弃，已摆家具也会清空'+(LAY.list.length>1?'（所有方案）':'')+'；Ctrl+Z 可退回去）')){
