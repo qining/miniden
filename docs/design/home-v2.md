@@ -520,6 +520,7 @@ collapsed 679 像素（0.037%），全在阳台那一块（旧：阳台外沿一
 | S29a | 1135（+75：s29a-archive 52 条（台面数值 15、窗 pair / 别的楼层 floorMat 4、repairDoc 6、数字框清单 27）、store-s29 5 条、finish「属性 × 坏值」+18 组（runs 的 depth / topH / h）） | t_planbuild 767×3（+8：第 67 节；起点上 7 条红）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（第一遍 11 页一次过；改完提示条样式后整套再跑：t_3d.html 首次 NO TEST OUTPUT（GPU stall 瞬态），run-bench 原样重跑通过，其余一次过；最后只挪了一行注释，重新构建后 calib / ui-gate / t_planbuild_app 767 又核一遍） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 dist/app.html 与 dist/planner.html 各一遍（内置 + 自画两种户型）全过 | md5 不变 · 8/8 未重拍（全部 0.0000%：提示条只在读不动时出现） | 包体 app.html 2069KB / 2100KB（98.5%）· dist 4896KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
 | S29a 复核 1 | 1135（未变） | t_planbuild 770×3（+3：67.6 节，三条在复核前的 app.html 上全红）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页；t_planbuild_app 首次 NO TEST OUTPUT（GPU stall 瞬态），run-bench 自动重跑通过，其余一次过） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 dist/planner.html 与 dist/app.html 各一遍 | md5 不变 · 8/8 未重拍（全部 0.0000%） | 包体 app.html 2071KB / 2100KB（98.7%）· dist 4897KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
 | S29a 复核 2 | 1135（未变） | t_planbuild 772×3（+2：67.7 节，两条在复核前的 app.html 上都红；预算 200000/220000 → 260000/280000）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页一次过） | 公开 + 源文件 652/652（44 条 / 326 断言 × 2，未加流程）· CDP 真实刷新探针 p3（dist/app.html、dist/planner.html）+ p3imp（导入，dist/app.html） | md5 不变 · 8/8 未重拍（全部 0.0000%） | 包体 app.html 2073KB / 2100KB（98.8%）· dist 4899KB / 5049KB（97.0%），预算没动。vitest 1135 · tsc 0 · eslint 0 · prettier 通过 |
+| S29a 复核 3 | 1140（+5：store-r3 5 条，改 src 之前 5 条全红） | t_planbuild 773×3（+1：`pb-s29a-flush-fail-recovered`；`pb-s29a-clean-exit` 收紧）· t_3d 251×3 · t_walledit 259×2 · t_pt 53×3（11 页一次过） | 公开 + 源文件 668/668（45 条 / 334 断言 × 2）；个人入口与根 planner.html 只跑新流程，4 个入口 32/32（新流程 `s29a-idb-opening-window` 8 条断言 × 每个入口；在修复前的 dist 上两个入口都是 1/8，修后 8/8） | md5 不变 · 8/8 未重拍（全部 0.0000%） | 包体 app.html 2079KB / 2100KB（99.0%）· dist 4903KB / 5049KB（97.1%），预算没动。vitest 1140 · tsc 0 · eslint 0 · prettier 通过 |
 
 #### S28a 复核第 3 轮（独立代码审查 R3-01 · 真实点击验收 F1–F2；主工程修）
 
@@ -757,3 +758,25 @@ research/18（10 个视角 → 20 条，逐条独立验证）定的执行顺序�
 - **真实点击 / 刷新**（审查者的 /tmp/s28/S29a-r2/p3.mjs，`Page.reload`，dist/app.html 与 dist/planner.html 各一遍；/tmp/s28/S29a-r3/p3imp.mjs 把「新建空白」换成导入）：内置户型 northRotation=17、存档改 dataV=1 → 刷新：提示条、灯「存档读不动 · 未保存」→ 新建空白 → Ctrl+Z：`{u:true, bar:flex, dv:1, nrStored:17, bad:true}`、灯「存档读不动 · 未保存」→ 刷新：原样还在（dv 1、nr 17、`planner_doc_bad:` 在）。三遍读数一致，页面零异常。
 - **与验收标准的偏差**：无新增。
 - 门禁读数见上表「S29a 复核 2」一行；calib md5 `1ac26921871db50ef1c055674c10e6e7`。
+
+#### S29a 复核第 3 轮（独立代码审查 R3-01（P1）· R3-02（P2，test-gap）；主工程修）
+
+先写会红的测试：vitest `tests/storage/store-r3.test.ts` 5 条（改 src 之前 5 条全红：门面还没有 `opening()` / `remoteUnknown()`）；E2E 新流程 `s29a-idb-opening-window`（8 条断言），在修复前构建的 dist/app.html 与 dist/planner.html 上都是 1/8（只有布置那一步绿），修后两个入口 8/8；t_planbuild 67.5 收尾改成确定性等待（`pb-s29a-flush-fail-recovered`），`pb-s29a-clean-exit` 去掉「灯红但降级就放行」（772 → 773×3）。
+
+- **R3-01（P1）主存还在打开的那几秒，写闸门没设上**：`watchPlanArchive` 用 `STORE.backend()==='indexedDB' && warming(k)` 筛「可能只在主存里」的键，而载入期同步执行到这里时 IndexedDB 还没打开完，`backend()` 报 `'localStorage'`（`idb` 还是 null）→ `planArchiveUnknown` 为空。后果 A：这段时间改户型，回退文档（内置户型 = freshDoc）被写进存档键，盖掉只在主存里的那份（LS 镜像不存在：超过 1.5 MB 镜像上限 / LS 被清过）；后果 B：主存读回来后 `onHydrate` 换掉 DOC 但不清撤销环，窗口里摆过一件家具的话，之后 Ctrl+Z 把回退文档写回去。修法：
+  - **门面**（`src/storage/store.ts`）：新增 `opening()`（主存还没打开完；`o.idb` 是 Promise 时单独记，打开完的那一刻就把 `idb` 定下来）与 `remoteUnknown(keys)`（登记了 warm 还没读完，且主存还在打开、或确实不是 localStorage；打开后发现没有 IndexedDB → 立刻不算）。`o.idb` 同步给出时 `idb` 当场就位（`backend()` 不再在第一次 warm 之前报 localStorage）。
+  - **app**：`watchPlanArchive` 改用 `STORE.remoteUnknown`；目录包的两处同类判据（`loadPacksFromStore` 判「真的丢了」、`packWriteBlocked`）一起换掉（同一个根因：载入期包注册表还在读时写注册表）。
+  - **换掉 DOC 时清撤销环**：`onHydrate` 换文档 / 家具时 `resetUndoRings()`（+ 作废编辑层、取消选中）；窗口里的键不在 `onHydrate` 换，只记下（`archiveWin.hyd`），由新的 `settleArchiveWindow` 统一处理（以前 `reloadCurrentPlan` 读回存档也不清环，它被并进这个函数）。
+- **窗口期操作的口径**（`settleArchiveWindow`，窗口开始时的页面状态在调用方同步载入完之后的微任务里拍下 = base）：
+  1. 主存里有更新的文档：换成它。窗口里对户型的改动是改在回退文档上的，**合并不了，不写**（写闸门在窗口里就挡着，第一次被挡时 toast「户型改动先不写回……读完会告诉你结果」），读完 toast 写明「读完之前对户型（墙、门窗、朝向等）的改动没有保存，已换成存着的那份」。
+  2. 主存里有更新的家具存档：换成它，窗口里**新摆的家具**（uid 不在 base 里）**并进来**（换新 uid，不与存档撞）、窗口里新建的自定义件一起带上，然后写存档；对 base 里那些家具（回退出来的布局 / 内置布局播种）的移动、删除不保留 —— toast 写明件数。
+  3. 换掉了文档或家具 → 撤销环清空（环里的快照都是回退出来的那份）。
+  4. 主存里没有更新的那份（正常情况：LS 镜像就是同一份）→ 什么都不换、环不动，窗口里被挡住的写现在补上（与没有窗口时同一个结果），有改动时 toast「刚才的改动已经保存」。
+  5. 切户型 / 撤销回另一份户型（`always`）沿用旧口径：读完一律按 `loadDoc` 重读文档（复核第 2 轮 R2-01 的读不动重判靠它）；撤销环只在主存那份确实不同时清。
+- **R3-02（P2）67.5 收尾的放行**：以前收尾只触发 warm、等 40 次轮询，没等到就在 `pb-s29a-clean-exit` 里「灯红但 `STORE.degraded()` 为真就放行」。实测这轮 warm 要 66–105（三次读数：t_planbuild 66、t_planbuild_app 80 / 105） 次轮询才跑完（每次 60ms 虚拟时间；主存读是真实 I/O，AGENTS §5），40 次不够。现在：撤掉注入的 put 和 LS 里的降级标记后触发一轮新键的 warm，按轮询次数等（上限 400），没跑完就红并写明「主存读没回来，降级标记撤不掉」；跑完后断言 `degraded()` 为假、灯绿；收尾那条不再有降级豁免。红证据：把探针键的 IndexedDB get 改成永不回调 —— 旧脚本 772/772 全绿（它根本不看 warm 跑没跑完；那一遍 degraded 也是假，是别的、正在飞的 warm 轮次读到已删掉的 LS 标记顺带撤的，不是收尾自己保证的），新脚本 `pb-s29a-flush-fail-recovered` 红（「warm 在 400 次轮询内没跑完」）。
+- **E2E `s29a-idb-opening-window`**（两个入口；审查方的 CDP 探针做成流程）：内置户型 northRotation=17、摆一件家具 → flush 进主存后删掉 LS 镜像 → `Page.addScriptToEvaluateOnNewDocument` 把 `planner_doc_v1:` / `planner_v1:` 的 IndexedDB get 推迟 6 s（审查方是 4 s；页面载入本身要 1–2 s，留出余量）→ 刷新：窗口里（推迟的读还没回来）文档 / 家具写闸门都在 → pushUndo + 改 nr + geoChanged → 读完：页面与主存 nr 都是 17、撤销环 0 步、toast 写明改动没保存 → 真键盘 Ctrl+Z 后仍 17；再刷新、窗口里 addItem → 读完：页面与主存都是「存着的 + 1」件、新摆的在、uid 不重，`undoStep` 后主存 nr 仍 17；去掉推迟脚本真实刷新，nr 17。直接读 IndexedDB 用 `openCursor`（不经过被推迟的 get）。
+- **与验收标准的偏差**：
+  1. 推迟时长 6 s 而不是审查方的 4 s（见上；只是窗口宽度，判据相同）。
+  2. 只做了 E2E，没做 bench 断言：bench 页面按定义不补载入（`noHydratePage`，红线 4），写闸门在 bench 里根本不开；虚拟时间下真实 IndexedDB 的读又不可控（R3-02 实测）。
+  3. 目录包的两处同类判据一起改了（任务没点名，根因相同）；行为只在主存打开之前那一瞬间不同。
+- 门禁读数见上表「S29a 复核 3」一行；calib md5 `1ac26921871db50ef1c055674c10e6e7`。

@@ -123,7 +123,7 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
     走 STORE.lsGet / lsRemove；采用前 docMatchesPlan() 逐坐标核对，且只在内置户型下查
 ```
 
-**门面的八条红线**（第 8 条 S29a 加）（`tests/storage/store.test.ts` 22 条 + `store-warm.test.ts` 10 条 + `store-ahead.test.ts` 5 条 + `store-s29.test.ts` 5 条 +
+**门面的八条红线**（第 8 条 S29a 加）（`tests/storage/store.test.ts` 22 条 + `store-warm.test.ts` 10 条 + `store-ahead.test.ts` 5 条 + `store-s29.test.ts` 5 条 + `store-r3.test.ts` 5 条 +
 `plans.test.ts` 30+ 条守着）：
 
 1. **同步读**：`warm()` 未完成前 `get()` 直接读 localStorage —— 与旧行为逐字节一致，
@@ -143,6 +143,11 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
    闸门只在主存真的是 IndexedDB 时生效（主存就是 localStorage 时 `get()` 直读那份存放），
    且不靠时间超时（虚拟时间冻结 `performance.now()`）。实测过的破坏：切一次户型把 1.7MB 存档
    写成 5.2KB 的内置通用户型，而且再也回不来（`storage-probe` 阶段 2 先红后绿）。
+   **判据用 `remoteUnknown(keys)`，不用 `backend()`**（S29a 复核第 3 轮 R3-01）：载入期同步执行时 IndexedDB 往往还没打开完，
+   `backend()` 报 `'localStorage'` —— 拿它判，刷新那一刻的闸门就没设上（改户型盖掉只在主存里的存档）。`remoteUnknown` =
+   登记了 warm 还没读完 且（主存还在打开 `opening()` 或主存确实不是 localStorage）；打开后发现没有 IndexedDB 就解除。
+   窗口里被挡住的操作在读完时统一处理（app 的 `settleArchiveWindow`）：主存那份不同 → 换成它、清撤销环（环里是回退快照），
+   窗口里新摆的家具并进来，对户型的改动不写并明说；主存那份相同 → 补写被挡住的改动。
 7. **「主存为准」只在主存不落后时成立**（S14 期间 E2E 钓出，#70）：写主存有 200ms 防抖，`pagehide` 时才 flush，
    而卸载期间发起的 IDB 事务常常来不及提交。刷新后 `warm()` 看到「LS 新、主存旧」，旧口径按「主存为准」
    用旧值把 LS 的新值盖掉 —— 改完马上刷新，最后那一下就没了（E2E `outlet-tool` 约三次一回：拖动后 at 8.86，
