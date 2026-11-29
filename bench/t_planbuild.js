@@ -22064,6 +22064,361 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 68. S29b 装修用量与整屋配色口径（research/18 §3.4）：天花计入涂料（S29-04）、「覆盖所有设置」清掉上一套的单面墙（RECHECK-S28-15）、
+       踢脚线同名行带实际颜色（S29-05） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p68Plans = PLAN_REG.plans.length;
+      Q('#btnPlanNew').click();
+      await tick();
+      const p68Plan = PLAN_ID;
+      const fp68 = floorPts();
+      const X =
+          Math.min.apply(
+            null,
+            fp68.map((p) => p[0])
+          ) + 1,
+        Y =
+          Math.min.apply(
+            null,
+            fp68.map((p) => p[1])
+          ) + 1;
+      const wd68 = cmToWd(15),
+        tft = wd68 / S; // 墙厚（ft）
+      /* 20×10 ft 的外框，两道隔墙（各带一扇门）分成 卧室 | 次卧 | 卫生间 */
+      pushUserWall(X, Y, X + 20, Y, 'w', wd68);
+      pushUserWall(X + 20, Y, X + 20, Y + 10, 'w', wd68);
+      pushUserWall(X + 20, Y + 10, X, Y + 10, 'w', wd68);
+      pushUserWall(X, Y + 10, X, Y, 'w', wd68);
+      for (const xx of [8, 14]) {
+        pushUserWall(X + xx, Y, X + xx, Y + 4, 'w', wd68);
+        pushUserWall(X + xx, Y + 4, X + xx, Y + 6.5, 'd', wd68);
+        pushUserWall(X + xx, Y + 6.5, X + xx, Y + 10, 'w', wd68);
+        pushUserDoor(X + xx, Y + 4, X + xx, Y + 6.5);
+      }
+      geoChanged();
+      const rA = pickRoomAt(X + 4, Y + 5),
+        rB = pickRoomAt(X + 11, Y + 5),
+        rW = pickRoomAt(X + 17, Y + 5);
+      rA.label = '卧室';
+      rB.label = '次卧';
+      rW.label = '卫生间';
+      geoChanged();
+      fit2DToContent();
+      wallEdit.sel = null;
+      enterArea('deco');
+      await tick();
+      const M2 = 0.092903;
+      const usage = () => decoUsage();
+      const paintRow = (rows, name) => rows.find((u) => u.cat === '涂料' && u.name === name);
+      const schemeUI = async (id, mode, scope) => {
+        Q('#schemeCard').click();
+        await tick();
+        if (scope) Q('#schemeScope button[data-v="' + scope + '"]').click();
+        Q('#schemeMode button[data-v="' + mode + '"]').click();
+        await tick();
+        Q('#mpBody .schemeCard[data-id="' + id + '"]').click();
+        await tick();
+        const txt = Q('#mpBody .asN').textContent;
+        Q('#schemeApply').click();
+        await tick();
+        mpClose();
+        await tick();
+        return txt;
+      };
+      /* 68.1 S29-04：套奶油风（天花 = 跟墙）→ 涂料行 = 墙 + 天花；天花面积独立量 = 内净 (20 − 3 × 墙厚) × (10 − 墙厚) */
+      try {
+        const u68 = undoRing.length;
+        await schemeUI('cream', 'over', 'all');
+        const rooms = [rA, rB, rW];
+        const ceils = rooms.map((r) => r.ceil);
+        const rows = usage();
+        const pr = paintRow(rows, '象牙白');
+        // 墙的那一份：临时把天花拿掉再算一遍（墙面的算法 S27d 已有断言）
+        const hold = rooms.map((r) => r.ceil);
+        rooms.forEach((r) => delete r.ceil);
+        const pw = paintRow(usage(), '象牙白');
+        rooms.forEach((r, i) => (r.ceil = hold[i]));
+        const ceilFt = (20 - 3 * tft) * (10 - tft);
+        const sumA = rooms.reduce((s, r) => s + Math.abs(roomArea(r)), 0);
+        const wallM2 = pw ? pw.v * M2 : 0,
+          gotM2 = pr ? pr.v * M2 : 0;
+        const bm = pr && /墙 ([\d.]+) m² \+ 天花 ([\d.]+) m²/.exec(pr.basis);
+        const ok =
+          undoRing.length === u68 + 1 &&
+          ceils.every((c) => c === 'wall') &&
+          !!pr &&
+          !!pw &&
+          Math.abs(gotM2 - (wallM2 + ceilFt * M2)) <= 0.5 &&
+          Math.abs(sumA - ceilFt) * M2 <= 0.5 &&
+          !!bm &&
+          Math.abs(+bm[1] - wallM2) <= 0.1 &&
+          Math.abs(+bm[2] - ceilFt * M2) <= 0.5 &&
+          pr.qty === Math.max(1, Math.ceil(((wallM2 + sumA * M2) / 10) * 2));
+        T(
+          'pb-s29b-ceil-in-paint',
+          ok,
+          '天花=' +
+            JSON.stringify(ceils) +
+            ' · 涂料 ' +
+            gotM2.toFixed(1) +
+            ' m²（墙 ' +
+            wallM2.toFixed(1) +
+            ' + 天花独立量 ' +
+            (ceilFt * M2).toFixed(1) +
+            '）· 依据「' +
+            (pr && pr.basis) +
+            '」· ' +
+            (pr && pr.qty) +
+            ' L'
+        );
+      } catch (e) {
+        T('pb-s29b-ceil-in-paint', false, 'EXC ' + e.message);
+      }
+      /* 68.2 S29-04：卧室天花改墨绿 → 多一行「天花 · 墨绿」= 卧室面积；次卧天花清空 → 不计；CSV / 复制清单都有这一行 */
+      try {
+        rA.ceil = '#4f604f';
+        delete rB.ceil;
+        const rows = usage();
+        const cr = rows.find((u) => u.cat === '涂料' && /^天花/.test(u.name));
+        const pr = paintRow(rows, '象牙白');
+        const aA = Math.abs(roomArea(rA)),
+          aW = Math.abs(roomArea(rW));
+        const bm = pr && /天花 ([\d.]+) m²/.exec(pr.basis);
+        const csv = CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', deco: shoppingDeco() });
+        const txt = CATPACK.shoppingText(shoppingListNow(), {
+          title: 't',
+          money: (v) => String(v),
+          deco: shoppingDeco(),
+        });
+        const ok =
+          !!cr &&
+          cr.name === '天花 · 墨绿' &&
+          Math.abs(cr.v - aA) * M2 < 0.05 &&
+          /天花 [\d.]+ m²/.test(cr.basis) &&
+          !!bm &&
+          Math.abs(+bm[1] - aW * M2) <= 0.1 &&
+          /"涂料","天花 · 墨绿"/.test(csv) &&
+          /涂料 · 天花 · 墨绿/.test(txt) &&
+          /墙 [\d.]+ m² \+ 天花 [\d.]+ m²/.test(csv);
+        T(
+          'pb-s29b-ceil-own-row',
+          ok,
+          '天花行=' +
+            (cr ? cr.name + ' ' + (cr.v * M2).toFixed(1) + ' m²（卧室 ' + (aA * M2).toFixed(1) + '）' : '无') +
+            ' · 象牙白依据「' +
+            (pr && pr.basis) +
+            '」（只剩卫生间天花 ' +
+            (aW * M2).toFixed(1) +
+            '）· CSV 有=' +
+            /"涂料","天花 · 墨绿"/.test(csv) +
+            ' 复制清单有=' +
+            /涂料 · 天花 · 墨绿/.test(txt)
+        );
+      } catch (e) {
+        T('pb-s29b-ceil-own-row', false, 'EXC ' + e.message);
+      }
+      /* 68.3 RECHECK-S28-15：先套深色复古（两间卧室各一面墨绿强调墙），再「覆盖所有设置」套日式原木 ——
+         范围内房间的单面墙设置清空，用量里没有墨绿；预览的计数 = 真套的计数，套完再看是「都设过了」；撤销一步回到复古 */
+      let vintageSnap = null;
+      try {
+        await schemeUI('vintage', 'over', 'all');
+        const accOk = [rA, rB].every((r) => (r.faces || []).some((f) => f.wall && f.wall.color === '#4f604f'));
+        // 再给卧室一面墙单独设踢脚线 / 墙砖（覆盖也要清掉）
+        const f0 = (rA.faces || [])[0];
+        if (f0) {
+          f0.base = { c: 'black', h: 8, st: 'flat' };
+          f0.tile = null;
+        }
+        geoChanged();
+        vintageSnap = JSON.stringify([rA.faces || null, rB.faces || null, rW.faces || null]);
+        const japan = schemeById('japan');
+        const dry = applyScheme(japan, 'all', 'over', true);
+        // 真套一遍（拍快照、还原）看计数一致
+        const sn = schemeSnap();
+        const real = applyScheme(japan, 'all', 'over', false);
+        schemeRestore(sn);
+        geoChanged();
+        const same = JSON.stringify(dry) === JSON.stringify(real);
+        const u0 = undoRing.length;
+        const pv = await schemeUI('japan', 'over', 'all');
+        const left = [rA, rB, rW].every((r) =>
+          (r.faces || []).every((f) => !['wall', 'tile', 'wains', 'base'].some((k) => k in f))
+        );
+        const noEmpty = [rA, rB, rW].every((r) => !r.faces || r.faces.length > 0);
+        const green = usage().filter((u) => /墨绿/.test(u.name));
+        const again = applyScheme(japan, 'all', 'over', true);
+        const ok =
+          accOk &&
+          same &&
+          left &&
+          noEmpty &&
+          !green.length &&
+          undoRing.length === u0 + 1 &&
+          new RegExp('共 ' + dry.items + ' 项').test(pv) &&
+          again.items === 0;
+        T(
+          'pb-s29b-over-clears-faces',
+          ok,
+          '复古强调墙=' +
+            accOk +
+            ' · 预览计数=真套计数 ' +
+            same +
+            '（' +
+            JSON.stringify(dry) +
+            ' / ' +
+            JSON.stringify(real) +
+            '）· 套用区「' +
+            pv +
+            '」· 单面墙残留=' +
+            !left +
+            ' 空记录=' +
+            !noEmpty +
+            ' · 墨绿行 ' +
+            green.length +
+            ' · 再套一遍 ' +
+            again.items +
+            ' 项'
+        );
+        undoStep();
+        await tick();
+        const byId = (r) => effRooms().find((q) => q.id === r.id) || {};
+        const back =
+          JSON.stringify([byId(rA).faces || null, byId(rB).faces || null, byId(rW).faces || null]) === vintageSnap;
+        const fA = effRooms().find((r) => r.id === rA.id);
+        T(
+          'pb-s29b-over-undo',
+          back && !!(fA.faces || []).some((f) => f.wall && f.wall.color === '#4f604f'),
+          '撤销一步后单面墙回到复古=' + back
+        );
+      } catch (e) {
+        T('pb-s29b-over-clears-faces', false, 'EXC ' + e.message);
+      }
+      /* 68.4 fill 模式不变：复古状态下「只填没设过的」套日式 → 单面墙原样；只这个房间 + 覆盖 → 只清这个房间 */
+      try {
+        const R = () => effRooms().filter((r) => [rA.id, rB.id, rW.id].includes(r.id));
+        const snap0 = JSON.stringify(R().map((r) => r.faces || null));
+        const u0 = undoRing.length;
+        await schemeUI('japan', 'fill', 'all');
+        const fillSame = JSON.stringify(R().map((r) => r.faces || null)) === snap0;
+        if (undoRing.length > u0) undoStep();
+        await tick();
+        const a = effRooms().find((r) => r.id === rA.id);
+        wallEdit.sel = { kind: 'room', id: a.id };
+        updateWallBarFromSel();
+        await tick();
+        const bFaces0 = JSON.stringify(effRooms().find((r) => r.id === rB.id).faces || null);
+        await schemeUI('japan', 'over', 'room');
+        const a2 = effRooms().find((r) => r.id === rA.id),
+          b2 = effRooms().find((r) => r.id === rB.id);
+        const roomOk =
+          (a2.faces || []).every((f) => !['wall', 'tile', 'wains', 'base'].some((k) => k in f)) &&
+          JSON.stringify(b2.faces || null) === bFaces0 &&
+          (b2.faces || []).some((f) => f.wall && f.wall.color === '#4f604f');
+        undoStep();
+        await tick();
+        SCHEME_UI.scope = 'all';
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        T(
+          'pb-s29b-fill-and-room-scope',
+          fillSame && roomOk,
+          'fill 单面墙原样=' + fillSame + ' · 只这个房间只清它=' + roomOk
+        );
+      } catch (e) {
+        T('pb-s29b-fill-and-room-scope', false, 'EXC ' + e.message);
+      }
+      /* 68.5 S29-05：套日式（踢脚线跟地面；卫生间是砖地面）→ 没有同名行；踢脚线行名「跟地面（自然橡木色）」；CSV 分得清 */
+      try {
+        await schemeUI('japan', 'over', 'all');
+        const rows = usage();
+        const names = rows.map((u) => u.cat + '|' + u.name);
+        const dup = names.filter((n, i) => names.indexOf(n) !== i);
+        const bs = rows.filter((u) => u.cat === '踢脚线');
+        const csv = CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', deco: shoppingDeco() });
+        const ok =
+          !dup.length &&
+          bs.length >= 2 &&
+          bs.some((u) => /^跟地面（自然橡木色） · 6 cm$/.test(u.name)) &&
+          bs.every((u) => /^跟地面（.+） · 6 cm$/.test(u.name)) &&
+          bs.every((u) => csv.indexOf('"踢脚线","' + u.name + '"') >= 0);
+        T(
+          'pb-s29b-base-row-names',
+          ok,
+          '同名=' + JSON.stringify(dup) + ' · 踢脚线行=' + JSON.stringify(bs.map((u) => u.name + ' ' + u.qty + u.unit))
+        );
+      } catch (e) {
+        T('pb-s29b-base-row-names', false, 'EXC ' + e.message);
+      }
+      /* 68.6 多层（research/18 §5）：二层（带外壳）再分两间卧室；整栋「覆盖」先复古再日式 → 两层的单面墙都清掉、用量没有墨绿；整栋奶油风 → 每层各自一行带天花 */
+      try {
+        if (Q('#lvCopyShell')) Q('#lvCopyShell').checked = true;
+        const up = addLevelUI('above');
+        const lv2 = up.id,
+          lv1 = DOC.levels.find((l) => l.id !== lv2).id;
+        pushUserWall(X + 10, Y, X + 10, Y + 4, 'w', wd68);
+        pushUserWall(X + 10, Y + 4, X + 10, Y + 6.5, 'd', wd68);
+        pushUserWall(X + 10, Y + 6.5, X + 10, Y + 10, 'w', wd68);
+        pushUserDoor(X + 10, Y + 4, X + 10, Y + 6.5);
+        geoChanged();
+        pickRoomAt(X + 5, Y + 5).label = '主卧';
+        pickRoomAt(X + 15, Y + 5).label = '客卧';
+        geoChanged();
+        switchLevel(lv1, true);
+        await tick();
+        wallEdit.sel = null;
+        updateWallBarFromSel();
+        const facesAll = () => {
+          const o = [];
+          for (const l of LV.sortedLevels(DOC))
+            withLevel(l.id, () =>
+              effRooms().forEach((r) => o.push({ lv: l.id, label: r.label, faces: r.faces || null }))
+            );
+          return o;
+        };
+        const green = (fs) => fs.filter((x) => (x.faces || []).some((f) => f.wall && f.wall.color === '#4f604f'));
+        await schemeUI('vintage', 'over', 'house');
+        const g1 = green(facesAll());
+        await schemeUI('japan', 'over', 'house');
+        const fa = facesAll();
+        const clean = fa.every((x) =>
+          (x.faces || []).every((f) => !['wall', 'tile', 'wains', 'base'].some((k) => k in f))
+        );
+        const gu = usage().filter((u) => /墨绿/.test(u.name)).length;
+        await schemeUI('cream', 'over', 'house');
+        const cl = usage().filter((u) => u.cat === '涂料' && /天花 [\d.]+ m²/.test(u.basis));
+        const lvs = new Set(cl.map((u) => u.lvId));
+        T(
+          'pb-s29b-multilevel',
+          g1.some((x) => x.lv === lv2) && g1.some((x) => x.lv === lv1) && clean && !gu && lvs.has(lv1) && lvs.has(lv2),
+          '复古后有强调墙的房间 ' +
+            g1.map((x) => x.label).join('、') +
+            ' · 日式后单面墙清干净=' +
+            clean +
+            ' · 墨绿行 ' +
+            gu +
+            ' · 带天花的涂料行 ' +
+            cl.map((u) => (u.level || '?') + ' ' + u.name).join('、')
+        );
+        SCHEME_UI.scope = 'all';
+      } catch (e) {
+        T('pb-s29b-multilevel', false, 'EXC ' + e.message);
+      }
+      setWallEdit(false);
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      T(
+        'pb-s29b-clean-exit',
+        PLAN_ID !== p68Plan && PLAN_REG.plans.length === p68Plans,
+        'plans ' + p68Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {

@@ -4536,6 +4536,30 @@ export const FLOWS = [
           u2.nr === 17 && !!d2 && d2.northRotation === 17,
           `undoStep 后：页面 nr=${u2.nr} · 主存 nr=${d2 && d2.northRotation} · 家具 ${u2.n} 件`
         );
+
+        /* S29b（S29a 遗留）：没有 LS 镜像的大档每次打开都走这个窗口 —— 窗口里什么都没做时，读完换上存着的那份就是「打开完成」，不弹 toast */
+        await t.step('再刷新（镜像仍删掉）：窗口里什么都不做，读完后不弹「已从浏览器主存读回」');
+        await dropMirrors();
+        await reloadIntoWindow();
+        const w3 = await t.eval(`(()=>{ window.__s29bToasts=[]; const t0=window.toast;
+          window.toast=function(m){ window.__s29bToasts.push(String(m)); return t0.apply(this, arguments); };
+          const el=document.querySelector('#toast'); if(el) el.textContent='';
+          return {gate:planArchiveUnknown.has(DOC_KEY), released:!!window.__r3Released, nr:DOC.northRotation||0}; })()`);
+        await settle();
+        await new Promise((r) => setTimeout(r, 300));
+        const a3 = await t.eval(
+          `({nr:DOC.northRotation||0, toasts:window.__s29bToasts||[], el:(document.querySelector('#toast')||{}).textContent||''})`
+        );
+        t.assert(
+          's29b-window-quiet-no-edit',
+          !w3.released &&
+            w3.gate &&
+            w3.nr !== 17 &&
+            a3.nr === 17 &&
+            !a3.toasts.some((m) => /主存/.test(m)) &&
+            !/主存/.test(a3.el),
+          `窗口期（读还没回来=${!w3.released}，闸门=${w3.gate}，页面 nr=${w3.nr}）→ 读完 nr=${a3.nr} · toast ${a3.toasts.length} 条「${a3.toasts.join(' | ').slice(0, 120)}」`
+        );
       } finally {
         await t.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {});
       }
