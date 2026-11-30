@@ -3062,7 +3062,7 @@ function pushUndo(gestureKey, eachGesture, withOthers){
   lastGesture = eachGesture ? null : (gestureKey || null);   // 离散动作收尾：下一个手势重新开始
   if(undoRing.length && undoRing[undoRing.length-1] === s) return;   // 无实际变化
   undoRing.push(s); if(undoRing.length > UNDO_CAP) undoRing.shift();
-  redoRing.length = 0; updateUndoUI();
+  redoRing.length = 0; if(drawRedo) drawRedo.length = 0; updateUndoUI();   // 复核第 2 轮：新的一步 = 撤掉的点不再放得回来（同重做环）
 }
 function floorSpan(){
   const b = floorPts(); let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
@@ -3182,31 +3182,48 @@ function redoStep(){
 /* S29-09：画线进行中（墙 / 柱 / 台面 / 楼梯 / 分区线的链上有点）Ctrl/⌘+Z 与顶栏「撤销」= 撤掉上一个点（同 Backspace），
    Ctrl/⌘+Shift+Z、Ctrl/⌘+Y 与「重做」= 把刚撤掉的点放回来；链空了才是全局撤销 / 重做。
    以前直接走 undoStep → restoreState → invalidateEditLayer：整条没收口的链被清掉，还连带撤掉上一步已提交的操作，重做也找不回这条链。
-   撤掉的点记在 drawRedo，连同撤完之后那条链（数组本身 + 内容）：之后又点了新点 / 收口 / 换工具 / 撤销回别的状态
+   撤掉的点记在 drawRedo，连同撤完之后那条链（数组本身 + 内容）：之后又点了新点 / 收口 / 换工具 / 换了户型
    （链换成了新数组或内容变了）就作废，不会把旧点塞进另一条链。
    复核第 1 轮 R1-01：不按视图放行全局撤销 —— 2D 里没收口的链带到 3D（3D 里按 Esc 同样先收口它），⌘Z / 顶栏「撤销」也只撤一个点
    （以前一看不是 2D 就走全局撤销：链整条清掉、上一步被撤掉，新建的空白户型直接跳回别的户型）。3D 里看不见这条线、
-   编辑提示行也让位了 → 说在 toast 里 */
-let drawRedo=[];
+   编辑提示行也让位了 → 说在 toast 里。
+   复核第 2 轮 R2-01 / R2-02：按时间顺序撤 / 重做。链上的点不进撤销环 —— 每个点记下点下它那一刻撤销环到了哪（环长 + 环顶那份快照，drawMark）：
+   之后环上又压了新的一步（3D 里删了家具、装修里换了材质 …）= 链不是最近的一步，⌘Z 先撤那一步、链原样留着，撤回到点下它那时候才撤点
+   （以前链非空就一律先撤点：刚删掉的家具要按 N+1 下才回来，最后那下全局撤销还把链作废了）。撤掉的点记下撤它那一刻的环长：
+   这之后又全局撤销过（环比那时短）= 先全局重做、再放回点。链上有点、重做环里有东西时 ⌘⇧Z = 重做那一步、链留着
+   （以前说「先回车 / Esc 结束这条线，再重做上一步」—— 结束这条线要压一步撤销、把重做环清空，照做永远重做不了）。
+   新的一步（pushUndo / 点下新的一点）让撤掉的点不再放得回来：与「新的改动清空重做环」同一口径。
+   var：pushUndo 在载入早期就可能被调到（那时还没走到这一行 = undefined，那边先判空） */
+var drawRedo=[];
+function drawMark(p){ const n=undoRing.length; p.at={n, top: n ? undoRing[n-1] : null}; return p; }
+/* 点下新的一点（墙 / 柱 / 台面 / 楼梯 / 分区线）：记下撤销环的位置；新的一点 = 新的一步 → 撤掉的点不再放得回来、连续手势到此为止 */
+function drawPush(pts, p){ pts.push(drawMark(p)); drawRedo.length=0; lastGesture=null; }
+/* 链上最后一个点之后撤销环有没有压过新的一步。环比当时短（撤到了更早 / 环满挤掉了最老的一步）= 那之后的步都撤掉了，算「链最近」；
+   没记位置的点（直接塞进链里的）也算 = 以前的口径 */
+function drawChainLatest(){
+  const pts=wallEdit.drawPts||[], m=pts.length ? pts[pts.length-1].at : null;
+  if(!m) return true;
+  const n=undoRing.length;
+  return n<m.n || (n===m.n && (!n || undoRing[n-1]===m.top));
+}
+/* 刚撤掉的点该不该先放回来：撤它之后又全局撤销过（环比撤点那时短）= 先全局重做；重做环空了 = 只剩它 */
+function drawRedoFirst(){
+  const top=drawRedo[drawRedo.length-1];
+  return !top || !top.at || !redoRing.length || undoRing.length>=top.at.n;
+}
+/* 撤掉 / 放回链上的一个点。Backspace 一律走这里；⌘Z / ⌘⇧Z / 顶栏两个按钮在「链（或刚撤掉的点）是最近一步」时走这里（undoKey / redoKey） */
 function drawChainStep(redo){
   if(CALIB || IMGONLY || !wallEdit.on){ drawRedo.length=0; return false; }
   const pts=wallEdit.drawPts||[], k=modKey(), kRedo=(k==='⌘' ? '⌘⇧Z' : 'Ctrl+Shift+Z'), in3=state.view!=='2d';
   if(redo){
-    const top=drawRedo[drawRedo.length-1];
-    if(top && top.arr===pts && top.after===JSON.stringify(pts)){
-      drawRedo.pop(); pts.push(top.pt); wallEdit.hover=null; drawWallEdit();
-      if(in3) toast('放回了一个点（正在画的线上 '+pts.length+' 个点）· 按 1 回平面图接着画，或按 Esc 收口');
-      else wMsg(drawHint('放回了一个点'));   // 复核 F3：按工具和点数说（分区线 / 只有一个点时 Esc = 取消，不是「结束这条线」）
-      return true; }
-    drawRedo.length=0;
-    if(pts.length){   // 不走全局重做：它会把这条没收口的链作废
-      if(in3) toast('正在画线：先按 Esc 把这条线收口（或按 1 回平面图按回车），再重做上一步');
-      else wMsg('正在画线：先回车 / Esc 结束这条线，再重做上一步', true);
-      updateUndoUI(); return true; }
-    return false;
+    if(!drawRedoLive()){ drawRedo.length=0; return false; }
+    pts.push(drawMark(drawRedo.pop().pt)); lastGesture=null; wallEdit.hover=null; drawWallEdit();
+    if(in3) toast('放回了一个点（正在画的线上 '+pts.length+' 个点）· 按 1 回平面图接着画，或按 Esc 收口');
+    else wMsg(drawHint('放回了一个点'));   // 复核 F3：按工具和点数说（分区线 / 只有一个点时 Esc = 取消，不是「结束这条线」）
+    return true;
   }
   if(!pts.length) return false;
-  const pt=pts.pop(); drawRedo.push({arr:pts, after:JSON.stringify(pts), pt});
+  const pt=pts.pop(); drawRedo.push({arr:pts, after:JSON.stringify(pts), pt, at:{n:undoRing.length}}); lastGesture=null;
   wallEdit.hover=null; drawWallEdit();
   if(in3) toast(pts.length ? '撤掉了正在画的线的上一个点（还剩 '+pts.length+' 个）· '+kRedo+' 放回来 · 按 1 回平面图看得到这条线'
                            : '正在画的线的点都撤掉了 · 再按 '+k+'Z = 撤销上一步');
@@ -3214,8 +3231,36 @@ function drawChainStep(redo){
                        : '这条线的点都撤掉了 ｜ 再按 '+k+'Z = 撤销上一步');
   return true;
 }
-function undoKey(){ if(drawChainStep(false)) return; undoStep(); }
-function redoKey(){ if(drawChainStep(true)) return; redoStep(); }
+/* 复核第 2 轮：全局撤销 / 重做一步，正在画的链原样留着（restoreState → invalidateEditLayer 会把它换成新的空数组）：户型 / 楼层 / 分区 / 工具
+   都没变就把同一个数组放回去（撤掉的点照样放得回来）；换了户型 / 楼层 = 链属于原来那一层，作废并说一句 */
+function drawStepKeepChain(redo){
+  const pts=wallEdit.drawPts, tool=wallEdit.tool, area=wallEdit.area, plan=PLAN_ID, lv=curLevelId();
+  if(redo) redoStep(); else undoStep();
+  if(wallEdit.drawPts===pts) return;   // 没做成（环空 / 光追中）：链本来就没动
+  const word=redo ? '已重做上一步' : '已撤销上一步';
+  if(wallEdit.on && wallEdit.area===area && wallEdit.tool===tool && PLAN_ID===plan && curLevelId()===lv){
+    wallEdit.drawPts=pts; wallEdit.hover=null; drawWallEdit();
+    if(pts.length){
+      if(state.view!=='2d') toast(word+' · 正在画的线还在（'+pts.length+' 个点）· 按 1 回平面图接着画');
+      else wMsg(drawHint(word+'（正在画的线还在）'));
+    }
+  } else {
+    drawRedo.length=0;
+    if(pts.length) toast(word+'：回到了别的户型 / 楼层，正在画的线取消了');
+  }
+  updateUndoUI();
+}
+function undoKey(){
+  if(drawChainLive()){ if(drawChainLatest()) drawChainStep(false); else drawStepKeepChain(false); return; }
+  if(drawRedoLive()){ drawStepKeepChain(false); return; }   // 链撤空了、撤掉的点还放得回来：全局撤销时把这条（空）链留住，重做时按顺序放回来
+  undoStep();
+}
+function redoKey(){
+  if(drawRedoLive()){ if(drawRedoFirst()) drawChainStep(true); else drawStepKeepChain(true); return; }
+  drawRedo.length=0;
+  if(drawChainLive() && redoRing.length){ drawStepKeepChain(true); return; }
+  redoStep();
+}
 /* 死步：环顶那份快照与当前状态一模一样 = 那次动作其实什么都没改
    （在旋转框里重打同一个数字、按「删除」但什么都没选中）。留着它的后果是
    「撤销按钮亮着、按下去什么都没发生」，而真正的撤销要多按一次（bug 猎 #44）。
@@ -3241,19 +3286,20 @@ function undoKeyBlocked(el){
   return ['text','search','url','email','password','tel'].indexOf(type) >= 0;
 }
 /* 复核第 1 轮 R1-02：顶栏「撤销 / 重做」能不能点 = 按下去会不会做事，与 ⌘Z / ⌘⇧Z 同一口径（同一个 undoKey / redoKey）：
-   画线进行中（链上有点）「撤销」= 撤掉上一个点；刚撤掉的点还放得回去时「重做」= 放回来；链上有点、又没有可放回的点时
-   「重做」点了说「先结束这条线」（不做全局重做：它会把链作废）。以前只看全局撤销环：会话里第一次画线时「撤销」是灰的、点不动，
-   任何一次提交（清空重做环）之后「重做」都点不动。点点 / 撤点 / 放回 / 收口 / 换工具都经过 drawWallEdit，它每次都调这里；
-   载入早期 wallEdit / drawRedo / 两个环可能还在暂时性死区 → try 接住，当作「没有」 */
+   画线进行中（链上有点）「撤销」可点；刚撤掉的点还放得回去、或者重做环里有东西时「重做」可点。以前只看全局撤销环：会话里第一次画线时
+   「撤销」是灰的、点不动，任何一次提交（清空重做环）之后「重做」都点不动。点点 / 撤点 / 放回 / 收口 / 换工具都经过 drawWallEdit，它每次都调这里；
+   载入早期 wallEdit / drawRedo / 两个环可能还在暂时性死区 → try 接住，当作「没有」。
+   复核第 2 轮 R2-01 / R2-02：悬停提示写按下去真会发生的那件事（按时间顺序：撤 / 放回一个点，还是撤 / 重做上一步、线留着）——
+   以前链上有点又没有可放回的点时写「正在画线：先回车 / Esc 结束这条线，再重做上一步」，照做反而把重做环清空 */
 function drawChainLive(){ try{ return !CALIB && !IMGONLY && !!wallEdit.on && !!(wallEdit.drawPts && wallEdit.drawPts.length); }catch(e){ return false; } }
 function drawRedoLive(){ try{ const top=drawRedo[drawRedo.length-1]; return !!top && !!wallEdit.on && top.arr===wallEdit.drawPts && top.after===JSON.stringify(wallEdit.drawPts); }catch(e){ return false; } }
 function updateUndoUI(){
   const u=$('#btnUndo'), r=$('#btnRedo');
-  let nu=0, nr=0; try{ nu=undoRing.length; nr=redoRing.length; }catch(e){}
-  const chain=drawChainLive(), back=drawRedoLive(), mac=modKey()==='⌘';
+  let nu=0, nr=0, latest=true, first=true; try{ nu=undoRing.length; nr=redoRing.length; latest=drawChainLatest(); first=drawRedoFirst(); }catch(e){}
+  const chain=drawChainLive(), back=drawRedoLive(), mac=modKey()==='⌘', kz=mac?'⌘Z':'Ctrl+Z', kr=mac?'⌘⇧Z':'Ctrl+Shift+Z';
   const set=(b, dis, tt)=>{ if(b.dataset.tt==null) b.dataset.tt=b.title; if(b.disabled!==dis) b.disabled=dis; const t=tt||b.dataset.tt; if(b.title!==t) b.title=t; };
-  if(u) set(u, !nu && !chain, chain ? '撤掉正在画的线的上一个点（'+(mac?'⌘Z':'Ctrl+Z')+'）' : '');
-  if(r) set(r, !nr && !back, back ? '把刚撤掉的点放回来（'+(mac?'⌘⇧Z':'Ctrl+Shift+Z')+'）' : (chain && nr) ? '正在画线：先回车 / Esc 结束这条线，再重做上一步' : '');
+  if(u) set(u, !nu && !chain, chain ? (latest ? '撤掉正在画的线的上一个点（'+kz+'）' : '撤销上一步（'+kz+'）· 正在画的线留着') : '');
+  if(r) set(r, !nr && !back, back && first ? '把刚撤掉的点放回来（'+kr+'）' : (back || chain) && nr ? '重做上一步（'+kr+'）· 正在画的线留着' : '');
 }
 // 真正动了才算一步手势：只点一下（没拖）不该进撤销环。
 // 以前 pointerdown 就 pushUndo：点一下家具/墙/台面（没拖）会把「撤销」按钮点亮，
@@ -6104,8 +6150,9 @@ window.addEventListener('keydown', ev=>{
       /* S29-09：正在画的线 = 收口（够成形就留下：墙 ≥ 2 个点、柱 ≥ 3、台面 / 楼梯 ≥ 2，和点「完成 Esc」一样；一步撤销），
          不成形（只点了一个点）才作废。以前一律作废：描一整圈外墙差最后一下时按 Esc，整条链静默丢掉 */
       if(wallEdit.drawPts.length){
-        if(!commitPendingDraw()){ const why=drawFormWhy(); wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit();
-          wMsg(why+' —— 这条线取消了'); } }   // 复核第 1 轮 R1-03：柱子的点在一条直线上同样是「不成形」，说清是哪一种
+        const why=drawFormWhy();   // 复核第 2 轮：收口之前先问（墙链收不下时 applyDrawWallChain 已经把链清掉了）
+        if(!commitPendingDraw()){ wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit();
+          wMsg(why+' —— 这条线取消了'); } }   // 复核第 1 轮 R1-03：柱子的点在一条直线上同样是「不成形」，说清是哪一种；复核第 2 轮：楼梯放不下同样
       else if(wallEdit.sel && wallEdit.sel.kind==='face'){ wallEdit.sel={kind:'room', id:wallEdit.sel.room}; drawWallEdit(); updateWallBarFromSel(); }   // S26b：墙面 → 房间 → 全不选
       else if(wallEdit.sel){ wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel(); }
       else if(wallEdit.tool!=='select' && wallEdit.tool!=='deco'){ const b=document.querySelector('#'+(wallEdit.area==='deco'?'decoToolSeg':'wtoolSeg')+' button[data-t="'+(wallEdit.area==='deco'?'deco':'select')+'"]'); if(b) b.click(); }
@@ -6186,9 +6233,17 @@ window.addEventListener('keydown', ev=>{
        所以非 2D 视图里编辑快捷键不作用于构件，其余按键落到下面的家具快捷键分支：
        3D 里选中的家具照常可删、可转。 */
     if(ev.key==='Escape'){ if(!wallEdit.sel && !wallEdit.drawPts.length){ setWallEdit(false); return; }
-      /* S29-09：2D 里没收口的链带到 3D，Esc 同样先收口。复核第 1 轮：3D 里看不见这条线、编辑提示行也让位了 —— 收口 / 不成形取消都弹 toast 说一句 */
-      if(wallEdit.drawPts.length){ const why=drawFormWhy(); if(commitPendingDraw()) toast('正在画的线已收口（成形的那部分留下了，一步撤销）· 按 1 回平面图看'); else toast(why+' —— 这条线取消了'); }
-      wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); updateUndoUI(); if(typeof decoPanelUI==='function') decoPanelUI(); return; }
+      /* S29-09：2D 里没收口的链带到 3D，Esc 同样先收口。复核第 1 轮：3D 里看不见这条线、编辑提示行也让位了 —— 收口 / 不成形取消都弹 toast 说一句。
+         复核第 2 轮 R2-03（代码审查）/ R2-01（真实点击）：toast 按真实结果说 —— 收下了说加了什么（台面夹过值把夹值那句带上），没收下（柱子共线、
+         楼梯放不下、只点了一个点）说为什么取消。以前只要 commitPendingDraw 返回真就说「已收口」：楼梯被拒也这么说，台面的夹值提示被下面的
+         updateWallBarFromSel 盖掉。R2-02（真实点击）：updateWallBarFromSel 写的是 2D 工具的操作说明 —— 3D 里提示位让出来（同 setView），
+         toast 最后弹（它按提示行的位置让位，S28d） */
+      let say='';
+      if(wallEdit.drawPts.length){ const why=drawFormWhy(), r=commitPendingDraw();
+        say = r ? '正在画的线已收口：'+r.text+(r.warn ? ' · '+r.warn : '')+' · 一步撤销 · 按 1 回平面图看' : why+' —— 这条线取消了'; }
+      wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); updateUndoUI(); if(typeof decoPanelUI==='function') decoPanelUI();
+      wMsg(''); if(say) toast(say);
+      return; }
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
   // 焦点在按钮上不该挡住家具快捷键（与墙体编辑模式同一口径：见上面那句「按钮焦点不挡编辑快捷键」）。
@@ -7432,21 +7487,36 @@ function stairOrtho(p){
   if(pts.length===2 && Math.abs(Math.abs(t)-w) < Math.max(0.3, 10/pxPerFt())) t=Math.sign(t)*w;
   return [FT2(b[0]+nx*t), FT2(b[1]+ny*t)];
 }
-/* 楼梯工具：连续点 2–4 个点（直跑 / L / U），再点末点或回车结束 */
-function closeDrawStair(){
-  let pts=wallEdit.drawPts; wallEdit.drawPts=[]; wallEdit.hover=null;
-  pts=pts.filter((p,i)=> i===0 || Math.hypot(p[0]-pts[i-1][0], p[1]-pts[i-1][1])>0.05);
-  if(pts.length<2){ drawWallEdit(); wMsg('楼梯至少要两个点：起步处 → 走到哪', true); return; }
+/* 楼梯工具：连续点 2–4 个点（直跑 / L / U），再点末点或回车结束。
+   复核第 2 轮 R2-01（真实点击）/ R2-03（代码审查）：先看放不放得下（stairDrawIssue，与 pushUserStair 同一个判据）再进撤销环 ——
+   以前先压一步撤销再校验，拒收时只把撤销环弹回去：楼梯没加上，重做环却已经清空了。拒收时链留着、说原因（同柱子：再点 / Backspace 改一改就成），
+   Esc / 换工具 / 完成拿到 false 就取消这条线。返回 {text, warn}（3D 里 Esc 的 toast 用）或 false */
+function stairDrawIssue(raw){
+  raw=raw||[];
+  let pts=raw.filter((p,i)=> i===0 || Math.hypot(p[0]-raw[i-1][0], p[1]-raw[i-1][1])>0.05);
+  if(pts.length<2) return {pts, why:'楼梯至少要两个点：起步处 → 走到哪'};
   if(pts.length>4) pts=pts.slice(0,4);
   const w=(+($('#stW').value)||90)/30.48;
+  if(!stairLayoutOf({path:pts.map(p=>[FT2(p[0]),FT2(p[1])]), w:FT2(w)}))
+    return {pts, w, why:'这部楼梯放不下：转角之间的梯段太短（每段至少要能放下一级踏步）', act:'把点拉开一些（Backspace 撤掉上一个点再点）· Esc = 取消'};
+  return {pts, w, why:null};
+}
+function closeDrawStair(){
+  const chk=stairDrawIssue(wallEdit.drawPts);
+  if(chk.why && chk.pts.length<2){ wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit(); wMsg(chk.why, true); return false; }   // 不到两个点：作废（同以前），不占撤销步
+  if(chk.why){ wallEdit.hover=null; drawWallEdit(); wMsg(chk.why+' ｜ '+chk.act, true); return false; }   // 放不下：不占撤销步、不动重做环、链留着
+  wallEdit.drawPts=[]; wallEdit.hover=null;
+  const tx={u:undoRing.slice(), r:redoRing.slice(), g:lastGesture};
   pushUndo('stairNew', true);
-  const ent=pushUserStair(pts, w);
-  if(!ent){ undoRing.pop(); updateUndoUI(); drawWallEdit(); wMsg('这部楼梯放不下：转角之间的梯段太短（每段至少要能放下一级踏步），把点拉开一些', true); return; }
+  const ent=pushUserStair(chk.pts, chk.w);
+  if(!ent){   // 防御（上面同一个判据已经查过）：两个环整份换回去（环满时 pushUndo 挤掉了最老的一步，弹一下补不回来）
+    undoRing=tx.u; redoRing=tx.r; lastGesture=tx.g; updateUndoUI(); drawWallEdit(); wMsg('这部楼梯放不下 —— 这条线取消了', true); return false; }
   wallEdit.sel={kind:'stair', id:ent.id};
   geoChanged(); updateWallBarFromSel();
   const sm=stairSummary(stairLayoutOf(ent));
   wMsg('已加楼梯：'+sm.text+(sm.steep ? ' · '+sm.warn :
        (hasLevelsNow() && LV.sortedLevels(DOC).slice(-1)[0].id!==curLevelId() ? ' · 上一层楼板会在这里开洞' : ' · 还没有上一层（「＋ 加一层」）')), sm.steep);
+  return {text:'加了一部楼梯（'+sm.text+'）', warn: sm.steep ? sm.warn : ''};
 }
 /* 2D：本层的楼梯 = 踏步线 + 方向箭头 +「上」；上一层看下面上来的楼梯 = 虚线轮廓 +「下」 */
 function drawStairSymbol(root, st, ghost, levelId){
@@ -7544,22 +7614,24 @@ function pushUserRun(pts, depth, topH){
   DOC.runs.push(ent);
   return ent;
 }
-function closeDrawRun(){ pushUndo('runClose', true);
-  let pts=wallEdit.drawPts;
+/* 结束一段台面。复核第 2 轮 R2-01（真实点击）/ R2-03（代码审查）：先看收不收得下再进撤销环 —— 不到两个点 = 这条线作废（同以前），
+   但不占撤销步、不动重做环（以前先压一步：只点了一个点再点一次 = 一步空撤销，重做环清空）。返回 {text, warn}（加了什么 + 夹值那句，
+   3D 里 Esc 的 toast 用：以前那句夹值提示被随后的 updateWallBarFromSel 盖掉）或 false */
+function closeDrawRun(){
+  const raw=wallEdit.drawPts||[];
+  const pts=raw.filter((p,i)=> i===0 || Math.hypot(p[0]-raw[i-1][0], p[1]-raw[i-1][1])>0.05);
   wallEdit.drawPts=[]; wallEdit.hover=null;
-  pts=pts.filter((p,i)=> i===0 || Math.hypot(p[0]-pts[i-1][0], p[1]-pts[i-1][1])>0.05);
-  let clampMsg='';
-  if(pts.length>=2){
-    /* S29-01：框里的值按 schema 范围夹（以前 150cm 深 / -90cm 高原样写进文档 → 刷新后整份存档读不动） */
-    const cd=runCmClamp($('#runDepth').value, 'depth'), ct=runCmClamp($('#runTopH').value, 'topH');
-    const depth=cd.cm/30.48, topH=ct.cm/30.48;
-    const ent=pushUserRun(pts, depth, topH);
-    wallEdit.sel={kind:'run', id:ent.id};
-    geoChanged(); wMsg('已添加台面（'+pts.length+' 点 · 深 '+cd.cm+'cm · 台面高 '+ct.cm+'cm）');
-    if(cd.clamped || ct.clamped) clampMsg='已添加台面：'+[cd.clamped ? cd.msg : '', ct.clamped ? ct.msg : ''].filter(Boolean).join('；');
-  } else drawWallEdit();
+  if(pts.length<2){ drawWallEdit(); updateWallBarFromSel(); return false; }
+  pushUndo('runClose', true);
+  /* S29-01：框里的值按 schema 范围夹（以前 150cm 深 / -90cm 高原样写进文档 → 刷新后整份存档读不动） */
+  const cd=runCmClamp($('#runDepth').value, 'depth'), ct=runCmClamp($('#runTopH').value, 'topH');
+  const ent=pushUserRun(pts, cd.cm/30.48, ct.cm/30.48);
+  wallEdit.sel={kind:'run', id:ent.id};
+  geoChanged(); wMsg('已添加台面（'+pts.length+' 点 · 深 '+cd.cm+'cm · 台面高 '+ct.cm+'cm）');
+  const warn=[cd.clamped ? cd.msg : '', ct.clamped ? ct.msg : ''].filter(Boolean).join('；');
   updateWallBarFromSel();
-  if(clampMsg) wMsg(clampMsg, true);   // 选中后的检视行会改写提示行：夹过值就在它之后再说一次
+  if(warn) wMsg('已添加台面：'+warn, true);   // 选中后的检视行会改写提示行：夹过值就在它之后再说一次
+  return {text:'加了一段台面（深 '+cd.cm+'cm · 台面高 '+ct.cm+'cm）', warn};
 }
 /* S29-01：台面深 / 台面高的允许范围（cm）与 schema 同一份（SCHEMA.Finish.RUN_DEPTH_CM / RUN_TOPH_CM；上限 = validate 的 4ft / 8ft 以内）。
    返回 {cm: 夹好的整数, clamped: 改没改, msg: 给提示行的一句}；空 / 不是数 → 缺省值（深 60 / 高 90）并算「改过」 */
@@ -8367,28 +8439,41 @@ function armRescale(){
        (moved?' · '+moved+' 件家具跟着搬':'')+
        '；洁具与台面保持真实尺寸不缩放；点「撤销」可回到缩放前');
 }
-function applyDrawWallChain(){ pushUndo('drawChain', true);
-  const pts=wallEdit.drawPts;
-  let added=0;
-  const t=$('#wType').value, wd=cmToWd(+($('#wThick').value)||9);
-  for(let i=0;i<pts.length-1;i++){
-    if(Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1])<0.05) continue;
-    (t==='g') ? pushUserWindow(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],wd)
-              : pushUserWall(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],t,wd);
-    added++;
-  }
+/* 结束一条墙链：够长的段（≥ 0.05ft）各加一段，一步撤销。返回 {text}（加了什么，3D 里 Esc 的 toast 用）或 false（一段都没加）。
+   复核第 2 轮 R2-01（真实点击）：一段都加不上时不进撤销环（以前先压一步再加：只点了一个点就按回车 = 一步空撤销，还把重做环清掉了） */
+function applyDrawWallChain(){
+  const pts=wallEdit.drawPts||[], segs=[];
+  for(let i=0;i<pts.length-1;i++) if(Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1])>=0.05) segs.push([pts[i], pts[i+1]]);
   wallEdit.drawPts=[]; wallEdit.hover=null;
-  if(added){ geoChanged(); wMsg('已添加 '+added+' 段墙'); } else drawWallEdit();
+  if(!segs.length){ drawWallEdit(); return false; }
+  pushUndo('drawChain', true);
+  const t=$('#wType').value, wd=cmToWd(+($('#wThick').value)||9);
+  for(const [a, b] of segs)
+    (t==='g') ? pushUserWindow(a[0],a[1],b[0],b[1],wd)
+              : pushUserWall(a[0],a[1],b[0],b[1],t,wd);
+  geoChanged(); wMsg('已添加 '+segs.length+' 段墙');
+  return {text:'加了 '+segs.length+' 段'+({g:'窗', d:'门洞', o:'通道'}[t] || '墙')};
 }
 /* QA Q01：手上正在画的东西，在换工具 / 点「完成」/ 换分区时先提交（以前整条没收口的墙链被 invalidateEditLayer 静默丢掉，撤销也找不回）。
-   S29-09：Esc 也走这里；四个画线工具一个口径（S23 的回车就是这四个）—— 台面 / 楼梯 ≥ 2 个点同样收口，不成形才返回 false */
+   S29-09：Esc 也走这里；四个画线工具一个口径（S23 的回车就是这四个）—— 台面 / 楼梯 ≥ 2 个点同样收口，不成形才返回 false。
+   复核第 2 轮 R2-03（代码审查）：原样传出各工具收口函数的真实结果 —— {text, warn} = 加了什么 / 夹值那句；false = 什么都没加（柱子共线、
+   楼梯放不下、线段都太短）。以前台面 / 楼梯一律 return true，3D 里 Esc 照着说「已收口」 */
 function commitPendingDraw(){
   if(!wallEdit.on || !wallEdit.drawPts || !wallEdit.drawPts.length) return false;
-  if(wallEdit.tool==='wall' && wallEdit.drawPts.length>=2){ applyDrawWallChain(); return true; }
-  if(wallEdit.tool==='poly' && wallEdit.drawPts.length>=3) return closeDrawPoly();   // 复核第 1 轮 R1-03：点在一条直线上 = 不成形（false → Esc 落到「取消」那一支）
-  if(wallEdit.tool==='run' && wallEdit.drawPts.length>=2){ closeDrawRun(); return true; }
-  if(wallEdit.tool==='stair' && wallEdit.drawPts.length>=2){ closeDrawStair(); return true; }
+  const t=wallEdit.tool, n=wallEdit.drawPts.length;
+  if(t==='wall' && n>=2) return applyDrawWallChain();
+  if(t==='poly' && n>=3) return closeDrawPoly();   // 复核第 1 轮 R1-03：点在一条直线上 = 不成形（false → Esc 落到「取消」那一支）
+  if(t==='run' && n>=2) return closeDrawRun();
+  if(t==='stair' && n>=2) return closeDrawStair();
   return false;
+}
+/* 复核第 2 轮：换工具 / 完成 / 换分区 —— 手上的链先收口；够点数却收不下（柱子共线、楼梯放不下）= 这条线作废：提示行马上要换成新工具的说明，
+   原因说在 toast 里（只点了一个点的照旧静默作废） */
+function commitPendingDrawSay(){
+  const n=(wallEdit.on && wallEdit.drawPts) ? wallEdit.drawPts.length : 0; if(!n) return false;
+  const why=drawFormWhy(), r=commitPendingDraw();
+  if(!r && n>=(wallEdit.tool==='poly' ? 3 : 2)) toast(why+' —— 这条线取消了');
+  return r;
 }
 /* 复核第 1 轮 R1-03：柱子 / 墙块够不够成形 —— 去掉挨在一起的重复点后不到 3 个点、或者围出来的面积不到 POLY_MIN_AREA（0.05ft² ≈ 46cm²；
    三个点点在一条直线上 = 0）都不收。以前照样收下一块零面积的「柱子」，3D 里是一片满层高、零厚度的立面（Esc 改成收口之后最容易误触出来）。
@@ -8402,11 +8487,14 @@ function polyDrawIssue(raw){
   if(Math.abs(a)/2 < POLY_MIN_AREA) return {pts, why:'这 '+pts.length+' 个点差不多在一条直线上，围不出柱子', act:'再点一个不在这条线上的点 · Esc = 取消'};
   return {pts, why:null};
 }
-/* 正在画的这条线为什么不成形（Esc 取消时说给用户听，2D 写提示行、3D 弹 toast）：柱子看点数与面积，其余看点数 */
+/* 正在画的这条线为什么不成形（Esc / 换工具取消时说给用户听，2D 写提示行、3D 弹 toast）：柱子看点数与面积，楼梯看放不放得下（复核第 2 轮），
+   其余看点数（挨在一起的点算一个）。要在收口之前问：墙链收不下时 applyDrawWallChain 已经把链清掉了 */
 function drawFormWhy(){
-  const pts=wallEdit.drawPts||[];
-  if(wallEdit.tool==='poly' && pts.length>=3){ const w=polyDrawIssue(pts).why; if(w) return w; }
-  return '只点了 '+pts.length+' 个点，还不成形';
+  const pts=wallEdit.drawPts||[], t=wallEdit.tool;
+  if(t==='poly' && pts.length>=3){ const w=polyDrawIssue(pts).why; if(w) return w; }
+  if(t==='stair' && pts.length>=2){ const w=stairDrawIssue(pts).why; if(w) return w; }
+  const n=pts.filter((p,i)=> i===0 || Math.hypot(p[0]-pts[i-1][0], p[1]-pts[i-1][1])>0.05).length;
+  return '只点了 '+n+' 个点，还不成形';
 }
 function closeDrawPoly(){
   const chk=polyDrawIssue(wallEdit.drawPts);
@@ -8417,7 +8505,7 @@ function closeDrawPoly(){
   wallEdit.sel={kind:'p', id:ent.id};
   geoChanged(); wMsg('已添加多边形（'+chk.pts.length+' 个顶点）');
   updateWallBarFromSel();
-  return true;
+  return {text:'加了一块柱子 / 墙块（'+chk.pts.length+' 个顶点）'};
 }
 /* S28-03：两头接到墙上 —— 沿线往外 1.5ft 以内碰到的第一段墙 / 窗 / 门洞（中心线）就延到那儿：点在墙边一点点也能把一块分开。
    S28a 复核 R1-03：别的分区线也算（T 字形：一头收在另一条分区线上；以前差几个像素就留缝、什么都没分开） */
@@ -8702,7 +8790,7 @@ function wallEditDown(ev){
     const zOn = t.classList && t.classList.contains('zHit') ? effDividers().find(z=>z.id===t.dataset.id) : null;
     const pts=wallEdit.drawPts, p = zOn && !ev.altKey ? dividerSnapOn(zOn, snapPt(p0, ev), pts.length ? pts[0] : null) : snapPt(p0, ev);   // Alt = 不吸附
     if(pts.length && Math.hypot(p[0]-pts[0][0], p[1]-pts[0][1])<0.3){ wMsg('分区线太短：点在这一块另一头的墙上', true); return; }
-    pts.push(p);
+    drawPush(pts, p);
     if(pts.length>=2){ addDivider(pts[0], pts[1]); return; }
     wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel();
     wMsg(drawHint());
@@ -8730,7 +8818,8 @@ function wallEditDown(ev){
     if(sg && !wallEdit.drawPts.length){ wallEdit.sel={kind:'stair', id:sg.dataset.stair}; startStairDrag(ev, p0); return; }
     const p=stairOrtho(snapPt(p0,ev)), pts=wallEdit.drawPts, rFin=Math.min(0.25, 9/pxPerFt());
     if(pts.length){ const last=pts[pts.length-1]; if(Math.hypot(p[0]-last[0],p[1]-last[1])<rFin){ closeDrawStair(); return; } }
-    pts.push(p);
+    if(pts.length>=4){ closeDrawStair(); return; }      // 复核第 2 轮：4 个点放不下时链留着（同柱子）—— 不再往上加点，再点一下 = 再说一遍原因（Backspace 撤一个点再改）
+    drawPush(pts, p);
     if(pts.length>=4){ closeDrawStair(); return; }      // 最多 4 个点（U 形）
     drawWallEdit();
     wMsg(drawHint());
@@ -8781,7 +8870,7 @@ function wallEditDown(ev){
       const last=pts[pts.length-1];
       if(Math.hypot(p[0]-last[0],p[1]-last[1])<rFin){ closeDrawRun(); return; }
     }
-    pts.push(p); drawWallEdit();
+    drawPush(pts, p); drawWallEdit();
     wMsg(drawHint());   // 复核 F3：按点数说（只有起点时 Esc = 取消）
     return;
   }
@@ -8802,7 +8891,7 @@ function wallEditDown(ev){
          Math.hypot(p[0]-pts[0][0],p[1]-pts[0][1])<Math.min(0.35, 11/pxPerFt())){
         pts.push([pts[0][0], pts[0][1]]); applyDrawWallChain(); return; }
     }
-    pts.push(p); drawWallEdit(); wMsg(drawHint()); return;   // 复核 F3：提示行跟着链走（以前不写：撤点后再点，提示还停在「⌘⇧Z 放回来」）
+    drawPush(pts, p); drawWallEdit(); wMsg(drawHint()); return;   // 复核 F3：提示行跟着链走（以前不写：撤点后再点，提示还停在「⌘⇧Z 放回来」）
   }
   if(t.classList && t.classList.contains('dHit')){
     if(ev.altKey){ // Alt+点击穿透选中门下面的门洞段
@@ -9194,10 +9283,14 @@ svg.addEventListener('dblclick', ev=>{
   }
   if(!wallEdit.on) return;
   ev.preventDefault();
+  /* 复核第 2 轮：链上不到两个点时不收口。双击的第一下若已经「再点末点 = 结束」把线收了，第二下会起一个新点 —— 那个点是误起的，静默丢掉
+     （以前柱子在这里报「至少要 3 个点（现在 0 / 1 个）」，盖掉刚说的「已添加」；墙 / 台面还压一步空撤销、清掉重做环） */
+  const n=(wallEdit.drawPts||[]).length;
+  if(n<=1){ if(n && ['wall','poly','stair','run'].includes(wallEdit.tool)){ wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit(); updateWallBarFromSel(); } return; }
   if(wallEdit.tool==='wall') applyDrawWallChain();
   else if(wallEdit.tool==='poly') closeDrawPoly();
-  else if(wallEdit.tool==='stair' && wallEdit.drawPts.length) closeDrawStair();
-  else if(wallEdit.tool==='run' && wallEdit.drawPts.length) closeDrawRun();
+  else if(wallEdit.tool==='stair') closeDrawStair();
+  else if(wallEdit.tool==='run') closeDrawRun();
 });
 
 /* =====================================================================
@@ -23012,16 +23105,16 @@ const INPUT_MAP=[
   {g:'选中的东西', k:['Ctrl/⌘+D'], a:'复制一份（原地错开一点）'},
   {g:'选中的东西', k:['Ctrl/⌘+C','Ctrl/⌘+V'], a:'复制 / 粘贴：粘到视图中心附近放得下的地方；可以先切到另一层、另一套方案、另一份户型再粘（Ctrl/⌘+X = 剪切）'},
   {g:'选中的东西', k:['Delete'], a:'删除（墙上的窗 = 墙封回去）'},
-  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下；只点了一个点、柱子的点在一条直线上 = 取消）→ 取消选中'},
+  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下；只点了一个点、柱子的点在一条直线上、楼梯放不下 = 取消）→ 取消选中'},
   {g:'鼠标', k:['左键'], a:'选 / 拖动 / 画；拖空白 = 平移（平面图）· 绕着转（俯瞰）· 转头（室内）'},
   {g:'鼠标', k:['Shift+点'], a:'加选 / 减选（按着 Shift 拖 = 锁横竖挪）'},
   {g:'鼠标', k:['Shift+拖空白'], a:'框选（平面图）'},
   {g:'修饰键', k:['Shift'], a:'约束：拖家具锁横 / 竖 · 画墙 / 拖墙端点锁 0° / 45° / 90° · 旋转手柄 15° 一格 · 量尺寸锁横 / 竖'},
   {g:'修饰键', k:['Alt'], a:'不吸附：贴墙、端点 / 墙线、中点吸附全关 · 旋转手柄自由角度（Alt+点柱子的顶点 = 删掉它）· 装修的「选择」工具里按住 Alt = 临时吸管'},
-  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter','Esc'], a:'结束这条线（双击 / 再点一下最后那个点也行；柱要 ≥ 3 个点、不能在一条直线上）'},
-  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace','Ctrl/⌘+Z'], a:'撤掉上一个点（Ctrl/⌘+Shift+Z 放回来）；点都撤完了再按 = 撤销上一步'},
-  {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销（画线中 = 撤掉上一个点）'},
-  {g:'命令', k:['Ctrl/⌘+Shift+Z'], a:'重做（Ctrl/⌘+Y 也行）'},
+  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter','Esc'], a:'结束这条线（双击 / 再点一下最后那个点也行；柱要 ≥ 3 个点、不能在一条直线上；楼梯放不下时说原因、线留着）'},
+  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace','Ctrl/⌘+Z'], a:'撤掉上一个点（Ctrl/⌘+Shift+Z 放回来）；点都撤完了再按 = 撤销上一步。按时间顺序：点完之后又改过别的，Ctrl/⌘+Z 先撤那一步、线留着'},
+  {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销（按时间顺序；画线中刚点的点也算一步）'},
+  {g:'命令', k:['Ctrl/⌘+Shift+Z'], a:'重做（Ctrl/⌘+Y 也行；画线中同样按时间顺序、线留着）'},
   {g:'帮助', k:['?'], a:'打开 / 关闭这张表'},
 ];
 function buildKeysPanel(){
@@ -23490,7 +23583,7 @@ $('#zoomOut').onclick=()=>zoomBy(1.25);
 $('#zoomFit').onclick=()=>frameAll();
 $('#btnMeasClr').onclick=()=>{ $('#btnMeasClr').blur(); measClear(); };
 /* E23 撤销/重做按钮 */
-$('#btnUndo').onclick=()=>{ $('#btnUndo').blur(); undoKey(); };   // S29-09：与 Ctrl/⌘+Z 同一口径（画线中 = 撤掉上一个点）
+$('#btnUndo').onclick=()=>{ $('#btnUndo').blur(); undoKey(); };   // S29-09：与 Ctrl/⌘+Z 同一口径（按时间顺序：画线中刚点的点也算一步，复核第 2 轮）
 $('#btnRedo').onclick=()=>{ $('#btnRedo').blur(); redoKey(); };
 updateUndoUI();
 /* 墙体编辑 */
@@ -23549,14 +23642,14 @@ $('#ecDraw').onclick=()=>{ $('#ecDraw').blur();
   setWallEdit(true, 'build');
   const b=document.querySelector('#wtoolSeg button[data-t="wall"]'); if(b) b.click(); };
 function enterArea(a){
-  commitPendingDraw();   // 用户主动换分区：手上画的先提交（换户型 / 导入走的是别的路，那时旧链必须作废）
+  commitPendingDrawSay();   // 用户主动换分区：手上画的先提交（换户型 / 导入走的是别的路，那时旧链必须作废）；收不下说原因（复核第 2 轮）
   if(a==='furn'){ if(wallEdit.on) setWallEdit(false); return; }
   if(wallEdit.on && wallEdit.area===a) return;
   setWallEdit(true, a);
 }
 $('#btnWallEdit').onclick=()=>{
   $('#btnWallEdit').blur();
-  if(wallEdit.on && wallEdit.area==='build'){ commitPendingDraw(); setWallEdit(false); } else enterArea('build');
+  if(wallEdit.on && wallEdit.area==='build'){ commitPendingDrawSay(); setWallEdit(false); } else enterArea('build');
 };
 $('#modeDeco').onclick=()=>{ $('#modeDeco').blur(); enterArea('deco'); };
 /* 编辑模式在 3D 里：装修照常（放洁具 / 画台面这两个要点位置的工具灰掉）；改户型 = 提示卡 + 结构工具灰掉 */
@@ -23618,7 +23711,7 @@ document.querySelectorAll('#wtoolSeg button, #decoToolSeg button').forEach(b=>{
        吸管还开着、平面图上的下一下被它接走（分区线起不了笔、台面落不了点、洁具放不出来，吸到了材质时直接粘到房间上） */
     pipOff();
     if(wallEdit.tool===b.dataset.t) return; // 同工具重复点击不清空进行中的绘制
-    commitPendingDraw();
+    commitPendingDrawSay();
     wallEdit.tool=b.dataset.t; wallEdit.drawPts=[]; wallEdit.hover=null;
     if(b.dataset.t!=='select'){ $('#wType').value='w'; $('#wThick').value=9; } // 防止上次选中的门洞类型粘滞
     if(b.dataset.t!=='fx'){ $('#fxRot').value=0; }   // 切走洁具工具时旋转角复位
@@ -24035,7 +24128,7 @@ $('#wRestore').onclick=()=>{
   if(confirm('恢复原始户型？原有的墙、门窗和洁具回到最初的样子（你自己加的墙、柱、门和洁具会保留；在原有墙上开的窗 / 门会跟着原墙一起还原）')){
     restoreBuiltins();
     wallEdit.sel=null; geoChanged(); updateWallBarFromSel(); } };
-$('#wDone').onclick=()=>{ $('#wDone').blur(); commitPendingDraw(); setWallEdit(false); };
+$('#wDone').onclick=()=>{ $('#wDone').blur(); commitPendingDrawSay(); setWallEdit(false); };
 /* ---------- F2（facelift §2.7）：统一检视面板 ----------
    原来挤在顶部工具条里的上下文控件（门 / 窗 / 洁具 / 点位 / 楼梯 / 房间 / 台面 / 墙段）整组搬进右栏「检视」（元素 id 与处理器一个不动）；
    二选一 / 循环按钮换成分段控件、地板 / 墙色 / 窗框换成色块——原控件留在 DOM 里当「影子」（状态源 + 处理器入口），新视图只负责赋值。 */
@@ -26397,7 +26490,7 @@ function inspBuildUI(){
     if(rr && !rr.poly && rr.src!=='user'){ del.disabled=true; del.title='「'+roomFallbackName(rr)+'」还没有识别范围，没有可删的（户型自带的房间不能整个删）'; del.firstChild.textContent='没有范围可删 '; } }
   refreshShadows();
 }
-$('#modeFurn').onclick=()=>{ $('#modeFurn').blur(); commitPendingDraw(); if(wallEdit.on) setWallEdit(false); };   // 回到摆家具 = 退出装修 / 改户型
+$('#modeFurn').onclick=()=>{ $('#modeFurn').blur(); commitPendingDrawSay(); if(wallEdit.on) setWallEdit(false); };   // 回到摆家具 = 退出装修 / 改户型
 /* 预设 */
 function show3DLoading(msg){ const b=$('#loading3d'); if(!b) return;
   $('#loadTxt').textContent=msg||'正在生成 3D 场景…'; b.style.display='flex'; }
