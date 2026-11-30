@@ -2458,7 +2458,7 @@ export const FLOWS = [
   {
     name: 's29c-draw-esc-undo',
     title:
-      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 复核第 1 轮：带着没收口的链按 2 进俯瞰，真 ⌘Z 仍只撤一个点、真点顶栏「重做」放回来、按 1 回平面图链还在；柱子 3 个点在一条直线上按 Esc = 取消 → 删户型',
+      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 复核第 1 轮：带着没收口的链按 2 进俯瞰，真 ⌘Z 仍只撤一个点、真点顶栏「重做」放回来、按 1 回平面图链还在；柱子 3 个点在一条直线上按 Esc = 取消 → 复核第 2 轮：俯瞰里真 Esc 收口 toast 说加了几段、2D 提示行不进 3D；重做环里有一步时放不下的楼梯真 Esc 不动两个环、toast 说放不下；链上有点时真点「重做」= 重做上一步、链还在；俯瞰里清单 ◎ 选中、真 Delete 删掉的家具第一下真 ⌘Z 就回来（撤销按时间顺序）→ 删户型',
     run: async (t) => {
       await t.step('新建空白户型，进改户型 → 画墙工具');
       await ensureProTools(t);
@@ -2626,6 +2626,153 @@ export const FLOWS = [
         d1.s === d0.s && d1.u === d0.u && /一条直线/.test(d1.msg),
         `共线 3 点真 Esc：柱 ${d0.s}→${d1.s} · 撤销环 ${d0.u}→${d1.u} · 提示「${d1.msg}」`
       );
+
+      await t.step(
+        '复核第 2 轮：带着链按 2 进俯瞰、真 Esc 收口 → toast 说加了几段墙；2D 画线工具的提示不写进 3D 画布（toast 不压它）'
+      );
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      const e0 = await t.eval(st);
+      for (const [a, b] of [
+        [2, 4.6],
+        [5, 4.6],
+        [5, 5.4],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '俯瞰里 Esc 收口');
+      const e1 = await t.eval(
+        `Object.assign(${st}, (()=>{const a=document.querySelector('#toast'), b=document.querySelector('#wMsg'), ra=a.getBoundingClientRect(), rb=b.getBoundingClientRect();
+          return {toast:a.textContent, wm:b.textContent, disp:getComputedStyle(b).display,
+            ov: rb.width>0 && rb.height>0 && !(ra.right<=rb.left||rb.right<=ra.left||ra.bottom<=rb.top||rb.bottom<=ra.top)};})())`
+      );
+      t.assert(
+        's29c-r2-3d-esc-says-result',
+        e1.w === e0.w + 2 &&
+          e1.u === e0.u + 1 &&
+          /收口/.test(e1.toast) &&
+          /2 段墙/.test(e1.toast) &&
+          e1.disp === 'none' &&
+          !e1.ov,
+        `俯瞰里真 Esc：墙 ${e0.w}→${e1.w} · 撤销环 +${e1.u - e0.u} · toast「${e1.toast}」· 提示行「${e1.wm}」(${e1.disp}) · 压住=${e1.ov}`
+      );
+      await t.shot('s29c-r2-3d-esc');
+
+      await t.step(
+        '复核第 2 轮：重做环里有一步时画一部放不下的楼梯（第二段 0.4ft）→ 俯瞰里真 Esc：楼梯不加、两个环不动、toast 说放不下（不说收口）→ 回平面图真 ⌘⇧Z 那一步照样回来'
+      );
+      await t.key('1', 'Digit1', 49);
+      await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`effWalls().length===${e0.w}`, 5000, '⌘Z 撤掉那两段（重做环里有它）');
+      await t.click('#wtoolSeg button[data-t="stair"]');
+      await t.waitFor(`wallEdit.tool==='stair'`, 5000, 'tool=stair');
+      const f0 = await t.eval(`({st:effStairs().length, u:undoRing.length, r:redoRing.length})`);
+      for (const [a, b] of [
+        [2, 4.6],
+        [6, 4.6],
+        [6, 5.0],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '楼梯链上 3 个点');
+      const doomed = await t.eval(
+        `!GEO_PTS.stairLayout(wallEdit.drawPts.map(p=>[FT2(p[0]),FT2(p[1])]), FT2((+document.querySelector('#stW').value||90)/30.48), stairRiseFor())`
+      );
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 之后链清空');
+      const f1 = await t.eval(
+        `({st:effStairs().length, u:undoRing.length, r:redoRing.length, toast:(document.querySelector('#toast')||{}).textContent||''})`
+      );
+      t.assert(
+        's29c-r2-3d-esc-stair-rejected',
+        doomed &&
+          f0.r >= 1 &&
+          f1.st === f0.st &&
+          f1.u === f0.u &&
+          f1.r === f0.r &&
+          /放不下/.test(f1.toast) &&
+          !/收口/.test(f1.toast),
+        `放不下（判据确认=${doomed}）的楼梯俯瞰里真 Esc：楼梯 ${f0.st}→${f1.st} · 撤销环 ${f0.u}→${f1.u} · 重做环 ${f0.r}→${f1.r} · toast「${f1.toast}」`
+      );
+      await t.key('1', 'Digit1', 49);
+      await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
+      await t.key('Z', 'KeyZ', 90, 12); // ⌘⇧
+      await t.waitFor(`effWalls().length===${e0.w + 2}`, 5000, '⌘⇧Z 重做回那两段');
+      t.assert('s29c-r2-redo-survives-rejected-stair', true, `重做环没被拒收的楼梯清掉：真 ⌘⇧Z 墙回到 ${e0.w + 2}`);
+
+      await t.step(
+        '复核第 2 轮：链上有点、重做环里有上一步 → 顶栏「重做」写的就是它（不再叫人先结束这条线）→ 真点「重做」：那一步回来、链还在'
+      );
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`effWalls().length===${e0.w}`, 5000, '⌘Z 撤掉那两段');
+      await t.click(await t.planPoint(X + 2.5, Y + 8.3));
+      await t.click(await t.planPoint(X + 5.5, Y + 8.3));
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '链上 2 个点');
+      const h0 = await t.eval(
+        `({tip:document.querySelector('#btnRedo').title, on:!document.querySelector('#btnRedo').disabled})`
+      );
+      await t.click('#btnRedo');
+      await t.waitFor(`effWalls().length===${e0.w + 2}`, 5000, '顶栏「重做」重做回那两段');
+      const h1 = await t.eval(`Object.assign(${st}, {msg:document.querySelector('#wMsg').textContent})`);
+      t.assert(
+        's29c-r2-redo-keeps-chain',
+        h0.on && /重做/.test(h0.tip) && !/先回车|结束这条线/.test(h0.tip) && h1.n === 2 && /还在/.test(h1.msg),
+        `「重做」可点=${h0.on}「${h0.tip}」→ 真点之后墙 ${h1.w} · 链 ${h1.n} ·「${h1.msg}」`
+      );
+      await t.key('Backspace', 'Backspace', 8);
+      await t.key('Backspace', 'Backspace', 8);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Backspace 撤空这条链');
+
+      await t.step(
+        '复核第 2 轮：撤销按时间顺序 —— 回摆家具真点目录卡片摆一件 → 装修里画台面点 2 个点 → 按 2 → 清单 ◎ 选中它（改户型时清单是灰的，装修里能点）→ 真 Delete → 真 ⌘Z 家具先回来、链还在 → 再 ⌘Z 才撤点'
+      );
+      await t.click('#wDone');
+      await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
+      const i0 = await t.eval(`state.items.length`);
+      await t.click('.catCard');
+      await t.waitFor(`state.items.length===${i0}+1`, 8000, '摆上一件');
+      const itY = await t.eval(`state.items[state.items.length-1].y`);
+      const yy = itY - Y > 4.5 ? Y + 1.5 : Y + 7.6;
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进入装修');
+      await t.click('#decoToolSeg button[data-t="run"]');
+      await t.waitFor(`wallEdit.tool==='run'`, 5000, 'tool=run');
+      await t.click(await t.planPoint(X + 8.5, yy));
+      await t.click(await t.planPoint(X + 11, yy));
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '链上 2 个点');
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
+      await t.click('#tabList');
+      const row = await t.rectOf('.plRow');
+      await t.mouse('mouseMoved', row.x, row.y);
+      await t.click('.plRow .loc');
+      await t.waitFor(`selected!==null`, 5000, '清单 ◎ 选中那件');
+      await t.key('Delete', 'Delete', 46);
+      await t.waitFor(`state.items.length===${i0}`, 5000, '俯瞰里真 Delete 删掉');
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`state.items.length===${i0}+1`, 5000, '第一下 ⌘Z 家具回来');
+      const g1 = await t.eval(
+        `({n:wallEdit.drawPts.length, toast:(document.querySelector('#toast')||{}).textContent||''})`
+      );
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '第二下 ⌘Z 撤一个点');
+      const g2 = await t.eval(`state.items.length`);
+      t.assert(
+        's29c-r2-undo-in-time-order',
+        g1.n === 2 && /还在/.test(g1.toast) && g2 === i0 + 1,
+        `俯瞰里删掉家具后真 ⌘Z：家具回来、链 ${g1.n} 个点 · toast「${g1.toast}」→ 再 ⌘Z：链 1 个点、家具 ${g2 - i0} 件`
+      );
+      await t.key('1', 'Digit1', 49);
+      await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '只剩 1 个点：Esc = 取消');
 
       await t.step('清除：删掉这份户型（两步）');
       await t.click('#wDone');

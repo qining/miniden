@@ -23240,6 +23240,492 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s29c-r1-hint-follows-chain', false, 'EXC ' + e.message);
       }
+      /* ---- 复核第 2 轮（代码审查 R2-01–03 · 真实点击 R2-01–02）：撤销 / 重做按时间顺序、收不下的线不动两个环、俯瞰里 Esc 按真实结果说 ---- */
+      const toastTxt69 = () => (Q('#toast') || {}).textContent || '';
+      const wmDisp69 = () => getComputedStyle(Q('#wMsg')).display;
+      /* 69.8f 复核第 2 轮 R2-01（代码审查）：撤销按时间顺序 —— 平面图上点 2 个点（链没收口），再摆一件家具、带着链进俯瞰把它删掉
+         （链之后又压了两步）：⌘Z 先撤「删家具」、再撤「摆家具」，链都原样留着（2 个点），然后才撤链上的点（顶栏「撤销」同口径）；
+         重做反过来：先放回两个点，再摆回家具、再删一次，链一直在。以前链非空就一律先撤点：刚删掉的家具要按 3 下才回来，
+         第 3 下走全局撤销还把链作废了 */
+      try {
+        await setTool('wall');
+        const it0 = state.items.length;
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        const p2 = wallEdit.drawPts.map((p) => p.slice());
+        addItem('kivik3');
+        const uid = state.items.length > it0 ? state.items[state.items.length - 1].uid : null;
+        setView('doll');
+        await tick();
+        selOnly(uid);
+        kd69('Delete');
+        await tick();
+        const deleted = state.items.length === it0 && wallEdit.drawPts.length === 2;
+        const seq = [];
+        const at = (tag) => seq.push(tag + ' ' + (state.items.length - it0) + '/' + wallEdit.drawPts.length);
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z1');
+        const toast1 = toastTxt69(),
+          tipU = Q('#btnUndo').title;
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z2');
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z3');
+        Q('#btnUndo').click();
+        await tick();
+        at('u4');
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        at('y1');
+        Q('#btnRedo').click();
+        await tick();
+        at('y2');
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        at('y3');
+        kd69('y', { ctrlKey: true });
+        await tick();
+        at('y4');
+        const tail = wallEdit.drawPts[wallEdit.drawPts.length - 1];
+        setView('2d');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        const want = ['z1 1/2', 'z2 0/2', 'z3 0/1', 'u4 0/0', 'y1 0/1', 'y2 0/2', 'y3 1/2', 'y4 0/2'];
+        T(
+          'pb-s29c-r2-undo-in-time-order',
+          uid !== null &&
+            deleted &&
+            seq.join(',') === want.join(',') &&
+            /还在/.test(toast1) &&
+            /撤销上一步/.test(tipU) &&
+            !!tail &&
+            Math.hypot(tail[0] - p2[1][0], tail[1] - p2[1][1]) < 1e-9 &&
+            wallEdit.drawPts.length === 0 &&
+            state.items.length === it0,
+          '链 2 点 → 摆一件 → 俯瞰里删掉：' +
+            seq.join(' · ') +
+            '（要 ' +
+            want.join(' · ') +
+            '）· 第一下 toast「' +
+            toast1 +
+            '」· 那时顶栏撤销「' +
+            tipU +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s29c-r2-undo-in-time-order', false, 'EXC ' + e.message);
+      }
+      /* 69.8g 复核第 2 轮 R2-02（代码审查）：链上有点、重做环里有上一步时，⌘⇧Z / 顶栏「重做」= 重做那一步，链原样留着；
+         悬停提示 / 提示行说的就是按下去会发生的事（以前写「先回车 / Esc 结束这条线，再重做上一步」—— 照做要压一步撤销、把重做环清空，
+         那一步再也回不来）。重做之后最近的一步是那段墙：⌘Z 先撤它、链不动；俯瞰里点顶栏「重做」同样 */
+      try {
+        await setTool('wall');
+        const w0 = uW();
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        kd69('Enter');
+        await tick();
+        const wA = uW();
+        kd69('z', { metaKey: true });
+        await tick();
+        const undone = uW() === w0 && redoRing.length === 1;
+        await tapA(X + 5.2, Y + 6.6);
+        await tapA(X + 6.8, Y + 6.6);
+        const rOn = !Q('#btnRedo').disabled,
+          tip = Q('#btnRedo').title;
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        const a = { w: uW(), n: wallEdit.drawPts.length, msg: Q('#wMsg').textContent };
+        kd69('z', { metaKey: true });
+        await tick();
+        const b = { w: uW(), n: wallEdit.drawPts.length };
+        setView('doll');
+        await tick();
+        Q('#btnRedo').click();
+        await tick();
+        const c = { w: uW(), n: wallEdit.drawPts.length, toast: toastTxt69() };
+        setView('2d');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        kd69('z', { metaKey: true });
+        await tick();
+        const clean = uW() === w0 && wallEdit.drawPts.length === 0;
+        T(
+          'pb-s29c-r2-redo-keeps-chain',
+          wA === w0 + 1 &&
+            undone &&
+            rOn &&
+            /重做/.test(tip) &&
+            !/先回车|结束这条线/.test(tip) &&
+            a.w === w0 + 1 &&
+            a.n === 2 &&
+            /重做/.test(a.msg) &&
+            /还在/.test(a.msg) &&
+            b.w === w0 &&
+            b.n === 2 &&
+            c.w === w0 + 1 &&
+            c.n === 2 &&
+            /重做/.test(c.toast) &&
+            clean,
+          '墙 A 撤掉后点 2 个点：「重做」可点=' +
+            rOn +
+            '「' +
+            tip +
+            '」→ ⌘⇧Z：墙 ' +
+            w0 +
+            '→' +
+            a.w +
+            ' · 链 ' +
+            a.n +
+            '「' +
+            a.msg +
+            '」→ ⌘Z：墙 ' +
+            b.w +
+            ' · 链 ' +
+            b.n +
+            ' → 俯瞰点「重做」：墙 ' +
+            c.w +
+            ' · 链 ' +
+            c.n +
+            '「' +
+            c.toast +
+            '」· 收尾干净=' +
+            clean
+        );
+      } catch (e) {
+        T('pb-s29c-r2-redo-keeps-chain', false, 'EXC ' + e.message);
+      }
+      /* 69.8h 复核第 2 轮 R2-01（真实点击）/ R2-03（代码审查）：线收不下时不许动撤销 / 重做环 —— 重做环里有一步（画一段墙再撤掉），
+         画一部放不下的楼梯（第二段只有 0.4ft）：回车 = 拒收、链留着、说原因；Esc（平面图 / 俯瞰）与换工具 = 取消并说原因，
+         俯瞰里的 toast 不说「已收口」、提示行不写进 3D；墙链只有 1 个点按回车、台面只有 1 个点再点一次 = 作废（同以前），同样不压撤销步。
+         最后 ⌘⇧Z 那段墙照样重做得回来（以前 closeDrawStair 先压一步撤销再校验，拒收时只弹掉撤销环，重做环已经清空；
+         applyDrawWallChain / closeDrawRun 什么都没加也先压一步） */
+      try {
+        await setTool('wall');
+        const w0 = uW();
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        kd69('Enter');
+        await tick();
+        kd69('z', { metaKey: true });
+        await tick();
+        const u0 = undoRing.length,
+          r0 = redoRing.length,
+          st0 = effStairs().length,
+          runs0 = (DOC.runs || []).length;
+        const rings = () => undoRing.length === u0 && redoRing.length === r0;
+        const stairDoomed = async () => {
+          for (const [a, b] of [
+            [1.5, 7.4],
+            [5.5, 7.4],
+            [5.5, 7.8],
+          ])
+            await tapA(X + a, Y + b);
+        };
+        await setTool('stair');
+        await stairDoomed();
+        const chain3 = wallEdit.drawPts.map((p) => [p[0], p[1]]);
+        const doomed =
+          chain3.length === 3 &&
+          !GEO_PTS.stairLayout(
+            chain3.map((p) => [FT2(p[0]), FT2(p[1])]),
+            FT2((+Q('#stW').value || 90) / 30.48),
+            stairRiseFor()
+          );
+        kd69('Enter');
+        await tick();
+        const ent = { n: wallEdit.drawPts.length, st: effStairs().length, rings: rings(), msg: Q('#wMsg').textContent };
+        kd69('Escape');
+        await tick();
+        const esc = { n: wallEdit.drawPts.length, st: effStairs().length, rings: rings(), msg: Q('#wMsg').textContent };
+        await stairDoomed();
+        if (Q('#toast')) Q('#toast').textContent = '';
+        await setTool('select');
+        const sw = { n: wallEdit.drawPts.length, st: effStairs().length, rings: rings(), toast: toastTxt69() };
+        await setTool('stair');
+        await stairDoomed();
+        setView('doll');
+        await tick();
+        kd69('Escape');
+        await tick();
+        const e3 = {
+          n: wallEdit.drawPts.length,
+          st: effStairs().length,
+          rings: rings(),
+          toast: toastTxt69(),
+          wm: Q('#wMsg').textContent,
+        };
+        setView('2d');
+        await tick();
+        await setTool('wall');
+        await tapA(X + 2, Y + 7.4);
+        kd69('Enter');
+        await tick();
+        const one = { n: wallEdit.drawPts.length, w: uW(), rings: rings() };
+        await setTool('run');
+        await tapA(X + 2, Y + 7.4);
+        await tapA(X + 2, Y + 7.4);
+        const run1 = {
+          n: wallEdit.drawPts.length,
+          rings: rings(),
+          runs: (DOC.runs || []).length,
+          msg: Q('#wMsg').textContent,
+        };
+        kd69('Escape');
+        await tick();
+        const runGone = wallEdit.drawPts.length === 0 && rings();
+        await setTool('wall');
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        const back = uW() === w0 + 1;
+        kd69('z', { metaKey: true });
+        await tick();
+        T(
+          'pb-s29c-r2-rejected-draw-keeps-rings',
+          r0 === 1 &&
+            doomed &&
+            ent.n === 3 &&
+            ent.st === st0 &&
+            ent.rings &&
+            /放不下/.test(ent.msg) &&
+            /Esc = 取消/.test(ent.msg) &&
+            esc.n === 0 &&
+            esc.st === st0 &&
+            esc.rings &&
+            /放不下/.test(esc.msg) &&
+            /取消/.test(esc.msg) &&
+            sw.n === 0 &&
+            sw.st === st0 &&
+            sw.rings &&
+            /放不下/.test(sw.toast) &&
+            e3.n === 0 &&
+            e3.st === st0 &&
+            e3.rings &&
+            /放不下/.test(e3.toast) &&
+            !/收口/.test(e3.toast) &&
+            e3.wm === '' &&
+            one.n === 0 &&
+            one.w === w0 &&
+            one.rings &&
+            run1.n === 0 &&
+            run1.rings &&
+            run1.runs === runs0 &&
+            runGone &&
+            back &&
+            uW() === w0,
+          '重做环 ' +
+            r0 +
+            ' · 放不下的楼梯（判据确认=' +
+            doomed +
+            '）回车：链 ' +
+            ent.n +
+            ' / 楼梯 +' +
+            (ent.st - st0) +
+            ' / 两个环不动=' +
+            ent.rings +
+            '「' +
+            ent.msg +
+            '」· Esc：链 ' +
+            esc.n +
+            ' / 环不动=' +
+            esc.rings +
+            '「' +
+            esc.msg +
+            '」· 换工具：环不动=' +
+            sw.rings +
+            ' toast「' +
+            sw.toast +
+            '」· 俯瞰 Esc：楼梯 +' +
+            (e3.st - st0) +
+            ' / 环不动=' +
+            e3.rings +
+            ' toast「' +
+            e3.toast +
+            '」提示行「' +
+            e3.wm +
+            '」· 墙 1 点回车：环不动=' +
+            one.rings +
+            ' · 台面 1 点再点：链 ' +
+            run1.n +
+            ' / 台面 +' +
+            (run1.runs - runs0) +
+            ' / 环不动=' +
+            run1.rings +
+            ' · 最后 ⌘⇧Z 墙回来=' +
+            back
+        );
+      } catch (e) {
+        T('pb-s29c-r2-rejected-draw-keeps-rings', false, 'EXC ' + e.message);
+      }
+      /* 69.8i 复核第 2 轮（顺手修）：双击结束一条线 —— 双击的第一下「再点末点 = 结束」已经收口，dblclick 不许再去收口一条空链 / 误起的点：
+         柱子那下落在刚加的柱子的顶点手柄上（复核第 1 轮之后 dblclick 照样去收口空链，报「柱子 / 墙块至少要 3 个点（现在 0 个）」）；
+         墙没有手柄接住，第二下起了一个点 —— 静默丢掉（以前 dblclick 把它当一条线收口，压一步空撤销） */
+      try {
+        await setTool('poly');
+        const s0 = uS(),
+          u0 = undoRing.length;
+        for (const [a, b] of [
+          [6.2, 7.2],
+          [7.2, 7.2],
+          [6.7, 7.9],
+        ])
+          await tapA(X + a, Y + b);
+        await tapA(X + 6.7, Y + 7.9);
+        await tapA(X + 6.7, Y + 7.9);
+        const dbl = (fx, fy) => {
+          const [dx, dy] = SPT(fx, fy);
+          pbSvg.dispatchEvent(
+            new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: dx, clientY: dy })
+          );
+        };
+        dbl(X + 6.7, Y + 7.9);
+        await tick();
+        const P = { s: uS(), u: undoRing.length, n: wallEdit.drawPts.length, msg: Q('#wMsg').textContent };
+        kd69('z', { metaKey: true });
+        await tick();
+        const backP = uS() === s0 && undoRing.length === u0;
+        await setTool('wall');
+        const w0 = uW(),
+          u1 = undoRing.length;
+        await tapA(X + 6.2, Y + 7.2);
+        await tapA(X + 7.6, Y + 7.2);
+        await tapA(X + 7.6, Y + 7.2);
+        await tapA(X + 7.6, Y + 7.2);
+        const stray = wallEdit.drawPts.length;
+        dbl(X + 7.6, Y + 7.2);
+        await tick();
+        const Wd = { w: uW(), u: undoRing.length, n: wallEdit.drawPts.length };
+        kd69('z', { metaKey: true });
+        await tick();
+        const backW = uW() === w0 && undoRing.length === u1;
+        T(
+          'pb-s29c-r2-dblclick-no-stray-close',
+          P.s === s0 + 1 &&
+            P.u === u0 + 1 &&
+            P.n === 0 &&
+            !/至少/.test(P.msg) &&
+            backP &&
+            stray === 1 &&
+            Wd.w === w0 + 1 &&
+            Wd.u === u1 + 1 &&
+            Wd.n === 0 &&
+            backW,
+          '柱子双击结束：柱 +' +
+            (P.s - s0) +
+            ' · 撤销 +' +
+            (P.u - u0) +
+            ' · 链 ' +
+            P.n +
+            '「' +
+            P.msg +
+            '」· 墙双击结束：第二下起的点 ' +
+            stray +
+            ' 个 → dblclick 之后链 ' +
+            Wd.n +
+            ' · 墙 +' +
+            (Wd.w - w0) +
+            ' · 撤销 +' +
+            (Wd.u - u1) +
+            ' · 撤回去=' +
+            (backP && backW)
+        );
+      } catch (e) {
+        T('pb-s29c-r2-dblclick-no-stray-close', false, 'EXC ' + e.message);
+      }
+      /* 69.8j 复核第 2 轮 R2-03（代码审查）/ R2-02（真实点击）：俯瞰里按 Esc 收口 —— toast 按真实结果说（加了几段墙；台面深度被夹值时
+         带上夹值那句），编辑提示行不写进 3D（以前 toast 一律「已收口（成形的那部分留下了，一步撤销）」，台面的夹值提示被
+         updateWallBarFromSel 盖掉；它还把 2D 画线工具的操作说明写进 3D 画布左下角，toast 压在上面） */
+      try {
+        await setTool('run');
+        const dKeep = Q('#runDepth').value,
+          runs0 = (DOC.runs || []).length;
+        Q('#runDepth').value = '200';
+        await tapA(X + 1.5, Y + 7.4);
+        await tapA(X + 4.5, Y + 7.4);
+        setView('doll');
+        await tick();
+        kd69('Escape');
+        await tick();
+        const nr = (DOC.runs || [])[runs0];
+        const A = {
+          runs: (DOC.runs || []).length,
+          depth: nr ? Math.round(nr.depth * 30.48) : null,
+          toast: toastTxt69(),
+          wm: Q('#wMsg').textContent,
+          disp: wmDisp69(),
+        };
+        setView('2d');
+        await tick();
+        Q('#runDepth').value = dKeep;
+        kd69('z', { metaKey: true });
+        await tick();
+        const runsBack = (DOC.runs || []).length === runs0;
+        await setTool('wall');
+        const w0 = uW();
+        for (const [a, b] of [
+          [1.5, 7.4],
+          [4.5, 7.4],
+          [4.5, 8.2],
+        ])
+          await tapA(X + a, Y + b);
+        setView('doll');
+        await tick();
+        kd69('Escape');
+        await tick();
+        const B = { w: uW(), toast: toastTxt69(), wm: Q('#wMsg').textContent, disp: wmDisp69() };
+        setView('2d');
+        await tick();
+        kd69('z', { metaKey: true });
+        await tick();
+        const wBack = uW() === w0;
+        T(
+          'pb-s29c-r2-3d-esc-says-result',
+          A.runs === runs0 + 1 &&
+            A.depth === 120 &&
+            /收口/.test(A.toast) &&
+            /已按 120 cm/.test(A.toast) &&
+            A.wm === '' &&
+            A.disp === 'none' &&
+            runsBack &&
+            B.w === w0 + 2 &&
+            /收口/.test(B.toast) &&
+            /2 段墙/.test(B.toast) &&
+            B.wm === '' &&
+            B.disp === 'none' &&
+            wBack,
+          '台面深 200 → 俯瞰 Esc：台面 +' +
+            (A.runs - runs0) +
+            '（深 ' +
+            A.depth +
+            'cm）toast「' +
+            A.toast +
+            '」提示行「' +
+            A.wm +
+            '」(' +
+            A.disp +
+            ') · 墙 3 点 → 俯瞰 Esc：墙 +' +
+            (B.w - w0) +
+            ' toast「' +
+            B.toast +
+            '」提示行「' +
+            B.wm +
+            '」(' +
+            B.disp +
+            ') · 撤回去干净=' +
+            (runsBack && wBack)
+        );
+      } catch (e) {
+        T('pb-s29c-r2-3d-esc-says-result', false, 'EXC ' + e.message);
+      }
       /* 69.9 S29-10：受控的一块「台面」结构块（没给填充色，同示例户型）：沙发压上去红；椅子 / 凳子塞到台面下不红；对照：床头柜同一处红 */
       /* 「台面」块只在户型数据里有（示例户型的厨房：内置实心块，名字叫台面、没给填充色）；用户画的实心块投影时名字被丢掉（legacy 口径），
          所以这里按内置块的样子放一块进这份空白户型（只在本节里用，节末整份户型删掉） */
