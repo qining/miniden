@@ -3579,7 +3579,7 @@ const CATALOG = [
  {id:'orfjall-1', cat:'办公椅', name:'ÖRFJÄLL 转椅 · 白色/Vissle 浅灰', w:68,d:68,h:85, price:99, priceCA:99, color:'#B8B8B2', color2:'#F4F3F0', seatH:47, model:'orfjall', kind:'swivelChair', url:'https://www.ikea.com/ca/en/p/oerfjaell-swivel-chair-white-vissle-dark-blue-s49590983/'},
  {id:'orfjall-2', cat:'办公椅', name:'ÖRFJÄLL 转椅 · 黑色/Vissle 红', w:68,d:68,h:85, price:99, priceCA:99, color:'#B03A31', color2:'#2B2B2B', seatH:47, model:'orfjall', kind:'swivelChair', url:'https://www.ikea.com/ca/en/p/oerfjaell-swivel-chair-white-vissle-dark-blue-s49590983/'},
  {id:'idasen-desk-0', cat:'书桌', name:'IDÅSEN 电动升降桌 · 黑色/深灰', w:160,d:80,h:73, price:799, priceCA:799, color:'#2A2A2C', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', url:'https://www.ikea.com/ca/en/p/idasen-desk-sit-stand-black-dark-gray-s79280998/', note:'电动升降 63-127cm，此处按坐姿 73cm 建模；IKEA 加拿大站 IDÅSEN，商品号 792.809.98，售价 CAD $799'},
- {id:'idasen-desk-1', cat:'书桌', name:'IDÅSEN 电动升降桌 · 棕色/深灰', w:160,d:80,h:73, price:799, priceCA:799, color:'#6E4B33', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', url:'https://www.ikea.com/ca/en/p/idasen-desk-sit-stand-black-dark-gray-s79280998/'},
+ {id:'idasen-desk-1', cat:'书桌', name:'IDÅSEN 电动升降桌 · 棕色/深灰', w:160,d:80,h:73, price:799, priceCA:799, caVar:'加拿大站不卖棕色款，价为同型号黑色 / 深灰款', color:'#6E4B33', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', wood:'walnut', url:'https://www.ikea.com/us/en/p/idasen-desk-sit-stand-brown-dark-gray-s89281011/', note:'电动升降 63-127cm，此处按坐姿 73cm 建模；IKEA 美国站 IDÅSEN 棕色 / 深灰，商品号 892.810.11，售价 US$799（2026-11 核对）；台面 = 棕色梣木纹贴面、框架 = 深灰'},
  {id:'sniglar-crib-0', cat:'床 / 婴儿床', name:'SNIGLAR 婴儿床 · 山毛榉原木色', w:137,d:74,h:84, price:159, priceCA:159, color:'#DCBB90', color2:'#C9A06E', model:'sniglar-crib', wood:'beech', kind:'crib', url:'https://www.ikea.com/ca/en/p/sniglar-crib-beech-50248541/', note:'极简未上漆实木婴儿床（型号 502.485.41）'},
  {id:'kallax-a-0', cat:'收纳 / 搁架', name:'KALLAX 搁架单元 112x147 · 白色', w:111.5,d:39,h:146.5, price:149, priceCA:149, color:'#F3F3F1', model:'kallax-a', kind:'shelf', url:'https://www.ikea.com/ca/en/p/kallax-shelf-unit-white-90637299/', note:'经典 KALLAX 方格柜，竖放时为 3 列 x 4 行 = 12 个方格（也可横放当边柜，此时 4 列 x 3 行）'},
  {id:'kallax-a-1', cat:'收纳 / 搁架', name:'KALLAX 搁架单元 112x147 · 黑棕色', w:111.5,d:39,h:146.5, price:149, priceCA:149, color:'#2C2422', model:'kallax-a', kind:'shelf', url:'https://www.ikea.com/ca/en/p/kallax-shelf-unit-white-90637299/'},
@@ -5172,6 +5172,33 @@ function redoStep(){
   undoRing.push(back);
   restoreState(nxt); toast('已重做');
 }
+/* S29-09：画线进行中（墙 / 柱 / 台面 / 楼梯 / 分区线的链上有点）Ctrl/⌘+Z 与顶栏「撤销」= 撤掉上一个点（同 Backspace），
+   Ctrl/⌘+Shift+Z、Ctrl/⌘+Y 与「重做」= 把刚撤掉的点放回来；链空了才是全局撤销 / 重做。
+   以前直接走 undoStep → restoreState → invalidateEditLayer：整条没收口的链被清掉，还连带撤掉上一步已提交的操作，重做也找不回这条链。
+   撤掉的点记在 drawRedo，连同撤完之后那条链（数组本身 + 内容）：之后又点了新点 / 收口 / 换工具 / 撤销回别的状态
+   （链换成了新数组或内容变了）就作废，不会把旧点塞进另一条链 */
+let drawRedo=[];
+function drawChainStep(redo){
+  if(CALIB || IMGONLY || !wallEdit.on || state.view!=='2d'){ drawRedo.length=0; return false; }
+  const pts=wallEdit.drawPts||[], k=modKey();
+  if(redo){
+    const top=drawRedo[drawRedo.length-1];
+    if(top && top.arr===pts && top.after===JSON.stringify(pts)){
+      drawRedo.pop(); pts.push(top.pt); wallEdit.hover=null; drawWallEdit();
+      wMsg('放回了一个点（链上 '+pts.length+' 个点）｜ 回车 / Esc = 结束这条线'); return true; }
+    drawRedo.length=0;
+    if(pts.length){ wMsg('正在画线：先回车 / Esc 结束这条线，再重做上一步', true); return true; }   // 不走全局重做：它会把这条没收口的链作废
+    return false;
+  }
+  if(!pts.length) return false;
+  const pt=pts.pop(); drawRedo.push({arr:pts, after:JSON.stringify(pts), pt});
+  wallEdit.hover=null; drawWallEdit();
+  wMsg(pts.length ? '撤掉了上一个点（还剩 '+pts.length+' 个）｜ '+(k==='⌘' ? '⌘⇧Z' : 'Ctrl+Shift+Z')+' 放回来'
+                  : '这条线的点都撤掉了 ｜ 再按 '+k+'Z = 撤销上一步');
+  return true;
+}
+function undoKey(){ if(drawChainStep(false)) return; undoStep(); }
+function redoKey(){ if(drawChainStep(true)) return; redoStep(); }
 /* 死步：环顶那份快照与当前状态一模一样 = 那次动作其实什么都没改
    （在旋转框里重打同一个数字、按「删除」但什么都没选中）。留着它的后果是
    「撤销按钮亮着、按下去什么都没发生」，而真正的撤销要多按一次（bug 猎 #44）。
@@ -6505,10 +6532,14 @@ function build2D(){
   for(const f of effFixed()){
     if(CALIB && f.noCal) continue;   // 新增厨房设备等不进校准视图
     const structural = f.fill==='#0c0d0f' || f.fill==='#15171a';
-    const pg=el('polygon',{points:f.poly.map(p=>ptx(p).join(',')).join(' '), fill:(CALIB&&!structural)?'none':f.fill, stroke:(CALIB&&!structural)?'#9aa0a8':'#41464e','stroke-width':1},root);
+    /* S29-16：没给填充色的「台面」块（示例户型的厨房）以前把 undefined 原样交给 fill → 浏览器缺省的纯黑：和墙同色、块名字 3.5:1，
+       3D 里却是浅色石英台面。现在按台面材质取色（与 3D 同一张表 runTopHex，跟着「台面」外观换）；块名字色按底色挑（labelInkOn，
+       S28-36 给家具名定的同一条规则）。calib 不走这里（那里非结构块画空心框、字照旧） */
+    const fillC = CALIB ? null : (f.fill || (f.name==='台面' ? runTopHex((DOC.kitchenLook||{}).top) : null));
+    const pg=el('polygon',{points:f.poly.map(p=>ptx(p).join(',')).join(' '), fill:(CALIB&&!structural)?'none':(fillC||f.fill), stroke:(CALIB&&!structural)?'#9aa0a8':'#41464e','stroke-width':1},root);
     if(f.name){ const c=f.poly.reduce((a,p)=>[a[0]+p[0]/f.poly.length,a[1]+p[1]/f.poly.length],[0,0]);
       const t=el('text',{x:c[0]*S,y:c[1]*S+3,class:'dimlabel','font-size':9},root); t.textContent=f.name;
-      if(!CALIB) blockLabel(t, pg, c); }
+      if(!CALIB){ blockLabel(t, pg, c); t.style.fill=labelInkOn(fillC || '#000000').fill; } }
   }
   // 中岛 / 内部示意墙：都走 planOf（随文档走）；中岛只属于带 isl 的户型
   if(ISL()){
@@ -7178,7 +7209,10 @@ const FX_SPAN={vanity:[0,2.79], counter:[0,2.59], basin:[0,2.63], toilet:[0,2.55
 let _fixObs=null, _fixObsKey='';
 function fixedObstacles(){
   if(CALIB) return [];
-  let key=''; try{ key=JSON.stringify([DOC.fixtures, DOC.runs, DOC.level||'', PLAN_ID, DOC.kitchenLook||null, CEIL_H]); }catch(e){ return []; }
+  /* S29-10：缓存键要含这些障碍的全部输入 —— 结构块与隐藏表（台面块、它带出来的吊柜）、墙与窗（吊柜沿哪面墙、挡窗跳段）、
+     户型自带的厨房 / 中岛（DOC.plan）。以前只有洁具 / 台面柜 / 层 / 户型 / 外观 / 层高：设了吊柜再把台面删掉，吊柜障碍还留在原处 */
+  let key=''; try{ key=JSON.stringify([DOC.fixtures, DOC.runs, DOC.level||'', PLAN_ID, DOC.kitchenLook||null, CEIL_H,
+    DOC.solids, DOC.hidden, DOC.walls, DOC.windows, planOf('kitchen')||null, planOf('isl')||null]); }catch(e){ return []; }
   if(_fixObs && key===_fixObsKey) return _fixObs;
   const out=[];
   for(const f of effFixtures()){
@@ -7186,6 +7220,9 @@ function fixedObstacles(){
     const w=f.x2-f.x1, d=f.y2-f.y1; if(!(w>0.01 && d>0.01)) continue;
     out.push({poly:GEO_PTS.obbCorners((f.x1+f.x2)/2, (f.y1+f.y2)/2, w, d, f.rot||0), z0:sp[0], z1:sp[1], counter:f.t==='counter'||f.t==='basin'||f.t==='vanity'});
   }
+  /* S29-10：叫「台面」的结构块（示例户型的厨房）也是固定构件：3D 里它是柜体 + 台面（顶面 2.95ft），沙发压上去要红；
+     标 counter = 椅子 / 凳子塞进台面下不算（与台面柜同一条规则）。以前不收：KIVIK 摆在台面上照样白框 */
+  for(const f of counterSolids()) out.push({poly:f.poly.map(p=>[p[0], p[1]]), z0:0, z1:2.95, counter:true});
   for(const pr of kitchenPseudoRuns()){ const UP=upperPieces(pr); for(const pc of UP.pieces) out.push({poly:[pc.a, pc.b, [pc.b[0]+pc.n[0]*UPPER_D, pc.b[1]+pc.n[1]*UPPER_D], [pc.a[0]+pc.n[0]*UPPER_D, pc.a[1]+pc.n[1]*UPPER_D]], z0:UP.y0, z1:UP.y1, counter:false}); }   // UX N02
   for(const r of effRuns()){
     const z1=Math.max(r.h||0, (r.topH||2.95)+0.05), path=r.path||[];
@@ -7942,10 +7979,10 @@ window.addEventListener('keydown', ev=>{
      提交式控件（数字 / 颜色 / 滑块）里它必须是全局撤销（bug 猎 #45） */
   const typing = undoKeyBlocked(ev.target);
   if(!typing && (ev.metaKey||ev.ctrlKey) && ev.key.toLowerCase()==='z'){
-    ev.preventDefault(); if(ev.shiftKey) redoStep(); else undoStep(); return;
+    ev.preventDefault(); if(ev.shiftKey) redoKey(); else undoKey(); return;   // S29-09：画线中先撤 / 放回一个点
   }
   if(!typing && (ev.metaKey||ev.ctrlKey) && ev.key.toLowerCase()==='y'){
-    ev.preventDefault(); redoStep(); return;
+    ev.preventDefault(); redoKey(); return;
   }
   if(lvMove && !['INPUT','SELECT','TEXTAREA'].includes(tag)){   // S17b：移动这一层
     if(ev.key==='Escape'){ setLvMove(false); ev.preventDefault(); return; }
@@ -8023,11 +8060,15 @@ window.addEventListener('keydown', ev=>{
       if(drag && drag.mode==='fxMove'){ const f=selFixture(); if(f) Object.assign(f, drag.o); drag=null; build2D(); return; }
       if(drag && drag.mode==='stMove'){ const st=selStair(); if(st) st.path=drag.orig.map(p=>[p[0],p[1]]); drag=null; build2D(); return; }
       if(drag && drag.mode==='olMove'){ const o=selOutlet(); if(o){ for(const k of Object.keys(drag.o)){ if(drag.o[k]===undefined) delete o[k]; else o[k]=drag.o[k]; } } drag=null; build2D(); return; }
-      if(wallEdit.drawPts.length){ wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit(); }
+      /* S29-09：正在画的线 = 收口（够成形就留下：墙 ≥ 2 个点、柱 ≥ 3、台面 / 楼梯 ≥ 2，和点「完成 Esc」一样；一步撤销），
+         不成形（只点了一个点）才作废。以前一律作废：描一整圈外墙差最后一下时按 Esc，整条链静默丢掉 */
+      if(wallEdit.drawPts.length){
+        if(!commitPendingDraw()){ const n=wallEdit.drawPts.length; wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit();
+          wMsg('只点了 '+n+' 个点，还不成形 —— 这条线取消了'); } }
       else if(wallEdit.sel && wallEdit.sel.kind==='face'){ wallEdit.sel={kind:'room', id:wallEdit.sel.room}; drawWallEdit(); updateWallBarFromSel(); }   // S26b：墙面 → 房间 → 全不选
       else if(wallEdit.sel){ wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel(); }
       else if(wallEdit.tool!=='select' && wallEdit.tool!=='deco'){ const b=document.querySelector('#'+(wallEdit.area==='deco'?'decoToolSeg':'wtoolSeg')+' button[data-t="'+(wallEdit.area==='deco'?'deco':'select')+'"]'); if(b) b.click(); }
-      else setWallEdit(false);   // F1：一层一层退——取消正在画的 → 取消选中 → 回到「选择」→ 再按一次 = 完成（按钮上写着 Esc）
+      else setWallEdit(false);   // F1：一层一层退——收口正在画的（S29-09，不成形才作废）→ 取消选中 → 回到「选择」→ 再按一次 = 完成（按钮上写着 Esc）
       return;
     }
     if(ev.key.startsWith('Arrow') && wallEdit.sel){
@@ -8081,7 +8122,7 @@ window.addEventListener('keydown', ev=>{
         geoChanged(); updateWallBarFromSel(); wMsg('旋转 '+v+'°（R = 15°，[ ] = 1°）'); }
       ev.preventDefault(); return;
     }
-    if(ev.key==='Backspace' && wallEdit.drawPts.length){ wallEdit.drawPts.pop(); wallEdit.hover=null; drawWallEdit(); ev.preventDefault(); return; }
+    if(ev.key==='Backspace' && wallEdit.drawPts.length){ drawChainStep(false); ev.preventDefault(); return; }   // S29-09：与 Ctrl/⌘+Z 同一条路（撤掉的点 Ctrl/⌘+Shift+Z 放得回来）
     if(ev.key==='Enter'){
       /* S28-40：焦点停在按钮（房间行 / 材质行 / 材质格子 / ⋯ / 文件 ▾ / 完成 …）上、又没有正在画的线 → 回车归按钮（浏览器照常激活）。
          以前对任何焦点都 preventDefault：键盘用户在装修 / 改户型的 2D 里按回车什么都不发生（空格可以、3D 里也可以）。
@@ -8103,7 +8144,7 @@ window.addEventListener('keydown', ev=>{
        消失，而 3D 里那堵墙还立着）。用户看不见被改的东西 = 零反馈（R10 红线）。
        所以非 2D 视图里编辑快捷键不作用于构件，其余按键落到下面的家具快捷键分支：
        3D 里选中的家具照常可删、可转。 */
-    if(ev.key==='Escape'){ if(!wallEdit.sel && !wallEdit.drawPts.length){ setWallEdit(false); return; } wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI(); return; }
+    if(ev.key==='Escape'){ if(!wallEdit.sel && !wallEdit.drawPts.length){ setWallEdit(false); return; } commitPendingDraw(); wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI(); return; }   // S29-09：2D 里没收口的链带到 3D，Esc 同样先收口
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
   // 焦点在按钮上不该挡住家具快捷键（与墙体编辑模式同一口径：见上面那句「按钮焦点不挡编辑快捷键」）。
@@ -9902,7 +9943,7 @@ function updateWallBarFromSel_(){
   }
   if(wallEdit.tool==='stair'){
     $('#stInfo').textContent = '层间高差 '+Math.round(stairRiseFor()*30.48)+'cm';
-    if(!wallEdit.drawPts.length) wMsg('楼梯：点起步处 → 拐角（可选，最多两个，自动取直角）→ 末点再点一次或回车结束 ｜ 拐角处是方形平台；拐两次、中间那段一个梯宽 = 双跑楼梯 · 上一层楼板会在楼梯处开洞');
+    if(!wallEdit.drawPts.length) wMsg('楼梯：点起步处 → 拐角（可选，最多两个，自动取直角）→ 末点再点一次 / 回车 / Esc 结束 ｜ 拐角处是方形平台；拐两次、中间那段一个梯宽 = 双跑楼梯 · 上一层楼板会在楼梯处开洞');
     ctxOn('#outletCtl', false); ctxOn('#doorCtl', false); ctxOn('#winCtl', false); ctxOn('#roomCtl', false);
     return;
   }
@@ -10057,8 +10098,8 @@ function updateWallBarFromSel_(){
     wMsg((srcU(s.id)?'自己加的柱子 / 墙块':'原有的柱子 / 墙块')+' ｜ 拖圆点=移顶点 · 拖黄方块=插入顶点 · Alt+点顶点=删顶点 · Delete=删除');
   } else if(s && s.kind==='face'){ const F=selFace(); wMsg('墙面 · '+(F ? roomFallbackName(F.r)+' '+faceName(F.r,F.a,F.b) : '')+' ｜ 右边换墙面 / 墙砖 · Esc = 回到房间');   // UX M09
   } else if(s && s.kind==='kitchen'){ wMsg('厨房（户型自带） ｜ 右边换柜门颜色和台面 · Esc = 取消选中');
-  } else wMsg(wallEdit.tool==='wall'?'连续点击画墙（磁吸端点 / 墙线，放大后更精密；Shift = 锁 0° / 45° / 90°，Alt = 不吸附）；双击 / 回车 / 再点末点 = 结束；Backspace = 撤掉上一个点':
-              wallEdit.tool==='poly'?'连续点击放顶点；点回起点 / 双击 / 回车 = 闭合；Esc 取消':wallEdit.tool==='door'?'点门洞 / 开口放门；点在实墙上 = 先开一个 80cm 的门洞再放门（会让开接过来的墙）；点已有的门 = 选中（换平开 / 双开 / 推拉、铰链侧、开向）':'悬停会亮出墙体；点击选中（含门扇），拖空白平移，滚轮缩放');
+  } else wMsg(wallEdit.tool==='wall'?'连续点击画墙（磁吸端点 / 墙线，放大后更精密；Shift = 锁 0° / 45° / 90°，Alt = 不吸附）；双击 / 回车 / Esc / 再点末点 = 结束；Backspace 或 '+modKey()+'Z = 撤掉上一个点':
+              wallEdit.tool==='poly'?'连续点击放顶点；点回起点 / 双击 / 回车 / Esc = 闭合（不到 3 个点按 Esc = 取消）；Backspace 或 '+modKey()+'Z 撤一个点':wallEdit.tool==='door'?'点门洞 / 开口放门；点在实墙上 = 先开一个 80cm 的门洞再放门（会让开接过来的墙）；点已有的门 = 选中（换平开 / 双开 / 推拉、铰链侧、开向）':'悬停会亮出墙体；点击选中（含门扇），拖空白平移，滚轮缩放');
 }
 /* ── E24：数值改选中这段的长度 + 按已知长度重标定整图 ─────────────────
    导入的户型（DXF/PDF/描图）尺度来自图纸本身：$INSUNITS 缺失、PDF 比例猜错、
@@ -10273,11 +10314,14 @@ function applyDrawWallChain(){ pushUndo('drawChain', true);
   wallEdit.drawPts=[]; wallEdit.hover=null;
   if(added){ geoChanged(); wMsg('已添加 '+added+' 段墙'); } else drawWallEdit();
 }
-/* QA Q01：手上正在画的东西，在换工具 / 点「完成」/ 换分区时先提交（以前整条没收口的墙链被 invalidateEditLayer 静默丢掉，撤销也找不回） */
+/* QA Q01：手上正在画的东西，在换工具 / 点「完成」/ 换分区时先提交（以前整条没收口的墙链被 invalidateEditLayer 静默丢掉，撤销也找不回）。
+   S29-09：Esc 也走这里；四个画线工具一个口径（S23 的回车就是这四个）—— 台面 / 楼梯 ≥ 2 个点同样收口，不成形才返回 false */
 function commitPendingDraw(){
   if(!wallEdit.on || !wallEdit.drawPts || !wallEdit.drawPts.length) return false;
   if(wallEdit.tool==='wall' && wallEdit.drawPts.length>=2){ applyDrawWallChain(); return true; }
   if(wallEdit.tool==='poly' && wallEdit.drawPts.length>=3){ closeDrawPoly(); return true; }
+  if(wallEdit.tool==='run' && wallEdit.drawPts.length>=2){ closeDrawRun(); return true; }
+  if(wallEdit.tool==='stair' && wallEdit.drawPts.length>=2){ closeDrawStair(); return true; }
   return false;
 }
 function closeDrawPoly(){ pushUndo('polyClose', true);
@@ -10605,7 +10649,7 @@ function wallEditDown(ev){
     pts.push(p);
     if(pts.length>=4){ closeDrawStair(); return; }      // 最多 4 个点（U 形）
     drawWallEdit();
-    wMsg('楼梯：已点 '+pts.length+' 个点 ｜ 继续点拐角（L / U 形，拐角自动取直角）· 再点末点或回车 = 结束 · Backspace 撤一个点 · Esc 取消');
+    wMsg('楼梯：已点 '+pts.length+' 个点 ｜ 继续点拐角（L / U 形，拐角自动取直角）· 再点末点 / 回车 / Esc = 结束 · Backspace 或 '+modKey()+'Z 撤一个点');
     return;
   }
   if(wallEdit.tool==='outlet'){
@@ -10654,7 +10698,7 @@ function wallEditDown(ev){
       if(Math.hypot(p[0]-last[0],p[1]-last[1])<rFin){ closeDrawRun(); return; }
     }
     pts.push(p); drawWallEdit();
-    wMsg('台面：沿墙点下一个转折点（再点末点结束）· 选中后可放模块');
+    wMsg('台面：沿墙点下一个转折点（再点末点 / 回车 / Esc = 结束）· Backspace 或 '+modKey()+'Z 撤一个点 · 选中后可放模块');
     return;
   }
   if(wallEdit.tool==='wall' || wallEdit.tool==='poly'){
@@ -10979,21 +11023,28 @@ function fpFaceDir(fx,fz){
   return dir.lengthSq()<0.04 ? new THREE.Vector3(0,0,-1) : dir.normalize();
 }
 /* 站内「往哪看」：沿 24 个方向打射线，取未被墙挡住最长的那个 = 沿最长视线望向房间。
-   比「背离最近墙」读得好：后者在窄户型里会正对着一堵墙。 */
+   比「背离最近墙」读得好：后者在窄户型里会正对着一堵墙。
+   S29-08：射线方向是单位向量，t 就是英尺 —— 以前判据写成 t<1，24 个方向全停在初值 40、并列取第一个 = 恒朝 +z，
+   S28-06 的室内首帧取景和「拍效果图」的自动转向都没生效。打不到实墙 / 细墙的方向（穿过窗 / 门洞看出去）按地板包围盒对角线算；
+   并列（差不到 1e-9ft）取第一个 */
 function fpLookOut(fx,fz){
   const walls=effWalls().filter(s=>s.t==='w'||s.t==='i');
+  let cap=40;
+  { const fp=floorPts()||[]; let x0=Infinity, z0=Infinity, x1=-Infinity, z1=-Infinity;
+    for(const q of fp){ if(q[0]<x0) x0=q[0]; if(q[1]<z0) z0=q[1]; if(q[0]>x1) x1=q[0]; if(q[1]>z1) z1=q[1]; }
+    const dg=Math.hypot(x1-x0, z1-z0); if(Number.isFinite(dg) && dg>0) cap=dg; }
   let bestD=-1, best=null;
   for(let k=0;k<24;k++){
     const a=k/24*Math.PI*2, dx=Math.sin(a), dz=Math.cos(a);
-    let d=40;
+    let d=cap;
     for(const s of walls){
       const ex=s.x2-s.x1, ey=s.y2-s.y1;
       const det=-dx*ey+ex*dz; if(Math.abs(det)<1e-9) continue;
       const A=s.x1-fx, B=s.y1-fz;
       const t=(-A*ey+ex*B)/det, u=(dx*B-A*dz)/det;
-      if(t>0.05&&t<1&&u>=0&&u<=1&&t<d) d=t;
+      if(t>0.05&&u>=0&&u<=1&&t<d) d=t;
     }
-    if(d>bestD){ bestD=d; best=new THREE.Vector3(dx,0,dz); }
+    if(d>bestD+1e-9){ bestD=d; best=new THREE.Vector3(dx,0,dz); }
   }
   return best || fpFaceDir(fx,fz);
 }
@@ -13282,7 +13333,7 @@ function buildLevelStatic(scene, lv, holes, lowest){
   // 公开文件里）。现在它们是 plan 数据、随 ProjectDoc 走，导入到别的机器也能还原。
   const matCab = new THREE.MeshPhysicalMaterial({map:grayOakTexture(), normalMap:normalFromTexture(grayOakTexture(),0.7),
     color:0xffffff, roughness:.52, clearcoat:.28, clearcoatRoughness:.30, envMapIntensity:.55});
-  const matTop = new THREE.MeshPhysicalMaterial({map:quartzTexture(), color:0xe9e7e2, roughness:.18, metalness:.02,
+  const matTop = new THREE.MeshPhysicalMaterial({map:quartzTexture(), color:parseInt(runTopHex('').slice(1),16), roughness:.18, metalness:.02,   // S29-16：与 2D 台面块同一张表
     clearcoat:.5, clearcoatRoughness:.10, envMapIntensity:.8});
   const matSteel = new THREE.MeshStandardMaterial({color:0xc9ccd0, roughness:.38, metalness:1.0,
     roughnessMap:brushedSteelTexture(), envMapIntensity:1.0});   // 真不锈钢：全金属+拉丝
@@ -13297,8 +13348,9 @@ function buildLevelStatic(scene, lv, holes, lowest){
       : {color:new THREE.Color(r.door).convertSRGBToLinear(), roughness:.5, clearcoat:.2, clearcoatRoughness:.4, envMapIntensity:.45});
     return (_runMats[k]=m); };
   const runTopMat=(r)=>{ if(!r.top) return matTop; const k='t'+r.top; if(_runMats[k]) return _runMats[k];
-    const P={quartzWhite:{map:quartzTexture(), color:0xf7f6f2, roughness:.15, clearcoat:.5}, marble:{map:quartzTexture(), color:0xf0efec, roughness:.12, clearcoat:.6},
-      blackMatte:{color:0x262628, roughness:.7}, concrete:{color:0x9a9894, roughness:.85}, wood:{map:woodSpecies('oak'), color:0xd9b98f, roughness:.45, clearcoat:.3}, steel:{color:0xc9ccd2, roughness:.25, metalness:.85}}[r.top]||{color:0xe9e7e2};
+    const P={quartzWhite:{map:quartzTexture(), roughness:.15, clearcoat:.5}, marble:{map:quartzTexture(), roughness:.12, clearcoat:.6},
+      blackMatte:{roughness:.7}, concrete:{roughness:.85}, wood:{map:woodSpecies('oak'), roughness:.45, clearcoat:.3}, steel:{roughness:.25, metalness:.85}}[r.top]||{};
+    P.color=parseInt(runTopHex(r.top).slice(1),16);   // S29-16：颜色与 2D 台面块同一张表（认不出的材质名两边都回到缺省石英色）
     return (_runMats[k]=new THREE.MeshPhysicalMaterial(P)); };
   const mSeamR=new THREE.MeshStandardMaterial({color:0x111111, transparent:true, opacity:.45, roughness:.9});
   const mPull0=new THREE.MeshStandardMaterial({color:0xb9bcc2, roughness:.25, metalness:.9});
@@ -16595,9 +16647,12 @@ MODELS['orfjall'] = (C) => {
 };
 MODELS['idasen-desk'] = (C) => {
   const cm=C.cm, W=C.w, D=C.d, H=C.h;
-  const frame = C.M(C.col, {rough:.48, metal:.35});                 // 黑色粉末喷涂钢架
-  const frameL= C.M(C.col.clone().multiplyScalar(1.35), {rough:.44, metal:.42});  // 升降内管略浅
-  const top   = C.M(C.col2 || C.col, {rough:.55, clear:.18, clearRough:.5});
+  /* S29-13：台面读 color、框架读 color2（条目名「黑色/深灰」「棕色/深灰」= 台面 / 框架，2D 图例按 color 画的就是台面）。
+     以前反了：棕色款渲成深灰台面配棕色钢架。棕色款台面带木纹（实拍 v0 是梣木纹贴面，条目 wood:'walnut'）；黑色款不带（木纹压在近黑色上渲成深棕木） */
+  const fc    = C.col2 || C.col;
+  const frame = C.M(fc, {rough:.48, metal:.35});                    // 深灰粉末喷涂钢架
+  const frameL= C.M(fc.clone().multiplyScalar(1.35), {rough:.44, metal:.42});     // 升降内管略浅
+  const top   = C.M(C.col, Object.assign({rough:.55, clear:.18, clearRough:.5}, C.spec.wood ? {wood:C.spec.wood} : {}));   // 木纹跟条目的 wood 走（棕色款 = walnut；黑色款不给，压不出纹）
   const foot  = C.M(0x1b1c1f, {rough:.75});
   const TT=cm(2.5), yTop=H-TT;
   // 台面（三聚氰胺贴面刨花板，四边直角略倒圆）
@@ -16611,7 +16666,9 @@ MODELS['idasen-desk'] = (C) => {
     // 立柱：外管（下）+ 内管（上），做出两级伸缩的层次
     const colH = yTop - cm(5.6);
     C.rb(cm(9.0), colH*0.58, cm(9.0), cm(0.5), frame,  x, cm(5.6), 0, 2);
-    C.rb(cm(7.2), colH*0.50, cm(7.2), cm(0.5), frameL, x, cm(5.6)+colH*0.55, 0, 2);
+    // S29-13 目检：内管以前高 colH × 0.5，顶到 73.7cm、从桌面上冒出 0.7cm 的方块；收到上部 T 形托板的底面为止
+    const inY0 = cm(5.6)+colH*0.55;
+    C.rb(cm(7.2), yTop-cm(4.2)-inY0, cm(7.2), cm(0.5), frameL, x, inY0, 0, 2);
     // 上部 T 形托板
     C.rb(cm(6.0), cm(4.2), cm(46), cm(0.5), frame, x, yTop-cm(4.2), 0, 2);
   }
@@ -19316,7 +19373,7 @@ MODELS['stall'] = (C) => {
   C.rb(cm(97), cm(2), cm(16), cm(0.5), M1, 0, cm(88), 0, 3);
   // 2 竖梃 + 中横档
   for(const dx of [-46.5,46.5]) C.rb(cm(3), cm(80), cm(15), cm(0.4), M1, cm(dx), cm(8), 0, 2);
-  C.rb(cm(90), cm(3), cm(2), M1, 0, cm(43.5), cm(7.5), 2);
+  C.rb(cm(90), cm(3), cm(2), cm(0.4), M1, 0, cm(43.5), cm(7.5), 2);   // S29-15 同类：以前少传圆角参数，材质落进圆角位置 → 顶点全是 NaN、材质 = 0（research/17 S28-70）
   // 背板
   C.box(cm(96), cm(80), cm(1), M1, 0, cm(8), -cm(7.5));
   // 4 门 43×39/36 凸 2.25 + 黑缺口拉手
@@ -20674,10 +20731,14 @@ MODELS['kiddiecouch'] = (C) => {
   // 三角靠背垫 ×2：截面在 z-y 面（'zy' 沿 x 拉伸，world z=-px）。
   // 01_main/13_side 实拍：前立面竖直（顶前角大圆角），顶窄带微后仰，斜面在背面落到座面。
   // 顶高 57.6+倒角0.8 = 58.4 正好 spec 总高；底边 30.4 陷进座面（顶 30.5）无 z-fighting。
-  const prof=[[-30.5,30.4],[-30.5,55.6],[-30.74,56.5],[-31.4,57.16],[-32.3,57.4],
-              [-35.5,57.6],[-40.8,30.4]].map(p=>[cm(p[0]),cm(p[1])]);
-  C.ext(prof, cm(32.5), vel, -cm(33.6), 0, 0, 'zy', cm(0.8));
-  C.ext(prof, cm(32.5), vel, +cm(1.1), 0, 0, 'zy', cm(0.8));
+  // S29-14：靠背在后（−z，2D 图例的深色条也画在 −d/2）—— world z = −px，所以 px 取正：竖直的前立面在 z=−30.5、斜面落到后沿 z=−40.8。
+  // 以前 px 取了负值，两块靠背建在前沿（全目录座椅里只有它高处 z 质心为正）
+  const prof=[[30.5,30.4],[30.5,55.6],[30.74,56.5],[31.4,57.16],[32.3,57.4],
+              [35.5,57.6],[40.8,30.4]].map(p=>[cm(p[0]),cm(p[1])]);
+  // S29-14 目检：每块靠背以前只有 32.5cm 宽、两块都挤在中缝两侧（占一块坐垫宽的 39%）。官方尺寸图 02_measurements 与实拍 01_main
+  // 在靠背前立面那个深度上量：靠背 ≈ 坐垫宽的 3/4（左 409/545px、右 490/648px），各自居中在自己那块坐垫上 → 63cm
+  const pw=cm(63);
+  for(const sx of [-1,1]) C.ext(prof, pw, vel, sx*cm(42.55)-pw/2, 0, 0, 'zy', cm(0.8));
   // 水平重心归零
   C.g.updateMatrixWorld(true);
   const bb=new T.Box3().setFromObject(C.g), off=new T.Vector3(); bb.getCenter(off);
@@ -21990,13 +22051,17 @@ MODELS['micro-mini'] = (C) => {
   const boot=new T.Mesh(new T.CylinderGeometry(cm(2.3),cm(2.6),cm(3),22),dark);
   boot.position.set(cm(9),cm(15.2),0); boot.castShadow=boot.receiveShadow=true; C.g.add(boot);
   // —— 泪滴形踏板（前宽后窄，顶面 11.9）
-  const dk=[[13.5,0],[13,2.8],[11.5,4.6],[9,5.7],[2,5.4],[-4,5.1],[-9,4.4],[-14,3.6],[-17.5,2.2],[-18.8,0],[-17.5,-2.2],[-14,-3.6],[-9,-4.4],[-4,-5.1],[2,-5.4],[9,-5.7],[11.5,-4.6],[13,-2.8],[9,-5.7],[2,-5.4],[-4,-5.1],[-9,-4.4],[-14,-3.6],[-17.5,-2.2]].map(p=>new T.Vector3(p[0],p[1],0));
+  // S29-15：C.ext 读的是 p[0] / p[1]（[x, y] 数组，单位 ft）—— 以前 map 成了 Vector3（p[0] / p[1] 都是 undefined）、也没过 cm()：
+  // 形状塌成一个点，踏板整块不见（finite 门禁抓不到：顶点都是 0，不是 NaN）。轮廓尾巴上还重复绕了一遍下沿（6 个点），一起去掉
+  const dk=[[13.5,0],[13,2.8],[11.5,4.6],[9,5.7],[2,5.4],[-4,5.1],[-9,4.4],[-14,3.6],[-17.5,2.2],[-18.8,0],[-17.5,-2.2],[-14,-3.6],[-9,-4.4],[-4,-5.1],[2,-5.4],[9,-5.7],[11.5,-4.6],[13,-2.8]].map(p=>[cm(p[0]),cm(p[1])]);
   C.ext(dk, cm(1.8), colm, cm(0),cm(11.9),0, 'xz');
   // 后刹车脚踏（深色，叠在后轮上）
   C.box(cm(5.5),cm(1),cm(8),dark, cm(-14.5),cm(11.9),0);
-  // 后轮刹车护罩（弧形 C 形，顶过轮面）
-  const fa=[]; for(let i=0;i<=10;i++){ const a=(155-i*130/10)*Math.PI/180; fa.push(new T.Vector3(4.9*Math.cos(a),4.9*Math.sin(a),0)); }
-  for(let i=0;i<=10;i++){ const a=(25+i*130/10)*Math.PI/180; fa.push(new T.Vector3(3.4*Math.cos(a),3.4*Math.sin(a),0)); }
+  // 后轮刹车护罩（弧形 C 形，顶过轮面）—— S29-15：同上，点要是 [cm(x), cm(y)]。
+  // 修好之后目检（正交侧视放大）：内径 3.4 < 后轮半径 4 → 护罩插进轮子；外径 4.9 → 顶在 8.9，离踏板底（10.1）还差 1.2cm，后轮整组悬空。
+  // 改成内径 4.3（离胎面 3mm）、外径 6.1（顶面正好贴到踏板底）：护罩把后轮挂在踏板下面
+  const fa=[]; for(let i=0;i<=10;i++){ const a=(155-i*130/10)*Math.PI/180; fa.push([cm(6.1*Math.cos(a)), cm(6.1*Math.sin(a))]); }
+  for(let i=0;i<=10;i++){ const a=(25+i*130/10)*Math.PI/180; fa.push([cm(4.3*Math.cos(a)), cm(4.3*Math.sin(a))]); }
   C.ext(fa, cm(8.6), dark, cm(-12),cm(4),-cm(4.3));
   // —— 立杆：下段彩 + 黑折叠夹 + 上段铝
   C.tube(cm(29),cm(1.6),colm, cm(9),cm(24.5),0,'y');
@@ -24863,15 +24928,15 @@ const INPUT_MAP=[
   {g:'选中的东西', k:['Ctrl/⌘+D'], a:'复制一份（原地错开一点）'},
   {g:'选中的东西', k:['Ctrl/⌘+C','Ctrl/⌘+V'], a:'复制 / 粘贴：粘到视图中心附近放得下的地方；可以先切到另一层、另一套方案、另一份户型再粘（Ctrl/⌘+X = 剪切）'},
   {g:'选中的东西', k:['Delete'], a:'删除（墙上的窗 = 墙封回去）'},
-  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的作废 → 取消选中'},
+  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下，只点了一个点 = 取消）→ 取消选中'},
   {g:'鼠标', k:['左键'], a:'选 / 拖动 / 画；拖空白 = 平移（平面图）· 绕着转（俯瞰）· 转头（室内）'},
   {g:'鼠标', k:['Shift+点'], a:'加选 / 减选（按着 Shift 拖 = 锁横竖挪）'},
   {g:'鼠标', k:['Shift+拖空白'], a:'框选（平面图）'},
   {g:'修饰键', k:['Shift'], a:'约束：拖家具锁横 / 竖 · 画墙 / 拖墙端点锁 0° / 45° / 90° · 旋转手柄 15° 一格 · 量尺寸锁横 / 竖'},
   {g:'修饰键', k:['Alt'], a:'不吸附：贴墙、端点 / 墙线、中点吸附全关 · 旋转手柄自由角度（Alt+点柱子的顶点 = 删掉它）· 装修的「选择」工具里按住 Alt = 临时吸管'},
-  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter'], a:'结束（双击 / 再点一下最后那个点也行）'},
-  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace'], a:'撤掉上一个点'},
-  {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销'},
+  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter','Esc'], a:'结束这条线（双击 / 再点一下最后那个点也行；柱要 ≥ 3 个点）'},
+  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace','Ctrl/⌘+Z'], a:'撤掉上一个点（Ctrl/⌘+Shift+Z 放回来）；点都撤完了再按 = 撤销上一步'},
+  {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销（画线中 = 撤掉上一个点）'},
   {g:'命令', k:['Ctrl/⌘+Shift+Z'], a:'重做（Ctrl/⌘+Y 也行）'},
   {g:'帮助', k:['?'], a:'打开 / 关闭这张表'},
 ];
@@ -25341,8 +25406,8 @@ $('#zoomOut').onclick=()=>zoomBy(1.25);
 $('#zoomFit').onclick=()=>frameAll();
 $('#btnMeasClr').onclick=()=>{ $('#btnMeasClr').blur(); measClear(); };
 /* E23 撤销/重做按钮 */
-$('#btnUndo').onclick=()=>{ $('#btnUndo').blur(); undoStep(); };
-$('#btnRedo').onclick=()=>{ $('#btnRedo').blur(); redoStep(); };
+$('#btnUndo').onclick=()=>{ $('#btnUndo').blur(); undoKey(); };   // S29-09：与 Ctrl/⌘+Z 同一口径（画线中 = 撤掉上一个点）
+$('#btnRedo').onclick=()=>{ $('#btnRedo').blur(); redoKey(); };
 updateUndoUI();
 /* 墙体编辑 */
 /* F1（facelift §6.1）：顶栏三分区。「改户型」= 结构（画墙 / 门窗 / 柱子 / 房间范围 / 楼梯 / 插座），「装修」= 外观（地板 / 墙色 / 窗帘 /
@@ -27318,6 +27383,11 @@ const MUNTINS=[['none','无'],['cross','田字'],['prairie','上部格'],['colon
 const CURTAIN_ICON_ORDER=[['','不挂'],['drape','落地帘'],['sheer','纱帘'],['drapeSheer','帘 + 纱'],['roller','卷帘'],['blindWood','木百叶'],['blindAlu','铝百叶'],['roman','罗马帘']];
 const BLIND_COLORS={blindWood:[['#f7f6f2','白'],['#b48a5a','原木'],['#5b3a24','胡桃']], blindAlu:[['#f2f2f0','白'],['#b8bcc0','银'],['#2b2b2d','黑']]};
 const RUN_PANELS=[['flat','平板'],['shaker','两格框'],['handleless','无把手']];
+/* S29-16：台面材质的颜色只有这一张表 —— 3D 台面（runTopMat / 缺省石英 matTop）的材质色与 2D 里没给填充色的「台面」块用的是同一个数
+   （色板 RUN_TOPS 第三列是选择器里的色块，木纹那格另画）。函数声明：载入期第一次画 2D 时它就得在 */
+function runTopHex(top){
+  return ({'':'#e9e7e2', quartzWhite:'#f7f6f2', marble:'#f0efec', blackMatte:'#262628', concrete:'#9a9894', wood:'#d9b98f', steel:'#c9ccd2'})[top||''] || '#e9e7e2';
+}
 const RUN_TOPS=[['','石英（缺省）','#e9e7e2'],['quartzWhite','白色石英','#f4f3ef'],['marble','大理石纹','#ecebe7'],['blackMatte','黑色哑光','#2a2a2c'],['concrete','水泥灰','#9a9894'],['wood','实木','#b48a5a'],['steel','不锈钢','#c9ccd2']];
 const ICON_MISC={
   flat:'<rect x="8" y="2" width="14" height="26" rx="1"/>',
