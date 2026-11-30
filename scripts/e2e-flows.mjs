@@ -2458,7 +2458,7 @@ export const FLOWS = [
   {
     name: 's29c-draw-esc-undo',
     title:
-      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 复核第 1 轮：带着没收口的链按 2 进俯瞰，真 ⌘Z 仍只撤一个点、真点顶栏「重做」放回来、按 1 回平面图链还在；柱子 3 个点在一条直线上按 Esc = 取消 → 复核第 2 轮：俯瞰里真 Esc 收口 toast 说加了几段、2D 提示行不进 3D；重做环里有一步时放不下的楼梯真 Esc 不动两个环、toast 说放不下；链上有点时真点「重做」= 重做上一步、链还在；俯瞰里清单 ◎ 选中、真 Delete 删掉的家具第一下真 ⌘Z 就回来（撤销按时间顺序）→ 删户型',
+      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 复核第 1 轮：带着没收口的链按 2 进俯瞰，真 ⌘Z 仍只撤一个点、真点顶栏「重做」放回来、按 1 回平面图链还在；柱子 3 个点在一条直线上按 Esc = 取消 → 复核第 2 轮：俯瞰里真 Esc 收口 toast 说加了几段、2D 提示行不进 3D；重做环里有一步时放不下的楼梯真 Esc 不动两个环、toast 说放不下；链上有点时真点「重做」= 重做上一步、链还在；俯瞰里清单 ◎ 选中、真 Delete 删掉的家具第一下真 ⌘Z 就回来（撤销按时间顺序）→ 复核第 3 轮：墙链 1 个点真回车说「这条线取消了」、柱子真 Esc 收口后接着画真 Backspace ×3 删不到它、俯瞰里真 Backspace 撤一个点、放不下的 4 点楼梯真鼠标挪开不画第 5 段、台面「深」真键入 200 真点「完成」toast 说已按 120 cm → 删户型',
     run: async (t) => {
       await t.step('新建空白户型，进改户型 → 画墙工具');
       await ensureProTools(t);
@@ -2773,6 +2773,138 @@ export const FLOWS = [
       await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
       await t.key('Escape', 'Escape', 27);
       await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '只剩 1 个点：Esc = 取消');
+
+      await t.step(
+        '复核第 3 轮：改户型里墙链只点 1 个点按真回车 → 提示行说「这条线取消了」（不再停在「起点已定」）；柱子真 Esc 收口后接着画、真 Backspace ×3 删不到它；带着链按 2 进俯瞰、真 Backspace 撤一个点；按住 Alt 真点出放不下的 4 点楼梯 → 真鼠标挪开不画第 5 段；装修里台面「深」真键入 200 → 2 个点 → 真点「完成」→ toast 说已按 120 cm'
+      );
+      const altClick = async (fx, fy) => {
+        const q = await t.planPoint(fx, fy);
+        await t.mouse('mouseMoved', q.x, q.y, { modifiers: 1 });
+        await t.mouse('mousePressed', q.x, q.y, { button: 'left', buttons: 1, clickCount: 1, modifiers: 1 });
+        await t.mouse('mouseReleased', q.x, q.y, { button: 'left', buttons: 0, clickCount: 1, modifiers: 1 });
+      };
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='build'`, 5000, '进改户型');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      const j0 = await t.eval(st);
+      await altClick(X + 8, Y + 2);
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '链上 1 个点');
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '回车之后链清空');
+      const j1 = await t.eval(`Object.assign(${st}, {msg:document.querySelector('#wMsg').textContent})`);
+      t.assert(
+        's29c-r3-wall-one-point-enter-says',
+        j1.w === j0.w && j1.u === j0.u && !/起点已定/.test(j1.msg) && /这条线取消了/.test(j1.msg),
+        `1 个点真回车：墙 ${j0.w}→${j1.w} · 撤销环 ${j0.u}→${j1.u} · 提示「${j1.msg}」`
+      );
+
+      await t.click('#wtoolSeg button[data-t="poly"]');
+      await t.waitFor(`wallEdit.tool==='poly'`, 5000, 'tool=poly');
+      for (const [a, b] of [
+        [8, 2],
+        [10, 2],
+        [9, 3.5],
+      ])
+        await altClick(X + a, Y + b);
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '柱上 3 个点');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 收口');
+      const k0 = await t.eval(`Object.assign(${st}, {sel:!!(wallEdit.sel && wallEdit.sel.kind==='p')})`);
+      await altClick(X + 8, Y + 4.6);
+      await altClick(X + 10, Y + 4.6);
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '新链 2 个点');
+      for (let i = 0; i < 3; i++) await t.key('Backspace', 'Backspace', 8);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Backspace 撤空');
+      const k1 = await t.eval(st);
+      t.assert(
+        's29c-r3-backspace-keeps-closed-pillar',
+        k0.s === j1.s + 1 && k0.sel && k1.s === k0.s && k1.u === k0.u,
+        `柱子真 Esc 收口：柱 ${j1.s}→${k0.s}（选中=${k0.sel}）→ 新链 2 点 → 真 Backspace ×3：柱 ${k0.s}→${k1.s} · 撤销环 ${k0.u}→${k1.u}`
+      );
+
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      for (const [a, b] of [
+        [8, 5.4],
+        [10, 5.4],
+        [10, 6.6],
+      ])
+        await altClick(X + a, Y + b);
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
+      await t.key('Backspace', 'Backspace', 8);
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '俯瞰里 Backspace 撤掉一个点').catch(() => false); // 等不到也接着往下断言（读数里写清楚）
+      const m1 = await t.eval(
+        `Object.assign(${st}, {toast:(document.querySelector('#toast')||{}).textContent||'', sel:selected})`
+      );
+      t.assert(
+        's29c-r3-backspace-in-3d-pops-point',
+        m1.n === 2 && m1.w === k1.w && m1.u === k1.u && m1.sel === null && /点/.test(m1.toast),
+        `俯瞰里真 Backspace：链 3→${m1.n} · 墙 ${k1.w}→${m1.w} · 撤销环 ${k1.u}→${m1.u} · toast「${m1.toast}」`
+      );
+      await t.key('1', 'Digit1', 49);
+      await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
+      for (let i = 0; i < 4; i++) await t.key('Backspace', 'Backspace', 8); // 链上剩几个点都撤空（撤空之后再按：没选中 = 什么都不做）
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Backspace 撤空');
+
+      await t.click('#wtoolSeg button[data-t="stair"]');
+      await t.waitFor(`wallEdit.tool==='stair'`, 5000, 'tool=stair');
+      const s0 = await t.eval(`({st:effStairs().length, u:undoRing.length, r:redoRing.length})`);
+      for (const [a, b] of [
+        [2, 7.4],
+        [2, 7.8],
+        [4.6, 7.8],
+        [4.6, 7.4],
+      ])
+        await altClick(X + a, Y + b);
+      await t.waitFor(`wallEdit.drawPts.length===4`, 5000, '楼梯链上 4 个点（放不下，链留着）');
+      const off = await t.planPoint(X + 7, Y + 7.6);
+      await t.mouse('mouseMoved', off.x, off.y, { modifiers: 1 });
+      await t.mouse('mouseMoved', off.x + 6, off.y + 4, { modifiers: 1 });
+      const s1 = await t.eval(
+        `({n:wallEdit.drawPts.length, st:effStairs().length, u:undoRing.length, r:redoRing.length, hov:wallEdit.hover,
+           pv:(()=>{const e=document.querySelector('.stPreview'); return e ? e.getAttribute('points').trim().split(/\\s+/).length : 0;})(),
+           msg:document.querySelector('#wMsg').textContent,
+           doomed:!GEO_PTS.stairLayout(wallEdit.drawPts.map(p=>[FT2(p[0]),FT2(p[1])]), FT2((+document.querySelector('#stW').value||90)/30.48), stairRiseFor())})`
+      );
+      t.assert(
+        's29c-r3-stair-full-no-fifth-real-mouse',
+        s1.doomed &&
+          s1.n === 4 &&
+          s1.pv === 4 &&
+          s1.hov === null &&
+          s1.st === s0.st &&
+          s1.u === s0.u &&
+          s1.r === s0.r &&
+          /最多 4 个点：Backspace 撤掉一个再点/.test(s1.msg),
+        `放不下（判据确认=${s1.doomed}）的 4 点楼梯，真鼠标挪开：预览 ${s1.pv} 个点 · 悬停点 ${JSON.stringify(s1.hov)} · 楼梯 ${s0.st}→${s1.st} · 两个环不动=${s1.u === s0.u && s1.r === s0.r} · 提示「${s1.msg}」`
+      );
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc = 取消');
+
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '进入装修');
+      await t.click('#decoToolSeg button[data-t="run"]');
+      await t.waitFor(`wallEdit.tool==='run'`, 5000, 'tool=run');
+      await t.type('#runDepth', '200');
+      const r0 = await t.eval(`(DOC.runs||[]).length`);
+      await altClick(X + 8, Y + 8.2);
+      await altClick(X + 11, Y + 8.2);
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '台面链上 2 个点');
+      await t.click('#wDone');
+      await t.waitFor(`!wallEdit.on`, 5000, '点「完成」回摆家具');
+      const r1 = await t.eval(
+        `(()=>{const rs=DOC.runs||[], r=rs[rs.length-1]; return {n:rs.length, depth:r?Math.round(r.depth*30.48):null, toast:(document.querySelector('#toast')||{}).textContent||''};})()`
+      );
+      t.assert(
+        's29c-r3-run-clamp-toast-on-done',
+        r1.n === r0 + 1 && r1.depth === 120 && /已按 120 cm/.test(r1.toast),
+        `「深」真键入 200 → 2 个点 → 真点「完成」：台面 ${r0}→${r1.n}（深 ${r1.depth}cm）· toast「${r1.toast}」`
+      );
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '回到装修（下面「清除」从「完成」走）');
 
       await t.step('清除：删掉这份户型（两步）');
       await t.click('#wDone');

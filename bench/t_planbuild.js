@@ -23726,6 +23726,592 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s29c-r2-3d-esc-says-result', false, 'EXC ' + e.message);
       }
+      /* ---- 复核第 3 轮（代码审查 R3-01–04 · 真实点击 R3-01–02）：撤销的时间顺序换成步号时钟、死步不算一步、收口时的夹值提示、
+         4 个点的楼梯链、墙链只点一个点就结束、Backspace 的口径 ---- */
+      /* 69.8k 复核第 3 轮 R3-01（代码审查）：撤销环先压满 50 步（UNDO_CAP），再跑 69.8f 的序列 —— 顺序照样是「先撤删、再撤摆，链都留着，
+         然后才撤点」，重做反过来。以前拿（环长, 环顶）当时钟：环满之后每压一步都挤掉最老的一步、环长不变，撤掉一步环长就比点下点时短 →
+         误判成「链是最近的一步」，第二下 ⌘Z 就去撤点了（摆的那件还在）。环在节末原样放回 */
+      try {
+        await setTool('wall');
+        const keepU = undoRing.slice(),
+          keepR = redoRing.slice();
+        addItem('kivik3');
+        const dmUid = state.items[state.items.length - 1].uid;
+        for (let i = 0; i < UNDO_CAP + 3; i++) {
+          pushUndo('cap69k-' + i, true);
+          state.items.find((it) => it.uid === dmUid).x += 0.05;
+        }
+        const full = undoRing.length === UNDO_CAP;
+        const it0 = state.items.length;
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        addItem('kivik3');
+        const uid = state.items.length > it0 ? state.items[state.items.length - 1].uid : null;
+        setView('doll');
+        await tick();
+        selOnly(uid);
+        kd69('Delete');
+        await tick();
+        const deleted = state.items.length === it0 && wallEdit.drawPts.length === 2 && undoRing.length === UNDO_CAP;
+        const seq = [];
+        const at = (tag) => seq.push(tag + ' ' + (state.items.length - it0) + '/' + wallEdit.drawPts.length);
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z1');
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z2');
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z3');
+        Q('#btnUndo').click();
+        await tick();
+        at('u4');
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        at('y1');
+        Q('#btnRedo').click();
+        await tick();
+        at('y2');
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        at('y3');
+        kd69('y', { ctrlKey: true });
+        await tick();
+        at('y4');
+        setView('2d');
+        await tick();
+        for (let k = 0; k < 6 && wallEdit.drawPts.length; k++) {
+          kd69('Backspace');
+          await tick();
+        }
+        state.items = state.items.filter((i) => i.uid !== dmUid && i.uid !== uid);
+        undoRing.length = 0;
+        redoRing.length = 0;
+        undoRing.push(...keepU);
+        redoRing.push(...keepR);
+        drawRedo.length = 0;
+        lastGesture = null;
+        drawFurniture();
+        save();
+        updateUndoUI();
+        const want = ['z1 1/2', 'z2 0/2', 'z3 0/1', 'u4 0/0', 'y1 0/1', 'y2 0/2', 'y3 1/2', 'y4 0/2'];
+        T(
+          'pb-s29c-r3-full-ring-time-order',
+          full && uid !== null && deleted && seq.join(',') === want.join(','),
+          '环满 ' +
+            full +
+            ' → 链 2 点 → 摆一件 → 俯瞰里删掉（环仍 ' +
+            UNDO_CAP +
+            '）：' +
+            seq.join(' · ') +
+            '（要 ' +
+            want.join(' · ') +
+            '）'
+        );
+      } catch (e) {
+        T('pb-s29c-r3-full-ring-time-order', false, 'EXC ' + e.message);
+      }
+      /* 69.8l 复核第 3 轮 R3-01（代码审查）：带着链切方案 —— 方案 1 的环里 1 步、方案 2 的环里 3 步（都比链早），链在方案 1 里点下，
+         切到方案 2 按 ⌘Z：先撤链上的点（两下），然后才是方案 2 的上一步。以前方案 2 的环比点下点时长 / 环顶不一样 = 判成「链之后压过新的一步」，
+         反方向先把方案 2 更早的三步撤光才轮到点。节末删掉方案 2、两个环原样放回 */
+      try {
+        await setTool('wall');
+        const keepU = undoRing.slice(),
+          keepR = redoRing.slice();
+        undoRing.length = 0;
+        redoRing.length = 0;
+        const L1 = LAY.cur,
+          nLay = LAY.list.length,
+          it0 = state.items.length;
+        addItem('kivik3');
+        const uA = state.items[state.items.length - 1].uid;
+        const L2 = addLayoutUI(false);
+        await tick();
+        addItem('kivik3');
+        addItem('poang');
+        addItem('kivik3');
+        await tick();
+        const l2Ring = undoRing.length;
+        switchLayoutUI(L1);
+        await tick();
+        const l1Ring = undoRing.length;
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        switchLayoutUI(L2);
+        await tick();
+        const inL2 = LAY.cur === L2 && LAY.cur !== L1 && wallEdit.drawPts.length === 2 && state.items.length === 3;
+        const seq = [];
+        const at = (tag) =>
+          seq.push(tag + ' ' + state.items.length + '/' + wallEdit.drawPts.length + '/' + undoRing.length);
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z1');
+        const toast1 = toastTxt69();
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z2');
+        kd69('z', { metaKey: true });
+        await tick();
+        at('z3');
+        deleteLayoutUI();
+        deleteLayoutUI();
+        await tick();
+        const backL1 = LAY.cur === L1 && LAY.list.length === nLay;
+        for (let k = 0; k < 6 && wallEdit.drawPts.length; k++) {
+          kd69('Backspace');
+          await tick();
+        }
+        state.items = state.items.filter((i) => i.uid !== uA);
+        undoRing.length = 0;
+        redoRing.length = 0;
+        undoRing.push(...keepU);
+        redoRing.push(...keepR);
+        drawRedo.length = 0;
+        lastGesture = null;
+        drawFurniture();
+        save();
+        updateUndoUI();
+        const want = ['z1 3/1/3', 'z2 3/0/3', 'z3 2/0/2'];
+        T(
+          'pb-s29c-r3-layout-switch-chain-first',
+          !!L2 &&
+            l1Ring === 1 &&
+            l2Ring === 3 &&
+            inL2 &&
+            seq.join(',') === want.join(',') &&
+            backL1 &&
+            state.items.length === it0,
+          '方案 1 环 ' +
+            l1Ring +
+            ' 步、方案 2 环 ' +
+            l2Ring +
+            ' 步 → 方案 1 里点 2 个点 → 切到方案 2（链 ' +
+            (inL2 ? '带过来了' : '没带过来') +
+            '）：' +
+            seq.join(' · ') +
+            '（家具 / 链 / 环，要 ' +
+            want.join(' · ') +
+            '）· 第一下 toast「' +
+            toast1 +
+            '」· 收尾回方案 1=' +
+            backL1
+        );
+      } catch (e) {
+        T('pb-s29c-r3-layout-switch-chain-first', false, 'EXC ' + e.message);
+      }
+      /* 69.8m 复核第 3 轮 R3-02（代码审查）：链之后环顶是一步「死步」（俯瞰里把转角滑块拖过去又拖回原值：压了一步，状态却没变）——
+         ⌘Z 先撤链上的点（死步不算一步，bug 猎 #44），摆的那件还在；顶栏「撤销」的悬停提示同样按剪掉死步之后的环写。
+         以前比时钟时没先剪：判成「链之后压过一步」走全局撤销，undoStep 里剪掉死步之后撤掉的是链之前那一步（摆的那件没了） */
+      try {
+        await setTool('wall');
+        const it0 = state.items.length;
+        addItem('kivik3');
+        const itM = state.items[state.items.length - 1];
+        await tapA(X + 1.5, Y + 6.6);
+        await tapA(X + 4.5, Y + 6.6);
+        setView('doll');
+        await tick();
+        selOnly(itM.uid);
+        await tick();
+        const u0 = undoRing.length,
+          r0 = itM.rot || 0;
+        const sl = Q('#pRotSlider');
+        sl.value = String(r0 + 15);
+        sl.dispatchEvent(new Event('input', { bubbles: true }));
+        sl.value = String(r0);
+        sl.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        const dead = undoRing.length === u0 + 1 && (itM.rot || 0) === r0;
+        Q('#btnUndo').dispatchEvent(new PointerEvent('pointerenter'));
+        const tip = Q('#btnUndo').title;
+        kd69('z', { metaKey: true });
+        await tick();
+        const z1 = {
+          n: wallEdit.drawPts.length,
+          items: state.items.length - it0,
+          u: undoRing.length,
+          toast: toastTxt69(),
+        };
+        setView('2d');
+        await tick();
+        for (let k = 0; k < 6 && wallEdit.drawPts.length; k++) {
+          kd69('Backspace');
+          await tick();
+        }
+        selOnly(null);
+        state.items = state.items.filter((i) => i.uid !== itM.uid);
+        drawFurniture();
+        save();
+        T(
+          'pb-s29c-r3-dead-step-after-chain',
+          dead && /上一个点/.test(tip) && z1.n === 1 && z1.items === 1 && z1.u === u0,
+          '链 2 点 → 俯瞰里滑块拖过去又拖回（死步=' +
+            dead +
+            '）→ 悬停「撤销」：「' +
+            tip +
+            '」→ ⌘Z：链 ' +
+            z1.n +
+            ' 个点 · 摆的那件 ' +
+            z1.items +
+            ' 件 · 撤销环 ' +
+            u0 +
+            '→' +
+            z1.u +
+            ' · toast「' +
+            z1.toast +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s29c-r3-dead-step-after-chain', false, 'EXC ' + e.message);
+      }
+      /* 69.8n 复核第 3 轮 R3-03（代码审查）：台面「深」填 200 → 点 2 个点 → 点「完成」/ 换工具收口：台面按 120cm 收下，
+         toast 说「已按 120 cm」（同俯瞰里 Esc；以前只有回车 / 俯瞰 Esc 说，完成 / 换工具 / 换分区收口时提示行马上换成下一个工具的说明，夹值没人提） */
+      try {
+        const dKeep = Q('#runDepth').value;
+        const runs0 = (DOC.runs || []).length;
+        const one = async (how) => {
+          await setTool('run');
+          Q('#runDepth').value = '200';
+          await tapA(X + 1.5, Y + 7.4);
+          await tapA(X + 4.5, Y + 7.4);
+          if (Q('#toast')) Q('#toast').textContent = '';
+          if (how === 'done') Q('#wDone').click();
+          else Q('#wtoolSeg button[data-t="select"]').click();
+          await tick();
+          const runs = DOC.runs || [],
+            nr = runs[runs.length - 1];
+          const r = {
+            how,
+            add: runs.length - runs0,
+            depth: nr ? Math.round(nr.depth * 30.48) : null,
+            toast: toastTxt69(),
+          };
+          kd69('z', { metaKey: true });
+          await tick();
+          r.back = (DOC.runs || []).length === runs0;
+          return r;
+        };
+        const A = await one('done');
+        const B = await one('tool');
+        Q('#runDepth').value = dKeep;
+        const ok = (R) => R.add === 1 && R.depth === 120 && /已按 120 cm/.test(R.toast) && R.back;
+        T(
+          'pb-s29c-r3-run-clamp-said-on-done',
+          ok(A) && ok(B),
+          [A, B]
+            .map(
+              (R) =>
+                (R.how === 'done' ? '点「完成」' : '换工具') +
+                '：台面 +' +
+                R.add +
+                '（深 ' +
+                R.depth +
+                'cm）toast「' +
+                R.toast +
+                '」'
+            )
+            .join(' · ')
+        );
+      } catch (e) {
+        T('pb-s29c-r3-run-clamp-said-on-done', false, 'EXC ' + e.message);
+      }
+      /* 69.8o 复核第 3 轮 R3-04（代码审查）：放不下的 4 点楼梯（U 形、第一段只有 0.4ft；用 app 自己的判据确认放不下）—— 链留着，
+         但鼠标再动不画第 5 段（不设悬停点）、再点一下不加点也不动两个环，提示行说「最多 4 个点：Backspace 撤掉一个再点」。
+         以前悬停照样画出第 5 段，点下去只把同一句「放不下」再说一遍 */
+      try {
+        await setTool('stair');
+        const u0 = undoRing.length,
+          r0 = redoRing.length,
+          st0 = effStairs().length;
+        for (const [a, b] of [
+          [2, 3],
+          [2, 3.4],
+          [4.6, 3.4],
+          [4.6, 3.0],
+        ])
+          await tapA(X + a, Y + b);
+        const chain4 = wallEdit.drawPts.map((p) => [p[0], p[1]]);
+        const doomed =
+          chain4.length === 4 &&
+          !GEO_PTS.stairLayout(
+            chain4.map((p) => [FT2(p[0]), FT2(p[1])]),
+            FT2((+Q('#stW').value || 90) / 30.48),
+            stairRiseFor()
+          );
+        const msg4 = Q('#wMsg').textContent;
+        const [mx, my] = SPT(X + 6, Y + 6);
+        fire('pointermove', mx, my, { buttons: 0, altKey: true });
+        await tick();
+        const pv = Q('.stPreview');
+        const pvN = pv ? pv.getAttribute('points').trim().split(/\s+/).length : 0;
+        const hov = wallEdit.hover;
+        fire('pointerdown', mx, my, { altKey: true });
+        await tick();
+        fire('pointerup', mx, my, { altKey: true, buttons: 0 });
+        await tick();
+        const after = {
+          n: wallEdit.drawPts.length,
+          st: effStairs().length,
+          u: undoRing.length,
+          r: redoRing.length,
+          msg: Q('#wMsg').textContent,
+        };
+        kd69('Escape');
+        await tick();
+        const gone = wallEdit.drawPts.length === 0 && undoRing.length === u0 && redoRing.length === r0;
+        T(
+          'pb-s29c-r3-stair-full-no-fifth',
+          doomed &&
+            /最多 4 个点/.test(msg4) &&
+            pvN === 4 &&
+            hov === null &&
+            after.n === 4 &&
+            after.st === st0 &&
+            after.u === u0 &&
+            after.r === r0 &&
+            /最多 4 个点：Backspace 撤掉一个再点/.test(after.msg) &&
+            gone,
+          '放不下（判据确认=' +
+            doomed +
+            '）的 4 点楼梯：「' +
+            msg4 +
+            '」→ 鼠标挪开：预览 ' +
+            pvN +
+            ' 个点 · 悬停点 ' +
+            JSON.stringify(hov) +
+            ' → 再点一下：链 ' +
+            after.n +
+            ' · 楼梯 ' +
+            st0 +
+            '→' +
+            after.st +
+            ' · 两个环不动=' +
+            (after.u === u0 && after.r === r0) +
+            '「' +
+            after.msg +
+            '」· Esc 取消=' +
+            gone
+        );
+      } catch (e) {
+        T('pb-s29c-r3-stair-full-no-fifth', false, 'EXC ' + e.message);
+      }
+      /* 69.8p 复核第 3 轮（真实点击 R3-01）：墙链只点了一个点就结束 —— 回车 / 再点同一处 / 双击（第二下落在同一处，dblclick 时链已空）：
+         链作废，提示行说清楚（「只点了 1 个点，还不成形 —— 这条线取消了」，同 Esc），不再停在「画墙：起点已定」；墙数与两个环都不变 */
+      try {
+        await setTool('wall');
+        const w0 = uW(),
+          u0 = undoRing.length,
+          r0 = redoRing.length;
+        const dbl69 = (fx, fy) => {
+          const [dx, dy] = SPT(fx, fy);
+          pbSvg.dispatchEvent(
+            new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: dx, clientY: dy })
+          );
+        };
+        const P = [X + 3, Y + 8.6];
+        const res = [];
+        const rec = (how) =>
+          res.push({
+            how,
+            n: wallEdit.drawPts.length,
+            msg: Q('#wMsg').textContent,
+            err: Q('#wMsg').classList.contains('err'),
+          });
+        await tapA(P[0], P[1]);
+        const m1 = Q('#wMsg').textContent;
+        kd69('Enter');
+        await tick();
+        rec('回车');
+        await tapA(P[0], P[1]);
+        await tapA(P[0], P[1]);
+        rec('再点同一处');
+        await tapA(P[0] + 1, P[1]);
+        await tapA(P[0] + 1, P[1]);
+        dbl69(P[0] + 1, P[1]);
+        await tick();
+        rec('双击');
+        T(
+          'pb-s29c-r3-wall-one-point-ends-say',
+          /起点已定/.test(m1) &&
+            res.every((r) => r.n === 0 && !/起点已定/.test(r.msg) && /这条线取消了/.test(r.msg)) &&
+            uW() === w0 &&
+            undoRing.length === u0 &&
+            redoRing.length === r0,
+          '点了 1 个点「' +
+            m1 +
+            '」→ ' +
+            res.map((r) => r.how + '：链 ' + r.n + '「' + r.msg + '」').join(' · ') +
+            ' · 墙 ' +
+            w0 +
+            '→' +
+            uW() +
+            ' · 撤销环 ' +
+            u0 +
+            '→' +
+            undoRing.length +
+            ' · 重做环 ' +
+            r0 +
+            '→' +
+            redoRing.length
+        );
+      } catch (e) {
+        T('pb-s29c-r3-wall-one-point-ends-say', false, 'EXC ' + e.message);
+      }
+      /* 69.8q 复核第 3 轮（真实点击 R3-02）：Backspace 的口径 —— 快捷键表 Backspace 自成一行、不说「撤销上一步」（它从来不撤销：
+         没选中时无反应、有选中时删掉它）；俯瞰 / 室内里链上有点、没选中家具时 Backspace 同样撤一个点（toast 说）；
+         柱子 Esc 收口（它被选中）之后接着画下一根：开始新链 = 取消选中，Backspace 把新链撤空之后再按也删不到刚收口的那根柱子 */
+      try {
+        const bsRows = INPUT_MAP.filter((r) => r.k.includes('Backspace'));
+        const tableOk = bsRows.length >= 1 && bsRows.every((r) => !/撤销上一步/.test(r.a) && !r.k.includes('Ctrl/⌘+Z'));
+        await setTool('wall');
+        const w0 = uW(),
+          u0 = undoRing.length;
+        for (const [a, b] of [
+          [1.5, 8.2],
+          [4.5, 8.2],
+          [4.5, 8.9],
+        ])
+          await tapA(X + a, Y + b);
+        setView('doll');
+        await tick();
+        selOnly(null);
+        if (Q('#toast')) Q('#toast').textContent = '';
+        kd69('Backspace');
+        await tick();
+        const d3 = { n: wallEdit.drawPts.length, w: uW(), u: undoRing.length, toast: toastTxt69() };
+        setView('fp');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        const fpN = wallEdit.drawPts.length;
+        setView('2d');
+        await tick();
+        kd69('Escape');
+        await tick();
+        await setTool('poly');
+        const s0 = uS();
+        for (const [a, b] of [
+          [6.4, 8.2],
+          [7.4, 8.2],
+          [6.9, 8.9],
+        ])
+          await tapA(X + a, Y + b);
+        kd69('Escape');
+        await tick();
+        const s1 = uS(),
+          selP = !!(wallEdit.sel && wallEdit.sel.kind === 'p');
+        await tapA(X + 8.4, Y + 8.2);
+        await tapA(X + 9.4, Y + 8.2);
+        const u1 = undoRing.length;
+        for (let i = 0; i < 3; i++) {
+          kd69('Backspace');
+          await tick();
+        }
+        const c = { s: uS(), u: undoRing.length, n: wallEdit.drawPts.length, sel: JSON.stringify(wallEdit.sel) };
+        kd69('z', { metaKey: true });
+        await tick();
+        const sBack = uS() === s0;
+        T(
+          'pb-s29c-r3-backspace-keys-3d-trap',
+          tableOk &&
+            d3.n === 2 &&
+            d3.w === w0 &&
+            d3.u === u0 &&
+            /点/.test(d3.toast) &&
+            fpN === 1 &&
+            s1 === s0 + 1 &&
+            selP &&
+            c.s === s1 &&
+            c.u === u1 &&
+            c.n === 0 &&
+            sBack,
+          '快捷键表 Backspace 行：' +
+            JSON.stringify(bsRows.map((r) => r.k.join('/') + '「' + r.a + '」')) +
+            ' · 俯瞰里 Backspace：链 3→' +
+            d3.n +
+            ' · 墙 ' +
+            w0 +
+            '→' +
+            d3.w +
+            ' · 撤销环 ' +
+            u0 +
+            '→' +
+            d3.u +
+            ' · toast「' +
+            d3.toast +
+            '」· 室内再按：链 ' +
+            fpN +
+            ' · 柱子 Esc 收口 +' +
+            (s1 - s0) +
+            '（选中=' +
+            selP +
+            '）→ 新链 2 点 → Backspace ×3：柱 ' +
+            s1 +
+            '→' +
+            c.s +
+            ' · 撤销环 ' +
+            u1 +
+            '→' +
+            c.u +
+            ' · 选中 ' +
+            c.sel
+        );
+      } catch (e) {
+        T('pb-s29c-r3-backspace-keys-3d-trap', false, 'EXC ' + e.message);
+      }
+      /* 69.8r 复核第 3 轮（真实点击 R3-02 的统一口径「链上有点 = Backspace 撤点」）：装修里画台面（链上 2 个点）时左栏点了一个房间（选中房间）——
+         Backspace 先撤点（链 2→1），不落到「装修里不删房间」那句；链撤空之后再按才轮到选中的房间（装修里照旧不删、说一句）。
+         空白户型里没有房间，这里把选中直接设成一个房间（与左栏房间行那一下的结果相同：wallEdit.sel = {kind:'room'}） */
+      try {
+        enterArea('deco');
+        await tick();
+        Q('#decoToolSeg button[data-t="run"]').click();
+        await tick();
+        const u0 = undoRing.length,
+          runs0 = (DOC.runs || []).length;
+        await tapA(X + 1.5, Y + 7.4);
+        await tapA(X + 4.5, Y + 7.4);
+        wallEdit.sel = { kind: 'room', id: 'r69r' };
+        kd69('Backspace');
+        await tick();
+        const a = { n: wallEdit.drawPts.length, msg: Q('#wMsg').textContent };
+        kd69('Backspace');
+        await tick();
+        kd69('Backspace');
+        await tick();
+        const b = {
+          n: wallEdit.drawPts.length,
+          msg: Q('#wMsg').textContent,
+          u: undoRing.length,
+          runs: (DOC.runs || []).length,
+        };
+        wallEdit.sel = null;
+        enterArea('build');
+        await tick();
+        T(
+          'pb-s29c-r3-deco-backspace-pops-first',
+          a.n === 1 && !/不删房间/.test(a.msg) && b.n === 0 && /不删房间/.test(b.msg) && b.u === u0 && b.runs === runs0,
+          '装修里台面链 2 点 + 选中房间 → Backspace：链 ' +
+            a.n +
+            '「' +
+            a.msg +
+            '」→ 再按两下：链 ' +
+            b.n +
+            '「' +
+            b.msg +
+            '」· 撤销环 ' +
+            u0 +
+            '→' +
+            b.u +
+            ' · 台面 ' +
+            runs0 +
+            '→' +
+            b.runs
+        );
+      } catch (e) {
+        T('pb-s29c-r3-deco-backspace-pops-first', false, 'EXC ' + e.message);
+      }
       /* 69.9 S29-10：受控的一块「台面」结构块（没给填充色，同示例户型）：沙发压上去红；椅子 / 凳子塞到台面下不红；对照：床头柜同一处红 */
       /* 「台面」块只在户型数据里有（示例户型的厨房：内置实心块，名字叫台面、没给填充色）；用户画的实心块投影时名字被丢掉（legacy 口径），
          所以这里按内置块的样子放一块进这份空白户型（只在本节里用，节末整份户型删掉） */
