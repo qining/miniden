@@ -11165,7 +11165,7 @@ async function runPBTest() {
         return it;
       };
       const sA = put(sofaSpec, tc[0], tc[1]);
-      const st = put(stoolSpec, X + 4.2, Y + 1.4); // 台面下面（吧凳塞进去）
+      const st = put(stoolSpec, X + 4.2, Y + 0.25 + 2.0); // 骑在台面外沿上（一半塞进台面下；S29c 复核 F4：整件塞进实心柜体里算红）
       const sC = put(sofaSpec, X + 11, Y + 0.6 + cm2ft(sofaSpec.d) / 2 + 0.3); // 后半截压在台面上、不碰墙
       const tv = tvSpec ? put(tvSpec, X + 7, Y + 0.6, 4.5) : null; // 挂在 4.5ft：台面顶 2.95ft 之上
       drawFurniture();
@@ -22932,6 +22932,314 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s29c-undo-btn-run-stair-keys-table', false, 'EXC ' + e.message);
       }
+      /* ---- 复核第 1 轮（S29c-R1-01–03、F1–F4）：落点一律按住 Alt 点（不吸附），坐标就是点下去的那个 ---- */
+      const tapA = async (fx, fy) => {
+        const [x, y] = SPT(fx, fy);
+        fire('pointerdown', x, y, { altKey: true });
+        await tick();
+        fire('pointerup', x, y, { altKey: true, buttons: 0 });
+        await tick();
+      };
+      /* 69.8b 复核 R1-03：柱子 / 墙块的点差不多在一条直线上 = 围不出东西 —— 回车拒收（链留着、说清楚），Esc 取消，都不加柱子、
+         不占撤销步（以前三个共线点按 Esc / 回车照样收下一块零面积的「柱子」，3D 里是一片满层高、零厚度的立面）；
+         中间那点只偏 0.01ft（0.02ft²）一样拒；对照：0.8 × 0.4ft 的小三角（0.16ft²）照收、一步撤销 */
+      try {
+        await setTool('poly');
+        const s0 = uS(),
+          r0 = undoRing.length;
+        for (const [a, b] of [
+          [1.5, 7.6],
+          [3.5, 7.6],
+          [5.5, 7.6],
+        ])
+          await tapA(X + a, Y + b);
+        const n3 = wallEdit.drawPts.length;
+        kd69('Enter');
+        await tick();
+        const enterKept = wallEdit.drawPts.length === 3 && uS() === s0 && undoRing.length === r0;
+        const enterMsg = Q('#wMsg').textContent;
+        kd69('Escape');
+        await tick();
+        const escMsg = Q('#wMsg').textContent;
+        const escOk = wallEdit.drawPts.length === 0 && uS() === s0 && undoRing.length === r0;
+        for (const [a, b] of [
+          [1.5, 7.6],
+          [3.5, 7.61],
+          [5.5, 7.6],
+        ])
+          await tapA(X + a, Y + b);
+        kd69('Escape');
+        await tick();
+        const sliverOk = uS() === s0 && undoRing.length === r0 && !wallEdit.drawPts.length;
+        for (const [a, b] of [
+          [6, 7.0],
+          [6.8, 7.0],
+          [6.4, 7.4],
+        ])
+          await tapA(X + a, Y + b);
+        kd69('Escape');
+        await tick();
+        const ctlOk = uS() === s0 + 1 && undoRing.length === r0 + 1;
+        kd69('z', { metaKey: true });
+        await tick();
+        const ctlBack = uS() === s0 && undoRing.length === r0;
+        T(
+          'pb-s29c-r1-collinear-poly-rejected',
+          n3 === 3 &&
+            enterKept &&
+            /一条直线/.test(enterMsg) &&
+            escOk &&
+            /一条直线/.test(escMsg) &&
+            /取消/.test(escMsg) &&
+            sliverOk &&
+            ctlOk &&
+            ctlBack,
+          '共线 3 点：回车 → 链留着 / 柱 +0 / 撤销 +0 = ' +
+            enterKept +
+            '「' +
+            enterMsg +
+            '」· Esc → 取消 = ' +
+            escOk +
+            '「' +
+            escMsg +
+            '」· 偏 0.01ft 也拒 = ' +
+            sliverOk +
+            ' · 对照小三角收下 = ' +
+            ctlOk +
+            '、撤得掉 = ' +
+            ctlBack
+        );
+      } catch (e) {
+        T('pb-s29c-r1-collinear-poly-rejected', false, 'EXC ' + e.message);
+      }
+      /* 69.8c 复核 R1-01 / F1 / F2：带着没收口的链切到 3D 俯瞰 —— ⌘Z 只撤一个点（已提交的墙、撤销环、户型都不动；3D 里看不见这条线，
+         说在 toast 里），顶栏「重做」可点、放回刚撤的点，顶栏「撤销」同样撤一个点；回 2D 链还在。场景照审查复现：先提交一段（重做环被清空）
+         再点 3 个点（以前在 3D 里 ⌘Z 走全局撤销：链整条清掉、上一段墙被撤掉；新建的空白户型直接跳回示例户型） */
+      try {
+        await setTool('wall');
+        await tapA(X + 1.5, Y + 5.8);
+        await tapA(X + 4, Y + 5.8);
+        kd69('Enter');
+        await tick();
+        const w1 = uW(),
+          r1 = undoRing.length,
+          plan1 = PLAN_ID;
+        for (const [a, b] of [
+          [1.5, 6.4],
+          [4, 6.4],
+          [4, 6.9],
+        ])
+          await tapA(X + a, Y + b);
+        const p3 = wallEdit.drawPts.map((p) => p.slice());
+        setView('doll');
+        await tick();
+        kd69('z', { metaKey: true });
+        await tick();
+        const z1 = {
+          n: wallEdit.drawPts.length,
+          w: uW(),
+          r: undoRing.length,
+          plan: PLAN_ID,
+          view: state.view,
+          toast: (Q('#toast') || {}).textContent || '',
+        };
+        const redoOn = !Q('#btnRedo').disabled;
+        Q('#btnRedo').click();
+        await tick();
+        const z2 = wallEdit.drawPts.length,
+          tail2 = wallEdit.drawPts[wallEdit.drawPts.length - 1];
+        Q('#btnUndo').click();
+        await tick();
+        const z3 = { n: wallEdit.drawPts.length, w: uW(), r: undoRing.length };
+        setView('2d');
+        await tick();
+        const z4 = wallEdit.drawPts.length;
+        kd69('z', { ctrlKey: true });
+        await tick();
+        kd69('z', { ctrlKey: true });
+        await tick();
+        const cleared = wallEdit.drawPts.length === 0 && uW() === w1 && undoRing.length === r1 && PLAN_ID === plan1;
+        T(
+          'pb-s29c-r1-3d-cmdz-pops-point',
+          p3.length === 3 &&
+            z1.view === 'doll' &&
+            z1.n === 2 &&
+            z1.w === w1 &&
+            z1.r === r1 &&
+            z1.plan === plan1 &&
+            /点/.test(z1.toast) &&
+            redoOn &&
+            z2 === 3 &&
+            !!tail2 &&
+            Math.hypot(tail2[0] - p3[2][0], tail2[1] - p3[2][1]) < 1e-9 &&
+            z3.n === 2 &&
+            z3.w === w1 &&
+            z3.r === r1 &&
+            z4 === 2 &&
+            cleared,
+          '俯瞰里 ⌘Z：链 3→' +
+            z1.n +
+            ' · 墙 ' +
+            w1 +
+            '→' +
+            z1.w +
+            ' · 撤销环 ' +
+            r1 +
+            '→' +
+            z1.r +
+            ' · 户型不变=' +
+            (z1.plan === plan1) +
+            ' · toast「' +
+            z1.toast +
+            '」· 顶栏重做可点=' +
+            redoOn +
+            ' → 链 ' +
+            z2 +
+            ' · 顶栏撤销 → 链 ' +
+            z3.n +
+            '（墙 ' +
+            z3.w +
+            ' / 环 ' +
+            z3.r +
+            '）· 回 2D 链 ' +
+            z4 +
+            ' · 撤空后墙 / 环 / 户型不变=' +
+            cleared
+        );
+      } catch (e) {
+        T('pb-s29c-r1-3d-cmdz-pops-point', false, 'EXC ' + e.message);
+      }
+      /* 69.8d 复核 R1-02 / F1：顶栏「撤销 / 重做」能不能点跟着画线走（与 ⌘Z / ⌘⇧Z 同一口径）—— 撤销环、重做环都是空的：
+         链上有点时「撤销」可点（撤一个点）、撤掉一个点后「重做」可点（放回来）、放回之后「重做」又灰；链撤空了 →「撤销」灰。
+         以前只看全局撤销环：会话里第一次画线「撤销」是灰的、点不动。环在节末原样放回 */
+      try {
+        await setTool('select'); // 换一下工具 = 换一条新链（上一节撤空的点不再放得回来）
+        await setTool('wall');
+        const keepU = undoRing.slice(),
+          keepR = redoRing.slice();
+        undoRing.length = 0;
+        redoRing.length = 0;
+        updateUndoUI();
+        const dis = () => (Q('#btnUndo').disabled ? 'U灰' : 'U亮') + '/' + (Q('#btnRedo').disabled ? 'R灰' : 'R亮');
+        const d0 = dis();
+        await tapA(X + 1.5, Y + 8.2);
+        await tapA(X + 3.5, Y + 8.2);
+        const d1 = dis();
+        Q('#btnUndo').click();
+        await tick();
+        const n1 = wallEdit.drawPts.length,
+          d2 = dis();
+        Q('#btnRedo').click();
+        await tick();
+        const n2 = wallEdit.drawPts.length,
+          d3 = dis();
+        kd69('z', { ctrlKey: true });
+        await tick();
+        kd69('z', { ctrlKey: true });
+        await tick();
+        const n3 = wallEdit.drawPts.length,
+          d4 = dis(),
+          ringStill = undoRing.length === 0;
+        await setTool('select');
+        await setTool('wall');
+        undoRing.push(...keepU);
+        redoRing.push(...keepR);
+        updateUndoUI();
+        T(
+          'pb-s29c-r1-undo-redo-btn-state',
+          d0 === 'U灰/R灰' &&
+            d1 === 'U亮/R灰' &&
+            n1 === 1 &&
+            d2 === 'U亮/R亮' &&
+            n2 === 2 &&
+            d3 === 'U亮/R灰' &&
+            n3 === 0 &&
+            d4.startsWith('U灰') &&
+            ringStill,
+          '环空：' +
+            d0 +
+            ' → 点 2 个点 ' +
+            d1 +
+            ' → 点「撤销」链 ' +
+            n1 +
+            ' ' +
+            d2 +
+            ' → 点「重做」链 ' +
+            n2 +
+            ' ' +
+            d3 +
+            ' → 撤空 ' +
+            d4 +
+            ' · 撤销环仍空=' +
+            ringStill
+        );
+      } catch (e) {
+        T('pb-s29c-r1-undo-redo-btn-state', false, 'EXC ' + e.message);
+      }
+      /* 69.8e 复核 F3：提示行跟着链走 —— 撤掉一个点后再点一个新点，提示行换回画线的进行中提示（以前停在「撤掉了上一个点 ｜ ⌘⇧Z 放回来」，
+         照着按却被拒）；分区线只有起点时放回那个点，提示写「Esc = 取消」而不是「结束这条线」（只有 1 个点按 Esc 本来就是取消）；
+         「画台面」工具一选上就是它自己的提示（以前是「选择」那句） */
+      try {
+        await setTool('wall');
+        await tapA(X + 1.5, Y + 6.4);
+        await tapA(X + 4, Y + 6.4);
+        kd69('z', { metaKey: true });
+        await tick();
+        const mUndo = Q('#wMsg').textContent;
+        await tapA(X + 4, Y + 6.9);
+        const mNew = Q('#wMsg').textContent;
+        kd69('z', { ctrlKey: true });
+        await tick();
+        kd69('z', { ctrlKey: true });
+        await tick();
+        enterArea('deco');
+        await tick();
+        Q('#decoToolSeg button[data-t="zone"]').click();
+        await tick();
+        await tapA(X + 6, Y + 6);
+        kd69('z', { metaKey: true });
+        await tick();
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        const zN = wallEdit.drawPts.length,
+          mZone = Q('#wMsg').textContent;
+        kd69('Escape');
+        await tick();
+        const zGone = wallEdit.drawPts.length === 0;
+        Q('#decoToolSeg button[data-t="run"]').click();
+        await tick();
+        const mRun = Q('#wMsg').textContent;
+        enterArea('build');
+        await tick();
+        T(
+          'pb-s29c-r1-hint-follows-chain',
+          /撤掉了上一个点/.test(mUndo) &&
+            !/放回来/.test(mNew) &&
+            /2 个点/.test(mNew) &&
+            zN === 1 &&
+            /Esc = 取消/.test(mZone) &&
+            !/结束这条线/.test(mZone) &&
+            zGone &&
+            /台面/.test(mRun) &&
+            !/悬停会亮出墙体/.test(mRun) &&
+            wallEdit.area === 'build',
+          '撤点后「' +
+            mUndo +
+            '」→ 再点一个「' +
+            mNew +
+            '」· 分区线放回起点（链 ' +
+            zN +
+            '）「' +
+            mZone +
+            '」→ Esc 取消=' +
+            zGone +
+            ' · 画台面刚选上「' +
+            mRun +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s29c-r1-hint-follows-chain', false, 'EXC ' + e.message);
+      }
       /* 69.9 S29-10：受控的一块「台面」结构块（没给填充色，同示例户型）：沙发压上去红；椅子 / 凳子塞到台面下不红；对照：床头柜同一处红 */
       /* 「台面」块只在户型数据里有（示例户型的厨房：内置实心块，名字叫台面、没给填充色）；用户画的实心块投影时名字被丢掉（legacy 口径），
          所以这里按内置块的样子放一块进这份空白户型（只在本节里用，节末整份户型删掉） */
@@ -22999,6 +23307,75 @@ async function runPBTest() {
         );
       } catch (e) {
         T('pb-s29c-counter-obstacle-tuck', false, 'EXC ' + e.message);
+      }
+      /* 69.9b 复核 F4：椅子 / 凳子「塞进台面下」只认一半以内 —— 整件 / 大半压进实心地柜照样红（以前只要是台面就整件豁免：
+         3D 里吧凳整个藏进柜体、椅子只露出靠背顶）。叫「台面」的结构块与用户画的台面（节里画一段 2ft 深的）同一口径；
+         骑在外沿上（一半在台面下）照旧不红（69.9 那条）；大半 = 中心往柜体里再进 1/4 件深 */
+      try {
+        const keep = state.items;
+        const byKind = (k) => CATALOG.find((c) => c.kind === k && !c.sourcePack);
+        const chair = byKind('chair'),
+          stool = byKind('stool');
+        const why1 = (ref, x, y) => {
+          const it = { uid: uidSeq++, ref, x, y, rot: 0 };
+          state.items = [it];
+          drawFurniture();
+          return furnWhy.get(it.uid) || [];
+        };
+        const dS = cm2ft(stool.d);
+        const inCh = why1(chair.id, X + 5, Y + 1.1),
+          inSl = why1(stool.id, X + 3, Y + 1.1),
+          mostSl = why1(stool.id, X + 7.5, Y + 2.2 - dS / 4),
+          edgeSl = why1(stool.id, X + 7.5, Y + 2.2);
+        // 用户画的台面：节里自己画一段 2ft 深的（69.8 那段的深度被前面 S29a 的夹值测试带成了 15cm，凳子本来就大半在外面），节末删掉
+        const r = pushUserRun(
+          [
+            [X + 0.6, Y + 2.6],
+            [X + 0.6, Y + 5.4],
+          ],
+          2.0,
+          2.95
+        );
+        geoChanged();
+        const a = r.path[0],
+          b = r.path[1],
+          n = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1]);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const runIn = why1(stool.id, m[0] + (n[0] * r.depth) / 2, m[1] + (n[1] * r.depth) / 2),
+          runEdge = why1(stool.id, m[0] + n[0] * r.depth, m[1] + n[1] * r.depth);
+        const runAt = '（台面深 ' + r.depth + 'ft · 柜体朝 ' + JSON.stringify(n) + '）';
+        DOC.runs = DOC.runs.filter((q) => q.id !== r.id);
+        geoChanged();
+        state.items = keep;
+        drawFurniture();
+        T(
+          'pb-s29c-r1-tuck-half-only',
+          inCh.includes('onFixture') &&
+            inSl.includes('onFixture') &&
+            mostSl.includes('onFixture') &&
+            !edgeSl.includes('onFixture') &&
+            runIn.includes('onFixture') &&
+            !runEdge.includes('onFixture'),
+          '台面块里：' +
+            chair.id +
+            ' 整件 ' +
+            JSON.stringify(inCh) +
+            ' · ' +
+            stool.id +
+            ' 整件 ' +
+            JSON.stringify(inSl) +
+            ' · 大半 ' +
+            JSON.stringify(mostSl) +
+            ' · 一半（对照）' +
+            JSON.stringify(edgeSl) +
+            ' ｜ 画的台面：柜体中线 ' +
+            JSON.stringify(runIn) +
+            ' · 外沿（对照）' +
+            JSON.stringify(runEdge) +
+            runAt
+        );
+      } catch (e) {
+        T('pb-s29c-r1-tuck-half-only', false, 'EXC ' + e.message);
       }
       /* 69.10 S29-16：台面块的 2D 填充色 = 3D 台面那块材质的颜色（同一张表），换台面材质两边一起换；字对比度 ≥ 4.5 */
       try {

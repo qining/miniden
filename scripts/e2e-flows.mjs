@@ -2458,7 +2458,7 @@ export const FLOWS = [
   {
     name: 's29c-draw-esc-undo',
     title:
-      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 删户型',
+      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 复核第 1 轮：带着没收口的链按 2 进俯瞰，真 ⌘Z 仍只撤一个点、真点顶栏「重做」放回来、按 1 回平面图链还在；柱子 3 个点在一条直线上按 Esc = 取消 → 删户型',
     run: async (t) => {
       await t.step('新建空白户型，进改户型 → 画墙工具');
       await ensureProTools(t);
@@ -2563,6 +2563,68 @@ export const FLOWS = [
         's29c-empty-chain-global-undo',
         b3.s === a2.s - 1 && b3.w === a2.w && b3.u === a2.u - 1,
         `柱 ${a2.s}→${b3.s} · 墙 ${b3.w} · 撤销环 ${a2.u}→${b3.u}`
+      );
+
+      await t.step(
+        '复核第 1 轮：先提交一段，再点 3 个点 → 按 2 进俯瞰 → 真 ⌘Z 只撤一个点 → 真点顶栏「重做」放回来 → 按 1 回平面图链还在 → Esc 收口'
+      );
+      await t.click(await t.planPoint(X + 2, Y + 6));
+      await t.click(await t.planPoint(X + 6, Y + 6));
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '回车提交一段');
+      for (const [a, b] of [
+        [2, 7],
+        [6, 7],
+        [6, 8],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
+      const c0 = await t.eval(`Object.assign(${st}, {plan:PLAN_ID})`);
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
+      await t.key('z', 'KeyZ', 90, 4); // ⌘（Meta）
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '俯瞰里 ⌘Z 撤掉一个点');
+      const c1 = await t.eval(
+        `Object.assign(${st}, {plan:PLAN_ID, toast:(document.querySelector('#toast')||{}).textContent||'', redoOn:!document.querySelector('#btnRedo').disabled})`
+      );
+      t.assert(
+        's29c-3d-cmdz-one-point',
+        c1.n === 2 && c1.w === c0.w && c1.u === c0.u && c1.plan === c0.plan && /点/.test(c1.toast),
+        `俯瞰里真 ⌘Z：链 3→${c1.n} · 墙 ${c0.w}→${c1.w} · 撤销环 ${c0.u}→${c1.u} · 户型不变=${c1.plan === c0.plan} · toast「${c1.toast}」`
+      );
+      await t.click('#btnRedo');
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '顶栏「重做」放回来');
+      const c2 = await t.eval(st);
+      t.assert(
+        's29c-redo-btn-puts-back',
+        c1.redoOn && c2.n === 3 && c2.w === c0.w && c2.u === c0.u,
+        `撤点后顶栏「重做」可点=${c1.redoOn} · 真点之后链 ${c2.n} · 墙 ${c2.w} · 撤销环 ${c2.u}`
+      );
+      await t.key('1', 'Digit1', 49);
+      await t.waitFor(`state.view==='2d'`, 8000, '回平面图');
+      const c3 = await t.eval(st);
+      t.assert('s29c-chain-survives-3d', c3.n === 3 && c3.w === c0.w, `回平面图：链 ${c3.n} · 墙 ${c3.w}`);
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 收口');
+
+      await t.step('复核第 1 轮：柱子的 3 个点在一条直线上 → 真 Esc = 取消（不收零面积的柱子）');
+      await t.click('#wtoolSeg button[data-t="poly"]');
+      await t.waitFor(`wallEdit.tool==='poly'`, 5000, 'tool=poly');
+      const d0 = await t.eval(st);
+      for (const [a, b] of [
+        [2, 4],
+        [4, 4],
+        [6, 4],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '柱上 3 个点');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 之后链清空');
+      const d1 = await t.eval(`Object.assign(${st}, {msg:document.querySelector('#wMsg').textContent})`);
+      t.assert(
+        's29c-collinear-poly-cancelled',
+        d1.s === d0.s && d1.u === d0.u && /一条直线/.test(d1.msg),
+        `共线 3 点真 Esc：柱 ${d0.s}→${d1.s} · 撤销环 ${d0.u}→${d1.u} · 提示「${d1.msg}」`
       );
 
       await t.step('清除：删掉这份户型（两步）');
