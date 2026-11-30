@@ -2617,6 +2617,7 @@ function invalidateEditLayer(){
   wallEdit.olPreview=null; wallEdit.olPrevKey='';
   wallEdit.rmHover=null; wallEdit.winPreview=null;
   _lvDelArm='';      // 换户型 / 撤销 / 切层之后，上一份文档里点亮的「再点一次就删」不许带过来（下一份户型里可能也有 lv2）
+  updateUndoUI();    // 复核第 1 轮 R1-02：进行中的链没了 → 顶栏撤销 / 重做只看撤销环
 }
 /* 选中指向的实体还在当前这份文档里吗（隐藏的内置实体算不在：用户看不见它） */
 function selAlive(s){
@@ -3182,25 +3183,35 @@ function redoStep(){
    Ctrl/⌘+Shift+Z、Ctrl/⌘+Y 与「重做」= 把刚撤掉的点放回来；链空了才是全局撤销 / 重做。
    以前直接走 undoStep → restoreState → invalidateEditLayer：整条没收口的链被清掉，还连带撤掉上一步已提交的操作，重做也找不回这条链。
    撤掉的点记在 drawRedo，连同撤完之后那条链（数组本身 + 内容）：之后又点了新点 / 收口 / 换工具 / 撤销回别的状态
-   （链换成了新数组或内容变了）就作废，不会把旧点塞进另一条链 */
+   （链换成了新数组或内容变了）就作废，不会把旧点塞进另一条链。
+   复核第 1 轮 R1-01：不按视图放行全局撤销 —— 2D 里没收口的链带到 3D（3D 里按 Esc 同样先收口它），⌘Z / 顶栏「撤销」也只撤一个点
+   （以前一看不是 2D 就走全局撤销：链整条清掉、上一步被撤掉，新建的空白户型直接跳回别的户型）。3D 里看不见这条线、
+   编辑提示行也让位了 → 说在 toast 里 */
 let drawRedo=[];
 function drawChainStep(redo){
-  if(CALIB || IMGONLY || !wallEdit.on || state.view!=='2d'){ drawRedo.length=0; return false; }
-  const pts=wallEdit.drawPts||[], k=modKey();
+  if(CALIB || IMGONLY || !wallEdit.on){ drawRedo.length=0; return false; }
+  const pts=wallEdit.drawPts||[], k=modKey(), kRedo=(k==='⌘' ? '⌘⇧Z' : 'Ctrl+Shift+Z'), in3=state.view!=='2d';
   if(redo){
     const top=drawRedo[drawRedo.length-1];
     if(top && top.arr===pts && top.after===JSON.stringify(pts)){
       drawRedo.pop(); pts.push(top.pt); wallEdit.hover=null; drawWallEdit();
-      wMsg('放回了一个点（链上 '+pts.length+' 个点）｜ 回车 / Esc = 结束这条线'); return true; }
+      if(in3) toast('放回了一个点（正在画的线上 '+pts.length+' 个点）· 按 1 回平面图接着画，或按 Esc 收口');
+      else wMsg(drawHint('放回了一个点'));   // 复核 F3：按工具和点数说（分区线 / 只有一个点时 Esc = 取消，不是「结束这条线」）
+      return true; }
     drawRedo.length=0;
-    if(pts.length){ wMsg('正在画线：先回车 / Esc 结束这条线，再重做上一步', true); return true; }   // 不走全局重做：它会把这条没收口的链作废
+    if(pts.length){   // 不走全局重做：它会把这条没收口的链作废
+      if(in3) toast('正在画线：先按 Esc 把这条线收口（或按 1 回平面图按回车），再重做上一步');
+      else wMsg('正在画线：先回车 / Esc 结束这条线，再重做上一步', true);
+      updateUndoUI(); return true; }
     return false;
   }
   if(!pts.length) return false;
   const pt=pts.pop(); drawRedo.push({arr:pts, after:JSON.stringify(pts), pt});
   wallEdit.hover=null; drawWallEdit();
-  wMsg(pts.length ? '撤掉了上一个点（还剩 '+pts.length+' 个）｜ '+(k==='⌘' ? '⌘⇧Z' : 'Ctrl+Shift+Z')+' 放回来'
-                  : '这条线的点都撤掉了 ｜ 再按 '+k+'Z = 撤销上一步');
+  if(in3) toast(pts.length ? '撤掉了正在画的线的上一个点（还剩 '+pts.length+' 个）· '+kRedo+' 放回来 · 按 1 回平面图看得到这条线'
+                           : '正在画的线的点都撤掉了 · 再按 '+k+'Z = 撤销上一步');
+  else wMsg(pts.length ? '撤掉了上一个点（还剩 '+pts.length+' 个）｜ '+kRedo+' 放回来'
+                       : '这条线的点都撤掉了 ｜ 再按 '+k+'Z = 撤销上一步');
   return true;
 }
 function undoKey(){ if(drawChainStep(false)) return; undoStep(); }
@@ -3229,10 +3240,20 @@ function undoKeyBlocked(el){
   const type = (el.getAttribute('type') || 'text').toLowerCase();
   return ['text','search','url','email','password','tel'].indexOf(type) >= 0;
 }
+/* 复核第 1 轮 R1-02：顶栏「撤销 / 重做」能不能点 = 按下去会不会做事，与 ⌘Z / ⌘⇧Z 同一口径（同一个 undoKey / redoKey）：
+   画线进行中（链上有点）「撤销」= 撤掉上一个点；刚撤掉的点还放得回去时「重做」= 放回来；链上有点、又没有可放回的点时
+   「重做」点了说「先结束这条线」（不做全局重做：它会把链作废）。以前只看全局撤销环：会话里第一次画线时「撤销」是灰的、点不动，
+   任何一次提交（清空重做环）之后「重做」都点不动。点点 / 撤点 / 放回 / 收口 / 换工具都经过 drawWallEdit，它每次都调这里；
+   载入早期 wallEdit / drawRedo / 两个环可能还在暂时性死区 → try 接住，当作「没有」 */
+function drawChainLive(){ try{ return !CALIB && !IMGONLY && !!wallEdit.on && !!(wallEdit.drawPts && wallEdit.drawPts.length); }catch(e){ return false; } }
+function drawRedoLive(){ try{ const top=drawRedo[drawRedo.length-1]; return !!top && !!wallEdit.on && top.arr===wallEdit.drawPts && top.after===JSON.stringify(wallEdit.drawPts); }catch(e){ return false; } }
 function updateUndoUI(){
   const u=$('#btnUndo'), r=$('#btnRedo');
-  if(u) u.disabled = !undoRing.length;
-  if(r) r.disabled = !redoRing.length;
+  let nu=0, nr=0; try{ nu=undoRing.length; nr=redoRing.length; }catch(e){}
+  const chain=drawChainLive(), back=drawRedoLive(), mac=modKey()==='⌘';
+  const set=(b, dis, tt)=>{ if(b.dataset.tt==null) b.dataset.tt=b.title; if(b.disabled!==dis) b.disabled=dis; const t=tt||b.dataset.tt; if(b.title!==t) b.title=t; };
+  if(u) set(u, !nu && !chain, chain ? '撤掉正在画的线的上一个点（'+(mac?'⌘Z':'Ctrl+Z')+'）' : '');
+  if(r) set(r, !nr && !back, back ? '把刚撤掉的点放回来（'+(mac?'⌘⇧Z':'Ctrl+Shift+Z')+'）' : (chain && nr) ? '正在画线：先回车 / Esc 结束这条线，再重做上一步' : '');
 }
 // 真正动了才算一步手势：只点一下（没拖）不该进撤销环。
 // 以前 pointerdown 就 pushUndo：点一下家具/墙/台面（没拖）会把「撤销」按钮点亮，
@@ -5258,9 +5279,23 @@ function fixedObstacles(){
   }
   _fixObsKey=key; _fixObs=out; return out;
 }
+/* S29c 复核第 1 轮 F4：椅子 / 凳子「塞进台面下」只认一半以内 —— 占地落在它碰到的台面柜体（counter 障碍合起来）里超过一半 = 压进柜子里，照样红。
+   以前只要障碍带 counter 就整件豁免：整件塞进实心地柜（示例户型的台面块、用户画的台面、台柜 / 洗手台）也不红，3D 里吧凳整个藏进柜体。
+   一半 = 骑在台面外沿上（台面挑出来的那一截底下能塞进去的深度）；按 8×8 取样算并集：L 形台面的两段、相邻两块台面不重复算、也不漏算 */
+var TUCK_MAX = 0.5;
+function tuckShare(corners, obs){
+  const a=corners[0], b=corners[1], d=corners[3], N=8; let n=0;
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    const u=(i+0.5)/N, v=(j+0.5)/N, p=[a[0]+(b[0]-a[0])*u+(d[0]-a[0])*v, a[1]+(b[1]-a[1])*u+(d[1]-a[1])*v];
+    if(obs.some(o=>GEO_PTS.pointInPoly(p, o.poly))) n++;
+  }
+  return n/(N*N);
+}
 function hitsFixed(spec, corners, vs, fobs){
-  const tuckable=['chair','stool','officeChair'].includes(spec.kind);
-  return fobs.some(o=> vs[0] < o.z1-0.02 && vs[1] > o.z0+0.02 && !(tuckable && o.counter) && GEO_PTS.convexClipArea(o.poly, corners) > FX_TOL);
+  const hits=(o)=> vs[0] < o.z1-0.02 && vs[1] > o.z0+0.02 && GEO_PTS.convexClipArea(o.poly, corners) > FX_TOL;
+  if(!['chair','stool','officeChair'].includes(spec.kind)) return fobs.some(hits);
+  const hit=fobs.filter(hits);
+  return hit.length>0 && (hit.some(o=>!o.counter) || tuckShare(corners, hit) > TUCK_MAX);
 }
 const furnWhy = new Map();   // uid → 红框的原因（drawFurniture 算，检视面板读）
 /* S24f（research/13 U12）：高家具挡窗 = 黄框提示（不是红：挡窗不是「放不下」，是「这样摆会挡光 / 挡视线」）。
@@ -6069,8 +6104,8 @@ window.addEventListener('keydown', ev=>{
       /* S29-09：正在画的线 = 收口（够成形就留下：墙 ≥ 2 个点、柱 ≥ 3、台面 / 楼梯 ≥ 2，和点「完成 Esc」一样；一步撤销），
          不成形（只点了一个点）才作废。以前一律作废：描一整圈外墙差最后一下时按 Esc，整条链静默丢掉 */
       if(wallEdit.drawPts.length){
-        if(!commitPendingDraw()){ const n=wallEdit.drawPts.length; wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit();
-          wMsg('只点了 '+n+' 个点，还不成形 —— 这条线取消了'); } }
+        if(!commitPendingDraw()){ const why=drawFormWhy(); wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit();
+          wMsg(why+' —— 这条线取消了'); } }   // 复核第 1 轮 R1-03：柱子的点在一条直线上同样是「不成形」，说清是哪一种
       else if(wallEdit.sel && wallEdit.sel.kind==='face'){ wallEdit.sel={kind:'room', id:wallEdit.sel.room}; drawWallEdit(); updateWallBarFromSel(); }   // S26b：墙面 → 房间 → 全不选
       else if(wallEdit.sel){ wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel(); }
       else if(wallEdit.tool!=='select' && wallEdit.tool!=='deco'){ const b=document.querySelector('#'+(wallEdit.area==='deco'?'decoToolSeg':'wtoolSeg')+' button[data-t="'+(wallEdit.area==='deco'?'deco':'select')+'"]'); if(b) b.click(); }
@@ -6137,7 +6172,7 @@ window.addEventListener('keydown', ev=>{
       if(ctl && !(wallEdit.drawPts && wallEdit.drawPts.length)) return;
       ev.preventDefault(); // 防止焦点按钮被回车再次触发
       if(wallEdit.tool==='wall') applyDrawWallChain();
-      else if(wallEdit.tool==='poly') closeDrawPoly();
+      else if(wallEdit.tool==='poly' && wallEdit.drawPts.length) closeDrawPoly();   // 复核第 1 轮：没点就按回车不报「至少 3 个点」
       else if(wallEdit.tool==='stair' && wallEdit.drawPts.length) closeDrawStair();
       else if(wallEdit.tool==='run' && wallEdit.drawPts.length) closeDrawRun();   // S23：四个画线工具一个口径
       return;
@@ -6150,7 +6185,10 @@ window.addEventListener('keydown', ev=>{
        消失，而 3D 里那堵墙还立着）。用户看不见被改的东西 = 零反馈（R10 红线）。
        所以非 2D 视图里编辑快捷键不作用于构件，其余按键落到下面的家具快捷键分支：
        3D 里选中的家具照常可删、可转。 */
-    if(ev.key==='Escape'){ if(!wallEdit.sel && !wallEdit.drawPts.length){ setWallEdit(false); return; } commitPendingDraw(); wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI(); return; }   // S29-09：2D 里没收口的链带到 3D，Esc 同样先收口
+    if(ev.key==='Escape'){ if(!wallEdit.sel && !wallEdit.drawPts.length){ setWallEdit(false); return; }
+      /* S29-09：2D 里没收口的链带到 3D，Esc 同样先收口。复核第 1 轮：3D 里看不见这条线、编辑提示行也让位了 —— 收口 / 不成形取消都弹 toast 说一句 */
+      if(wallEdit.drawPts.length){ const why=drawFormWhy(); if(commitPendingDraw()) toast('正在画的线已收口（成形的那部分留下了，一步撤销）· 按 1 回平面图看'); else toast(why+' —— 这条线取消了'); }
+      wallEdit.sel=null; wallEdit.drawPts=[]; wallEdit.hover=null; updateWallBarFromSel(); updateUndoUI(); if(typeof decoPanelUI==='function') decoPanelUI(); return; }
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
   // 焦点在按钮上不该挡住家具快捷键（与墙体编辑模式同一口径：见上面那句「按钮焦点不挡编辑快捷键」）。
@@ -7655,6 +7693,7 @@ function segLabel(sw){
   t.textContent=lenLabel(L);
 }
 function drawWallEdit(){
+  updateUndoUI();   // 复核第 1 轮 R1-02：链上的点变了（点点 / 撤点 / 放回 / 收口 / 换工具都经过这里）→ 顶栏撤销 / 重做跟着
   if(!gEdit) return;
   gEdit.innerHTML='';
   blockLabelSelUI();   // R3-02：选中 / 取消选中厨房时块名跟着显示 / 收起
@@ -7886,6 +7925,25 @@ function rmSharedUI(r){
 }
 /* S28-60：快捷键里的修饰键按平台写（Mac = ⌘，其他 = Ctrl+）。函数而不是顶层常量：每次现取（测试可以换平台），启动早期也没有 TDZ */
 function modKey(){ return /Mac|iPhone|iPad/.test(navigator.platform||'') ? '⌘' : 'Ctrl+'; }
+/* 复核第 1 轮 F3：画线进行中的提示行 —— 按工具和链上点数写：够成形才说「回车 / Esc = 结束」，不够就说「Esc = 取消」（只有一个点、
+   柱子不到 3 个点时按 Esc 本来就是取消）。点下新的一点、放回撤掉的点都写它：以前点了新点，提示行还停在「撤掉了上一个点 ｜ ⌘⇧Z 放回来」，
+   照着按却被拒；分区线只有起点时放回那个点，提示写「回车 / Esc = 结束这条线」，按 Esc 实际是取消 */
+function drawHint(lead){
+  const t=wallEdit.tool, n=(wallEdit.drawPts||[]).length, back='Backspace 或 '+modKey()+'Z = 撤掉上一个点';
+  let st, act;
+  if(t==='wall'){ st='画墙：'+(n<2 ? '起点已定' : '已点 '+n+' 个点（'+(n-1)+' 段）');
+    act = n<2 ? '点下一个点 · Shift = 锁 0° / 45° / 90°，Alt = 不吸附 · Esc = 取消'
+              : '继续点'+(n>=3 ? ' · 点回起点 = 收口' : '')+' · 双击 / 回车 / Esc / 再点末点 = 结束 · '+back; }
+  else if(t==='poly'){ st='柱子 / 墙块：已点 '+n+' 个点';
+    act = n<3 ? '至少 3 个点才围得起来 · Esc = 取消 · '+back : '点回起点 / 双击 / 回车 / Esc = 闭合 · '+back; }
+  else if(t==='run'){ st='台面：'+(n<2 ? '起点已定' : '已点 '+n+' 个点');
+    act = n<2 ? '沿墙点下一个转折点 · Esc = 取消' : '沿墙点下一个转折点 · 再点末点 / 回车 / Esc = 结束 · '+back+' · 选中后可放模块'; }
+  else if(t==='stair'){ st='楼梯：已点 '+n+' 个点';
+    act = n<2 ? '点下一个点（拐角或梯段的另一头）· Esc = 取消' : '继续点拐角（L / U 形，拐角自动取直角）· 再点末点 / 回车 / Esc = 结束 · '+back; }
+  else if(t==='zone'){ st='分区线：起点已定'; act='再点另一头的墙或分区线（点在线上 = 接上）· Shift = 横平竖直 · Esc = 取消'; }
+  else { st='正在画线：链上 '+n+' 个点'; act='回车 / Esc = 结束 · '+back; }
+  return (lead ? lead+' · ' : '')+st+' ｜ '+act;
+}
 function wMsg(t,isErr){ const e=$('#wMsg'); if(!e) return;
   t=t||''; const i=t.indexOf('｜');
   if(i<0) e.textContent=t;
@@ -8104,8 +8162,10 @@ function updateWallBarFromSel_(){
     wMsg((srcU(s.id)?'自己加的柱子 / 墙块':'原有的柱子 / 墙块')+' ｜ 拖圆点=移顶点 · 拖黄方块=插入顶点 · Alt+点顶点=删顶点 · Delete=删除');
   } else if(s && s.kind==='face'){ const F=selFace(); wMsg('墙面 · '+(F ? roomFallbackName(F.r)+' '+faceName(F.r,F.a,F.b) : '')+' ｜ 右边换墙面 / 墙砖 · Esc = 回到房间');   // UX M09
   } else if(s && s.kind==='kitchen'){ wMsg('厨房（户型自带） ｜ 右边换柜门颜色和台面 · Esc = 取消选中');
-  } else wMsg(wallEdit.tool==='wall'?'连续点击画墙（磁吸端点 / 墙线，放大后更精密；Shift = 锁 0° / 45° / 90°，Alt = 不吸附）；双击 / 回车 / Esc / 再点末点 = 结束；Backspace 或 '+modKey()+'Z = 撤掉上一个点':
-              wallEdit.tool==='poly'?'连续点击放顶点；点回起点 / 双击 / 回车 / Esc = 闭合（不到 3 个点按 Esc = 取消）；Backspace 或 '+modKey()+'Z 撤一个点':wallEdit.tool==='door'?'点门洞 / 开口放门；点在实墙上 = 先开一个 80cm 的门洞再放门（会让开接过来的墙）；点已有的门 = 选中（换平开 / 双开 / 推拉、铰链侧、开向）':'悬停会亮出墙体；点击选中（含门扇），拖空白平移，滚轮缩放');
+  } else if(wallEdit.drawPts && wallEdit.drawPts.length && ['wall','poly','run'].includes(wallEdit.tool)) wMsg(drawHint());   // 复核 F3：画到一半时刷新工具条 = 进行中的提示
+  else wMsg(wallEdit.tool==='wall'?'连续点击画墙（磁吸端点 / 墙线，放大后更精密；Shift = 锁 0° / 45° / 90°，Alt = 不吸附）；双击 / 回车 / Esc / 再点末点 = 结束；Backspace 或 '+modKey()+'Z = 撤掉上一个点':
+              wallEdit.tool==='poly'?'连续点击放顶点；点回起点 / 双击 / 回车 / Esc = 闭合（不到 3 个点按 Esc = 取消）；Backspace 或 '+modKey()+'Z 撤一个点':wallEdit.tool==='run'?'画台面：沿墙点起点、再点各个转折点（柜体落在有地板的一侧）｜ 再点末点 / 回车 / Esc = 结束 · Backspace 或 '+modKey()+'Z = 撤一个点 · 选中台面后改尺寸、放模块':   /* 复核 F3：以前落到「选择」那句 */
+              wallEdit.tool==='door'?'点门洞 / 开口放门；点在实墙上 = 先开一个 80cm 的门洞再放门（会让开接过来的墙）；点已有的门 = 选中（换平开 / 双开 / 推拉、铰链侧、开向）':'悬停会亮出墙体；点击选中（含门扇），拖空白平移，滚轮缩放');
 }
 /* ── E24：数值改选中这段的长度 + 按已知长度重标定整图 ─────────────────
    导入的户型（DXF/PDF/描图）尺度来自图纸本身：$INSUNITS 缺失、PDF 比例猜错、
@@ -8325,21 +8385,39 @@ function applyDrawWallChain(){ pushUndo('drawChain', true);
 function commitPendingDraw(){
   if(!wallEdit.on || !wallEdit.drawPts || !wallEdit.drawPts.length) return false;
   if(wallEdit.tool==='wall' && wallEdit.drawPts.length>=2){ applyDrawWallChain(); return true; }
-  if(wallEdit.tool==='poly' && wallEdit.drawPts.length>=3){ closeDrawPoly(); return true; }
+  if(wallEdit.tool==='poly' && wallEdit.drawPts.length>=3) return closeDrawPoly();   // 复核第 1 轮 R1-03：点在一条直线上 = 不成形（false → Esc 落到「取消」那一支）
   if(wallEdit.tool==='run' && wallEdit.drawPts.length>=2){ closeDrawRun(); return true; }
   if(wallEdit.tool==='stair' && wallEdit.drawPts.length>=2){ closeDrawStair(); return true; }
   return false;
 }
-function closeDrawPoly(){ pushUndo('polyClose', true);
-  let pts=wallEdit.drawPts;
+/* 复核第 1 轮 R1-03：柱子 / 墙块够不够成形 —— 去掉挨在一起的重复点后不到 3 个点、或者围出来的面积不到 POLY_MIN_AREA（0.05ft² ≈ 46cm²；
+   三个点点在一条直线上 = 0）都不收。以前照样收下一块零面积的「柱子」，3D 里是一片满层高、零厚度的立面（Esc 改成收口之后最容易误触出来）。
+   回车 / 双击 / 点回起点：拒收并说清楚，链留着（再点一个不在线上的点就成了）；Esc / 换工具 / 完成：commitPendingDraw 拿到 false → 取消 */
+var POLY_MIN_AREA = 0.05;
+function polyDrawIssue(raw){
+  raw = raw || [];
+  const pts=raw.filter((p,i)=> i===0 || Math.hypot(p[0]-raw[i-1][0],p[1]-raw[i-1][1])>0.05);
+  if(pts.length<3) return {pts, why:'柱子 / 墙块至少要 3 个点（现在 '+pts.length+' 个）', act:'再点 '+(3-pts.length)+' 个点 · Esc = 取消'};
+  let a=0; for(let i=0;i<pts.length;i++){ const q=pts[(i+1)%pts.length]; a+=pts[i][0]*q[1]-q[0]*pts[i][1]; }
+  if(Math.abs(a)/2 < POLY_MIN_AREA) return {pts, why:'这 '+pts.length+' 个点差不多在一条直线上，围不出柱子', act:'再点一个不在这条线上的点 · Esc = 取消'};
+  return {pts, why:null};
+}
+/* 正在画的这条线为什么不成形（Esc 取消时说给用户听，2D 写提示行、3D 弹 toast）：柱子看点数与面积，其余看点数 */
+function drawFormWhy(){
+  const pts=wallEdit.drawPts||[];
+  if(wallEdit.tool==='poly' && pts.length>=3){ const w=polyDrawIssue(pts).why; if(w) return w; }
+  return '只点了 '+pts.length+' 个点，还不成形';
+}
+function closeDrawPoly(){
+  const chk=polyDrawIssue(wallEdit.drawPts);
+  if(chk.why){ wallEdit.hover=null; drawWallEdit(); wMsg(chk.why+' ｜ '+chk.act, true); return false; }   // 不占撤销步、链留着
+  pushUndo('polyClose', true);
   wallEdit.drawPts=[]; wallEdit.hover=null;
-  pts=pts.filter((p,i)=> i===0 || Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1])>0.05);
-  if(pts.length>=3){
-    const ent=pushUserPoly(pts);
-    wallEdit.sel={kind:'p', id:ent.id};
-    geoChanged(); wMsg('已添加多边形（'+pts.length+' 个顶点）');
-  } else drawWallEdit();
+  const ent=pushUserPoly(chk.pts);
+  wallEdit.sel={kind:'p', id:ent.id};
+  geoChanged(); wMsg('已添加多边形（'+chk.pts.length+' 个顶点）');
   updateWallBarFromSel();
+  return true;
 }
 /* S28-03：两头接到墙上 —— 沿线往外 1.5ft 以内碰到的第一段墙 / 窗 / 门洞（中心线）就延到那儿：点在墙边一点点也能把一块分开。
    S28a 复核 R1-03：别的分区线也算（T 字形：一头收在另一条分区线上；以前差几个像素就留缝、什么都没分开） */
@@ -8627,7 +8705,7 @@ function wallEditDown(ev){
     pts.push(p);
     if(pts.length>=2){ addDivider(pts[0], pts[1]); return; }
     wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel();
-    wMsg('分区线：起点已定 ｜ 再点另一头的墙或分区线（点在线上 = 接上）· Shift = 横平竖直 · Esc 取消');
+    wMsg(drawHint());
     return;
   }
   if(wallEdit.tool==='deco'){
@@ -8655,7 +8733,7 @@ function wallEditDown(ev){
     pts.push(p);
     if(pts.length>=4){ closeDrawStair(); return; }      // 最多 4 个点（U 形）
     drawWallEdit();
-    wMsg('楼梯：已点 '+pts.length+' 个点 ｜ 继续点拐角（L / U 形，拐角自动取直角）· 再点末点 / 回车 / Esc = 结束 · Backspace 或 '+modKey()+'Z 撤一个点');
+    wMsg(drawHint());
     return;
   }
   if(wallEdit.tool==='outlet'){
@@ -8704,7 +8782,7 @@ function wallEditDown(ev){
       if(Math.hypot(p[0]-last[0],p[1]-last[1])<rFin){ closeDrawRun(); return; }
     }
     pts.push(p); drawWallEdit();
-    wMsg('台面：沿墙点下一个转折点（再点末点 / 回车 / Esc = 结束）· Backspace 或 '+modKey()+'Z 撤一个点 · 选中后可放模块');
+    wMsg(drawHint());   // 复核 F3：按点数说（只有起点时 Esc = 取消）
     return;
   }
   if(wallEdit.tool==='wall' || wallEdit.tool==='poly'){
@@ -8724,7 +8802,7 @@ function wallEditDown(ev){
          Math.hypot(p[0]-pts[0][0],p[1]-pts[0][1])<Math.min(0.35, 11/pxPerFt())){
         pts.push([pts[0][0], pts[0][1]]); applyDrawWallChain(); return; }
     }
-    pts.push(p); drawWallEdit(); return;
+    pts.push(p); drawWallEdit(); wMsg(drawHint()); return;   // 复核 F3：提示行跟着链走（以前不写：撤点后再点，提示还停在「⌘⇧Z 放回来」）
   }
   if(t.classList && t.classList.contains('dHit')){
     if(ev.altKey){ // Alt+点击穿透选中门下面的门洞段
@@ -22934,13 +23012,13 @@ const INPUT_MAP=[
   {g:'选中的东西', k:['Ctrl/⌘+D'], a:'复制一份（原地错开一点）'},
   {g:'选中的东西', k:['Ctrl/⌘+C','Ctrl/⌘+V'], a:'复制 / 粘贴：粘到视图中心附近放得下的地方；可以先切到另一层、另一套方案、另一份户型再粘（Ctrl/⌘+X = 剪切）'},
   {g:'选中的东西', k:['Delete'], a:'删除（墙上的窗 = 墙封回去）'},
-  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下，只点了一个点 = 取消）→ 取消选中'},
+  {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下；只点了一个点、柱子的点在一条直线上 = 取消）→ 取消选中'},
   {g:'鼠标', k:['左键'], a:'选 / 拖动 / 画；拖空白 = 平移（平面图）· 绕着转（俯瞰）· 转头（室内）'},
   {g:'鼠标', k:['Shift+点'], a:'加选 / 减选（按着 Shift 拖 = 锁横竖挪）'},
   {g:'鼠标', k:['Shift+拖空白'], a:'框选（平面图）'},
   {g:'修饰键', k:['Shift'], a:'约束：拖家具锁横 / 竖 · 画墙 / 拖墙端点锁 0° / 45° / 90° · 旋转手柄 15° 一格 · 量尺寸锁横 / 竖'},
   {g:'修饰键', k:['Alt'], a:'不吸附：贴墙、端点 / 墙线、中点吸附全关 · 旋转手柄自由角度（Alt+点柱子的顶点 = 删掉它）· 装修的「选择」工具里按住 Alt = 临时吸管'},
-  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter','Esc'], a:'结束这条线（双击 / 再点一下最后那个点也行；柱要 ≥ 3 个点）'},
+  {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Enter','Esc'], a:'结束这条线（双击 / 再点一下最后那个点也行；柱要 ≥ 3 个点、不能在一条直线上）'},
   {g:'画线（墙 / 柱 / 台面 / 楼梯）', k:['Backspace','Ctrl/⌘+Z'], a:'撤掉上一个点（Ctrl/⌘+Shift+Z 放回来）；点都撤完了再按 = 撤销上一步'},
   {g:'命令', k:['Ctrl/⌘+Z'], a:'撤销（画线中 = 撤掉上一个点）'},
   {g:'命令', k:['Ctrl/⌘+Shift+Z'], a:'重做（Ctrl/⌘+Y 也行）'},
