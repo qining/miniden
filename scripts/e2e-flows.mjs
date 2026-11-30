@@ -2456,6 +2456,126 @@ export const FLOWS = [
   },
 
   {
+    name: 's29c-draw-esc-undo',
+    title:
+      'S29c 画线中的 Esc / ⌘Z（真实键盘）：空白户型真鼠标点 4 个点 → 真 Esc = 收口成 3 段墙（一步撤销，不是整条作废）→ 画柱 3 个点 Esc = 闭合 → 墙链再点 3 个点：真 ⌘Z 只撤最后一个点、已提交的墙不动 → ⌘⇧Z 放回来 → Ctrl+Z 撤空 → 链空了 ⌘Z 才撤掉上一步（那根柱）→ 删户型',
+    run: async (t) => {
+      await t.step('新建空白户型，进改户型 → 画墙工具');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '切到空白户型');
+      const cv = await t.eval(
+        `(()=>{const P=floorPts();let x1=1e9,y1=1e9;for(const q of P){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);}return {x1,y1};})()`
+      );
+      const X = cv.x1 + 2,
+        Y = cv.y1 + 2;
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进入编辑');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      const st = `({w:effWalls().length, s:DOC.solids.length, u:undoRing.length, n:wallEdit.drawPts.length, tool:wallEdit.tool, on:wallEdit.on})`;
+
+      await t.step('真鼠标点 4 个点（不闭合）→ 真 Esc');
+      const a0 = await t.eval(st);
+      for (const [a, b] of [
+        [0, 0],
+        [12, 0],
+        [12, 9],
+        [0, 9],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===4`, 5000, '链上 4 个点');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 之后链清空');
+      const a1 = await t.eval(st);
+      t.assert(
+        's29c-esc-commits-chain',
+        a1.w === a0.w + 3 && a1.u === a0.u + 1 && a1.on && a1.tool === 'wall',
+        `真 Esc：墙 ${a0.w}→${a1.w}（要 +3）· 撤销环 +${a1.u - a0.u} · 仍在画墙=${a1.tool === 'wall'}`
+      );
+      await t.shot('s29c-esc-commits');
+
+      await t.step('画柱：真鼠标点 3 个点 → 真 Esc = 闭合');
+      await t.click('#wtoolSeg button[data-t="poly"]');
+      await t.waitFor(`wallEdit.tool==='poly'`, 5000, 'tool=poly');
+      for (const [a, b] of [
+        [3, 3],
+        [5, 3],
+        [5, 5],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '柱上 3 个点');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Esc 之后链清空');
+      const a2 = await t.eval(st);
+      t.assert(
+        's29c-esc-closes-poly',
+        a2.s === a1.s + 1 && a2.u === a1.u + 1,
+        `柱 ${a1.s}→${a2.s} · 撤销环 +${a2.u - a1.u}`
+      );
+
+      await t.step('墙链再点 3 个点 → 真 ⌘Z 只撤最后一个点 → ⌘⇧Z 放回来 → Ctrl+Z 撤空');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      for (const [a, b] of [
+        [2, 7],
+        [6, 7],
+        [6, 8],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
+      const last = await t.eval(`wallEdit.drawPts.map(p=>p.slice())`);
+      await t.key('z', 'KeyZ', 90, 4); // ⌘（Meta）
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '⌘Z 撤掉一个点');
+      const b1 = await t.eval(st);
+      const tail1 = await t.eval(`wallEdit.drawPts[wallEdit.drawPts.length-1]`);
+      t.assert(
+        's29c-cmdz-one-point',
+        b1.n === 2 &&
+          b1.w === a2.w &&
+          b1.s === a2.s &&
+          b1.u === a2.u &&
+          Math.hypot(tail1[0] - last[1][0], tail1[1] - last[1][1]) < 1e-9,
+        `真 ⌘Z：链 3→${b1.n} · 墙 ${a2.w}→${b1.w} · 柱 ${a2.s}→${b1.s} · 撤销环 ${a2.u}→${b1.u}`
+      );
+      await t.key('Z', 'KeyZ', 90, 12); // ⌘⇧
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '⌘⇧Z 放回来');
+      const tail2 = await t.eval(`wallEdit.drawPts[wallEdit.drawPts.length-1]`);
+      t.assert(
+        's29c-cmdshiftz-puts-back',
+        Math.hypot(tail2[0] - last[2][0], tail2[1] - last[2][1]) < 1e-9,
+        `放回来的点 (${tail2.map((v) => v.toFixed(2))}) = 撤掉的那个 (${last[2].map((v) => v.toFixed(2))})`
+      );
+      for (let i = 0; i < 3; i++) await t.key('z', 'KeyZ', 90, 2); // Ctrl
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, 'Ctrl+Z 撤空');
+      const b2 = await t.eval(st);
+      t.assert(
+        's29c-ctrlz-empties-chain',
+        b2.w === a2.w && b2.s === a2.s && b2.u === a2.u,
+        `撤空后墙 ${b2.w} · 柱 ${b2.s} · 撤销环 ${b2.u}（都不变）`
+      );
+
+      await t.step('链空了：真 ⌘Z = 全局撤销（撤掉那根柱）');
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`DOC.solids.length===${a2.s - 1}`, 5000, '撤掉那根柱');
+      const b3 = await t.eval(st);
+      t.assert(
+        's29c-empty-chain-global-undo',
+        b3.s === a2.s - 1 && b3.w === a2.w && b3.u === a2.u - 1,
+        `柱 ${a2.s}→${b3.s} · 墙 ${b3.w} · 撤销环 ${a2.u}→${b3.u}`
+      );
+
+      await t.step('清除：删掉这份户型（两步）');
+      await t.click('#wDone');
+      await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
+      await ensureProTools(t);
+      await t.click('#btnPlanDel');
+      await t.click('#btnPlanDel');
+      await t.waitFor(`PLAN_ID===BUILTIN_PLAN_ID`, 8000, '删完切回内置');
+    },
+  },
+
+  {
     name: 'input-scheme',
     title:
       '键鼠统一（S23）：? 开快捷键面板 → 方向键挪家具 1cm / Shift 10cm → 光按 D = 平移图纸、Ctrl+D = 复制 → 2 进 3D 俯瞰、右键拖家具 = 转 → 3 进室内、按住 D 走路不复制家具 → 1 回平面图 → 清理',

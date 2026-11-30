@@ -22593,6 +22593,486 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 69. S29c 小 bug 集（research/18 §3.5）：画线中 Esc 收口、⌘Z 只撤一个点（S29-09）；叫「台面」的结构块算障碍、
+       障碍缓存跟着文档走（S29-10）；台面 2D 填充与 3D 同一色源、块名字色按底色挑、门扇不扫台面（S29-16） ===== */
+    {
+      await pbReset();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      const p69Plans = PLAN_REG.plans.length;
+      const kd69 = (k, o) => {
+        const ev = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}));
+        document.body.dispatchEvent(ev);
+        return ev;
+      };
+      const hexRgb69 = (h) => {
+        const s = String(h || '').replace('#', '');
+        return s.length === 6 ? [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16)) : null;
+      };
+      const cssRgb69 = (c) => {
+        const m = String(c || '').match(/rgba?\(([^)]+)\)/);
+        return m
+          ? m[1]
+              .split(/[\s,/]+/)
+              .filter(Boolean)
+              .slice(0, 3)
+              .map(Number)
+          : hexRgb69(c);
+      };
+      const lum69 = (rgb) => {
+        const f = (v) => {
+          v /= 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+      };
+      const contrast69 = (a, b) => {
+        const x = lum69(a),
+          y = lum69(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      };
+      // 2D 里所有「块名 = 台面」的块：多边形的实际填充色（计算样式）、字的实际颜色
+      const counterBlocks2D = () =>
+        [...pbSvg.querySelectorAll('polygon')]
+          .filter((pg) => pg.nextElementSibling && pg.nextElementSibling.textContent === '台面')
+          .map((pg) => ({
+            pg,
+            fill: cssRgb69(getComputedStyle(pg).fill),
+            attr: pg.getAttribute('fill'),
+            ink: cssRgb69(getComputedStyle(pg.nextElementSibling).fill),
+          }));
+      const cent69 = (poly) => [
+        poly.reduce((s, p) => s + p[0], 0) / poly.length,
+        poly.reduce((s, p) => s + p[1], 0) / poly.length,
+      ];
+
+      /* 69.1（内置户型）S29-16：门扇不扫台面 —— 每个门扇扫过的扇形与每块叫「台面」的结构块不相交（示例户型的入户门以前扫进台面 3.4ft²） */
+      try {
+        const cs = counterSolids(),
+          sw = doorSweeps(),
+          hits = [];
+        for (const d of sw)
+          for (const f of cs) {
+            const a = GEO_PTS.convexClipArea(f.poly, d.poly);
+            if (a > 1e-6) hits.push((f._id || '?') + ' ' + (a * 929.03).toFixed(0) + 'cm²');
+          }
+        T(
+          'pb-s29c-door-sweep-clear-of-counters',
+          hits.length === 0,
+          cs.length +
+            ' 块台面 · ' +
+            sw.length +
+            ' 个门扇' +
+            (hits.length ? ' · 扫进：' + hits.join('、') : ' · 都不相交')
+        );
+      } catch (e) {
+        T('pb-s29c-door-sweep-clear-of-counters', false, 'EXC ' + e.message);
+      }
+      /* 69.2（内置户型）S29-16：台面块在 2D 里不是纯黑、块名字对比度 ≥ 4.5（以前没给填充色 = 浏览器缺省黑，和墙同色，字 3.5:1） */
+      try {
+        const bl = counterBlocks2D();
+        const bad = bl.filter((b) => !b.fill || Math.max(...b.fill) < 8 || !b.ink || contrast69(b.fill, b.ink) < 4.5);
+        T(
+          'pb-s29c-counter-2d-fill-ink',
+          bl.length === counterSolids().length && bad.length === 0,
+          bl.length +
+            ' 块：' +
+            bl
+              .map(
+                (b) =>
+                  'rgb(' +
+                  (b.fill || []).join(',') +
+                  ') 字 ' +
+                  (b.fill && b.ink ? contrast69(b.fill, b.ink).toFixed(1) : '?') +
+                  ':1'
+              )
+              .join(' · ')
+        );
+      } catch (e) {
+        T('pb-s29c-counter-2d-fill-ink', false, 'EXC ' + e.message);
+      }
+      /* 69.3（内置户型）S29-10：沙发摆在台面上 = 红（压在固定构件上）。摆法：KIVIK 三人沙发中心放在第一块台面的形心，长边顺着台面 */
+      try {
+        const cs = counterSolids();
+        const keep = state.items;
+        let why = [],
+          at = null;
+        if (cs.length) {
+          const f = cs[0],
+            c = cent69(f.poly);
+          const xs = f.poly.map((p) => p[0]),
+            ys = f.poly.map((p) => p[1]);
+          const rot = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys) ? 0 : 90;
+          const it = { uid: uidSeq++, ref: 'kivik3', x: c[0], y: c[1], rot };
+          state.items = [it];
+          drawFurniture();
+          why = furnWhy.get(it.uid) || [];
+          at = c.map((v) => v.toFixed(2)).join(', ');
+        }
+        state.items = keep;
+        drawFurniture();
+        T(
+          'pb-s29c-sofa-on-counter-red',
+          cs.length > 0 && why.includes('onFixture'),
+          'KIVIK 在 (' + at + ') · 原因 ' + JSON.stringify(why)
+        );
+      } catch (e) {
+        T('pb-s29c-sofa-on-counter-red', false, 'EXC ' + e.message);
+      }
+      /* 69.4（内置户型）S29-10：障碍缓存的键要含结构块 / 隐藏表 —— 装上吊柜，再把台面藏掉：fixedObstacles() 立即就是
+         清掉缓存重算出来的那个数（以前还是藏掉之前的数：台面的吊柜障碍留在原处） */
+      try {
+        const kl0 = DOC.kitchenLook === undefined ? undefined : JSON.parse(JSON.stringify(DOC.kitchenLook));
+        const hid0 = DOC.hidden.solids.slice();
+        DOC.kitchenLook = Object.assign({}, DOC.kitchenLook || {}, { upper: { h: 70 } });
+        const n0 = fixedObstacles().length;
+        for (const f of counterSolids()) if (!DOC.hidden.solids.includes(f._id)) DOC.hidden.solids.push(f._id);
+        const nNow = fixedObstacles().length;
+        _fixObs = null;
+        const nFresh = fixedObstacles().length;
+        DOC.hidden.solids = hid0;
+        if (kl0 === undefined) delete DOC.kitchenLook;
+        else DOC.kitchenLook = kl0;
+        _fixObs = null;
+        const nBack = fixedObstacles().length;
+        T(
+          'pb-s29c-obstacle-cache-follows-doc',
+          nNow === nFresh && nFresh < n0,
+          '装吊柜 ' + n0 + ' 条 → 藏掉台面立即 ' + nNow + ' 条（清缓存重算 ' + nFresh + ' 条）· 还原后 ' + nBack + ' 条'
+        );
+      } catch (e) {
+        T('pb-s29c-obstacle-cache-follows-doc', false, 'EXC ' + e.message);
+      }
+
+      /* 空白户型：画墙 / 柱 / 台面 / 楼梯的键盘口径 + 受控的一块台面 */
+      Q('#btnPlanNew').click();
+      await tick();
+      const p69Plan = PLAN_ID;
+      const fp69 = floorPts();
+      const X = Math.min(...fp69.map((p) => p[0])) + 2,
+        Y = Math.min(...fp69.map((p) => p[1])) + 2;
+      const uW = () => DOC.walls.filter((e) => e.src === 'user').length;
+      const uS = () => DOC.solids.filter((e) => e.src === 'user').length;
+      /* 69.5 S29-09：墙链点了 4 个点按 Esc = 收口（3 段墙、一步撤销，和按「完成 Esc」一样），不是整条作废 */
+      try {
+        await setTool('wall');
+        const e0 = effWalls().length,
+          r0 = undoRing.length;
+        for (const [a, b] of [
+          [0, 0],
+          [12, 0],
+          [12, 9],
+          [0, 9],
+        ])
+          await tap(X + a, Y + b);
+        const pts = wallEdit.drawPts.length;
+        kd69('Escape');
+        await tick();
+        T(
+          'pb-s29c-esc-commits-wall-chain',
+          pts === 4 &&
+            effWalls().length === e0 + 3 &&
+            undoRing.length === r0 + 1 &&
+            !wallEdit.drawPts.length &&
+            wallEdit.on &&
+            wallEdit.tool === 'wall',
+          '点了 ' +
+            pts +
+            ' 个点 → Esc：墙 ' +
+            e0 +
+            '→' +
+            effWalls().length +
+            ' · 撤销环 +' +
+            (undoRing.length - r0) +
+            ' · 链 ' +
+            wallEdit.drawPts.length +
+            ' · 仍在画墙=' +
+            (wallEdit.tool === 'wall')
+        );
+      } catch (e) {
+        T('pb-s29c-esc-commits-wall-chain', false, 'EXC ' + e.message);
+      }
+      /* 69.6 S29-09：柱（多边形）≥ 3 个点按 Esc = 闭合；只点了 1 个点的墙链按 Esc = 作废（不加墙、不占撤销步） */
+      try {
+        await setTool('poly');
+        const s0 = uS(),
+          r0 = undoRing.length;
+        for (const [a, b] of [
+          [3, 3],
+          [5, 3],
+          [5, 5],
+        ])
+          await tap(X + a, Y + b);
+        kd69('Escape');
+        await tick();
+        const polyOk = uS() === s0 + 1 && undoRing.length === r0 + 1 && !wallEdit.drawPts.length;
+        await setTool('wall');
+        const w1 = uW(),
+          r1 = undoRing.length;
+        await tap(X + 8, Y + 6);
+        const one = wallEdit.drawPts.length;
+        kd69('Escape');
+        await tick();
+        const oneOk = one === 1 && uW() === w1 && undoRing.length === r1 && !wallEdit.drawPts.length;
+        T(
+          'pb-s29c-esc-poly-closes-single-cancels',
+          polyOk && oneOk,
+          '柱 3 点 Esc：柱 +' +
+            (uS() - s0) +
+            ' · 撤销 +' +
+            (r1 - r0) +
+            ' ｜ 墙 1 点 Esc：墙 +' +
+            (uW() - w1) +
+            ' · 撤销 +' +
+            (undoRing.length - r1)
+        );
+      } catch (e) {
+        T('pb-s29c-esc-poly-closes-single-cancels', false, 'EXC ' + e.message);
+      }
+      /* 69.7 S29-09：链非空时 ⌘Z / Ctrl+Z 只撤最后一个点（已提交的墙不动、撤销环不动），⌘⇧Z 放回来；链空了 ⌘Z 才是全局撤销（撤掉 69.6 的柱） */
+      try {
+        await setTool('wall');
+        const w0 = uW(),
+          s0 = uS(),
+          r0 = undoRing.length;
+        for (const [a, b] of [
+          [2, 7],
+          [6, 7],
+          [6, 8],
+        ])
+          await tap(X + a, Y + b);
+        const p3 = wallEdit.drawPts.map((p) => p.slice());
+        kd69('z', { metaKey: true });
+        await tick();
+        const afterZ = wallEdit.drawPts.length,
+          lastZ = wallEdit.drawPts[wallEdit.drawPts.length - 1];
+        kd69('Z', { metaKey: true, shiftKey: true });
+        await tick();
+        const afterRedo = wallEdit.drawPts.length,
+          lastRedo = wallEdit.drawPts[wallEdit.drawPts.length - 1];
+        for (let i = 0; i < 3; i++) {
+          kd69('z', { ctrlKey: true });
+          await tick();
+        }
+        const emptied = wallEdit.drawPts.length === 0 && uW() === w0 && uS() === s0 && undoRing.length === r0;
+        kd69('z', { metaKey: true });
+        await tick();
+        const globalUndo = uS() === s0 - 1 && undoRing.length === r0 - 1;
+        kd69('z', { metaKey: true, shiftKey: true });
+        await tick();
+        const redoBack = uS() === s0;
+        T(
+          'pb-s29c-cmdz-pops-one-point',
+          p3.length === 3 &&
+            afterZ === 2 &&
+            Math.hypot(lastZ[0] - p3[1][0], lastZ[1] - p3[1][1]) < 1e-9 &&
+            afterRedo === 3 &&
+            Math.hypot(lastRedo[0] - p3[2][0], lastRedo[1] - p3[2][1]) < 1e-9 &&
+            emptied &&
+            globalUndo &&
+            redoBack,
+          '3 点 → ⌘Z ' +
+            afterZ +
+            ' 点 · ⌘⇧Z ' +
+            afterRedo +
+            ' 点 · Ctrl+Z ×3 链空且墙 / 柱 / 撤销环不动=' +
+            emptied +
+            ' · 链空 ⌘Z = 全局撤销（柱 −1）=' +
+            globalUndo +
+            ' · 重做=' +
+            redoBack
+        );
+      } catch (e) {
+        T('pb-s29c-cmdz-pops-one-point', false, 'EXC ' + e.message);
+      }
+      /* 69.8 S29-09：顶栏「撤销」按钮与 ⌘Z 同一口径（画线中 = 撤掉上一个点）；台面 / 楼梯 ≥ 2 个点按 Esc 同样收口（四个画线工具一个口径）；快捷键表写着 */
+      try {
+        await setTool('wall');
+        const w0 = uW(),
+          r0 = undoRing.length;
+        await tap(X + 2, Y + 3);
+        await tap(X + 2, Y + 5);
+        Q('#btnUndo').click();
+        await tick();
+        const btnPop = wallEdit.drawPts.length === 1 && uW() === w0 && undoRing.length === r0;
+        kd69('Escape');
+        await tick();
+        await setTool('run');
+        const n0 = (DOC.runs || []).length;
+        await tap(X + 8, Y + 1);
+        await tap(X + 11, Y + 1);
+        kd69('Escape');
+        await tick();
+        const runOk = (DOC.runs || []).length === n0 + 1 && !wallEdit.drawPts.length;
+        await setTool('stair');
+        const st0 = effStairs().length;
+        await tap(X + 9, Y + 3);
+        await tap(X + 9, Y + 8.5);
+        kd69('Escape');
+        await tick();
+        const stOk = effStairs().length === st0 + 1 && !wallEdit.drawPts.length;
+        await setTool('select');
+        const row = (k) => INPUT_MAP.find((r) => r.k.includes(k)) || { a: '' };
+        const mapOk = /收口|结束/.test(row('Esc').a) && /上一个点/.test(row('Ctrl/⌘+Z').a);
+        T(
+          'pb-s29c-undo-btn-run-stair-keys-table',
+          btnPop && runOk && stOk && mapOk,
+          '顶栏撤销 = 撤一个点=' +
+            btnPop +
+            ' · 台面 2 点 Esc 收口=' +
+            runOk +
+            ' · 楼梯 2 点 Esc 收口=' +
+            stOk +
+            ' · 快捷键表：Esc「' +
+            row('Esc').a +
+            '」/ Ctrl/⌘+Z「' +
+            row('Ctrl/⌘+Z').a +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s29c-undo-btn-run-stair-keys-table', false, 'EXC ' + e.message);
+      }
+      /* 69.9 S29-10：受控的一块「台面」结构块（没给填充色，同示例户型）：沙发压上去红；椅子 / 凳子塞到台面下不红；对照：床头柜同一处红 */
+      /* 「台面」块只在户型数据里有（示例户型的厨房：内置实心块，名字叫台面、没给填充色）；用户画的实心块投影时名字被丢掉（legacy 口径），
+         所以这里按内置块的样子放一块进这份空白户型（只在本节里用，节末整份户型删掉） */
+      DOC.solids.push({
+        id: 's69c',
+        name: '台面',
+        geom: {
+          t: 'poly',
+          pts: [
+            [X + 1, Y],
+            [X + 9, Y],
+            [X + 9, Y + 2.2],
+            [X + 1, Y + 2.2],
+          ],
+        },
+        src: 'builtin',
+        chainIndex: 0,
+      });
+      geoChanged();
+      await tick();
+      T(
+        'pb-s29c-counter-block-in-place',
+        counterSolids().length === 1 && counterSolids()[0]._id === 's69c',
+        JSON.stringify(counterSolids().map((f) => f._id))
+      );
+      try {
+        const keep = state.items;
+        const byKind = (k) => CATALOG.find((c) => c.kind === k && !c.sourcePack);
+        const chair = byKind('chair'),
+          stool = byKind('stool'),
+          ns = byKind('nightstand');
+        // 一次只摆一件（不让件与件之间的重叠混进来）：沙发在台面中段；椅子 / 凳子 / 床头柜骑在台面的外沿上（一半塞进台面下）
+        const why1 = (ref, x, y) => {
+          const it = { uid: uidSeq++, ref, x, y, rot: 0 };
+          state.items = [it];
+          drawFurniture();
+          return furnWhy.get(it.uid) || [];
+        };
+        const wSofa = why1('kivik3', X + 5, Y + 1.1),
+          wCh = why1(chair.id, X + 2.5, Y + 2.2),
+          wSl = why1(stool.id, X + 7.5, Y + 2.2),
+          wCtl = why1(ns.id, X + 5, Y + 2.2);
+        state.items = keep;
+        drawFurniture();
+        T(
+          'pb-s29c-counter-obstacle-tuck',
+          wSofa.includes('onFixture') &&
+            !wCh.includes('onFixture') &&
+            !wSl.includes('onFixture') &&
+            wCtl.includes('onFixture'),
+          '沙发 ' +
+            JSON.stringify(wSofa) +
+            ' · ' +
+            chair.id +
+            ' ' +
+            JSON.stringify(wCh) +
+            ' · ' +
+            stool.id +
+            ' ' +
+            JSON.stringify(wSl) +
+            ' · 对照 ' +
+            ns.id +
+            ' ' +
+            JSON.stringify(wCtl)
+        );
+      } catch (e) {
+        T('pb-s29c-counter-obstacle-tuck', false, 'EXC ' + e.message);
+      }
+      /* 69.10 S29-16：台面块的 2D 填充色 = 3D 台面那块材质的颜色（同一张表），换台面材质两边一起换；字对比度 ≥ 4.5 */
+      try {
+        const c = [X + 5, Y + 1.1];
+        const read = async () => {
+          setView('2d');
+          await tick();
+          const b = counterBlocks2D()[0];
+          setView('3d');
+          await wait3D(60);
+          const h = rayDown(c[0], c[1]);
+          const col3 =
+            h && h.object.material && h.object.material.color ? h.object.material.color.getHexString() : null;
+          setView('2d');
+          await tick();
+          return {
+            attr: b
+              ? String(b.attr || '')
+                  .replace('#', '')
+                  .toLowerCase()
+              : null,
+            fill: b && b.fill,
+            ink: b && b.ink,
+            col3,
+            y: h ? h.point.y : null,
+          };
+        };
+        const A = await read();
+        setKitchenLook({ top: 'blackMatte' });
+        await tick();
+        const B = await read();
+        const ok = (R) =>
+          !!R.attr &&
+          R.attr === R.col3 &&
+          !!R.fill &&
+          !!R.ink &&
+          contrast69(R.fill, R.ink) >= 4.5 &&
+          Math.abs(R.y - 2.95) < 0.02;
+        T(
+          'pb-s29c-counter-2d-3d-same-color',
+          ok(A) && ok(B) && A.attr !== B.attr,
+          '缺省：2D #' +
+            A.attr +
+            ' / 3D #' +
+            A.col3 +
+            ' / 字 ' +
+            (A.fill && A.ink ? contrast69(A.fill, A.ink).toFixed(1) : '?') +
+            ':1 · 黑色哑光：2D #' +
+            B.attr +
+            ' / 3D #' +
+            B.col3 +
+            ' / 字 ' +
+            (B.fill && B.ink ? contrast69(B.fill, B.ink).toFixed(1) : '?') +
+            ':1 · 3D 打在 ' +
+            (A.y == null ? '空' : (A.y * 30.48).toFixed(1) + 'cm')
+        );
+      } catch (e) {
+        T('pb-s29c-counter-2d-3d-same-color', false, 'EXC ' + e.message);
+      }
+      setView('2d');
+      await tick();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      Q('#btnPlanDel').click();
+      await tick();
+      T(
+        'pb-s29c-clean-exit',
+        PLAN_ID !== p69Plan && PLAN_REG.plans.length === p69Plans,
+        'plans ' + p69Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {

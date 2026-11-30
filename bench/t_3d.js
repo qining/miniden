@@ -1361,6 +1361,214 @@ async function run3DTest() {
           .map((h) => h[0] + ' ' + Math.round(h[1]))
           .join(' · ')
     );
+    /* ===== S29c（research/18 §3.5）：全目录「合并之前」的网格体检 + 座椅靠背朝向 + 三个模型 ===== */
+    /* S29-15：每个 mesh 的顶点都有限、包围盒至多一维为 0（两维为 0 = 塌成线 / 点）、材质是真材质。
+       必须在合并之前查：mergeByMaterial 会把退化的 mesh 并进同材质的大网格（只看合并后的整件，顶点有限、包围盒也正常）。
+       做法：建模时把 mergeByMaterial 临时换成「原样返回」。S29-15 之前：Micro Mini 的踏板 / 后挡泥罩把 Vector3 当 [x, y] 读，
+       形状塌成一个点；STÄLL 的中横档少传一个圆角参数，材质落进了圆角的位置，顶点全是 NaN、材质 = 0 */
+    {
+      const mergeOrig = mergeByMaterial;
+      const degen = [];
+      let built = 0;
+      mergeByMaterial = (root) => root;
+      try {
+        for (const c of CATALOG) {
+          let g = null;
+          try {
+            g = furn3D({ uid: -1, ref: c.id, x: 0, y: 0, rot: 0 }, c);
+          } catch (e) {
+            degen.push(c.id + ':EXC ' + e.message);
+            continue;
+          }
+          built++;
+          g.traverse((o) => {
+            if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+            const p = o.geometry.attributes.position;
+            const lo = [Infinity, Infinity, Infinity],
+              hi = [-Infinity, -Infinity, -Infinity];
+            let fin = true;
+            for (let i = 0; i < p.count; i++) {
+              const q = [p.getX(i), p.getY(i), p.getZ(i)];
+              for (let k = 0; k < 3; k++) {
+                if (!Number.isFinite(q[k])) fin = false;
+                else {
+                  if (q[k] < lo[k]) lo[k] = q[k];
+                  if (q[k] > hi[k]) hi[k] = q[k];
+                }
+              }
+            }
+            const flat = [0, 1, 2].filter((k) => !(hi[k] - lo[k] > 1e-6)).length;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            const matOk = mats.length > 0 && mats.every((m) => !!m && m.isMaterial === true);
+            if (!fin || flat >= 2 || !matOk)
+              degen.push(
+                c.id +
+                  ':' +
+                  o.geometry.type +
+                  (fin ? '' : ' 顶点非有限') +
+                  (flat >= 2 ? ' 塌成' + (flat === 3 ? '点' : '线') : '') +
+                  (matOk ? '' : ' 材质=' + String(o.material))
+              );
+          });
+        }
+      } finally {
+        mergeByMaterial = mergeOrig;
+      }
+      T(
+        'catalog-all-nondegenerate',
+        built === CATALOG.length && degen.length === 0 && mergeByMaterial === mergeOrig,
+        built +
+          ' 件（合并之前逐 mesh 量）' +
+          (degen.length
+            ? ' · 退化 ' + degen.length + '：' + degen.slice(0, 6).join(' | ')
+            : ' · 全部有限、没有塌成线 / 点、材质齐全')
+      );
+    }
+    /* S29-15：Micro Mini 的踏板真的在 —— 在包围盒 x 方向 25% / 32% / 40% 处（踏板中段：后轮与前叉之间，z = 0）从上往下打射线，
+       都要打在踏板顶面上（11.9cm，泪滴形踏板厚 1.8）；整件包围盒有限 */
+    {
+      const sp = CATALOG.find((c) => c.id === 'micro-mini-blue');
+      const g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp);
+      g.position.set(0, 0, 0);
+      g.rotation.y = 0;
+      g.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(g, true);
+      const fin = [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z].every((v) => Number.isFinite(v));
+      const rc = new THREE.Raycaster();
+      const ys = [0.25, 0.32, 0.4].map((f) => {
+        const x = bb.min.x + (bb.max.x - bb.min.x) * f;
+        rc.set(new THREE.Vector3(x, bb.max.y + 1, 0), new THREE.Vector3(0, -1, 0));
+        const h = rc.intersectObject(g, true)[0];
+        return h ? h.point.y * 30.48 : null;
+      });
+      T(
+        's29-15-micro-mini-deck',
+        fin && ys.every((y) => y != null && y > 11.4 && y < 12.4),
+        '踏板中段三处向下打到 ' +
+          ys.map((y) => (y == null ? '空' : y.toFixed(2) + 'cm')).join(' / ') +
+          '（顶面 11.9）· 包围盒有限=' +
+          fin
+      );
+      disposeOwned(g);
+    }
+    /* S29-14：座椅类（有靠背的：沙发 / 单椅 / 儿童沙发 / 转椅 / 办公椅 / 躺椅 / 桶椅）靠背在后 ——
+       高于 80% 件高的顶点，z 质心 < 0（−z = 背面，与 2D 图例同一口径）。Kiddie Couch 的三角靠背以前建在前沿
+       （截面 px 取了负值，'zy' 挤出后 z = −px 落到 +30.5…+40.8cm），9 个配色共用模型 */
+    {
+      const SEAT = [
+        'sofa',
+        'sofaL',
+        'armchair',
+        'chair',
+        'officeChair',
+        'recliner',
+        'playCouch',
+        'swivelChair',
+        'tubChair',
+      ];
+      const badSeat = [],
+        kcZ = [];
+      let nSeat = 0;
+      const v = new THREE.Vector3();
+      for (const c of CATALOG) {
+        if (!SEAT.includes(c.kind)) continue;
+        const g = furn3D({ uid: -1, ref: c.id, x: 0, y: 0, rot: 0 }, c);
+        g.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(g, true);
+        const yCut = bb.min.y + 0.8 * (bb.max.y - bb.min.y);
+        let sz = 0,
+          n = 0;
+        g.traverse((o) => {
+          if (!o.isMesh || !o.geometry) return;
+          const p = o.geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+            if (v.y > yCut) {
+              sz += v.z;
+              n++;
+            }
+          }
+        });
+        const zc = n ? (sz / n) * 30.48 : NaN;
+        nSeat++;
+        if (!(zc < 0)) badSeat.push(c.id + ' ' + zc.toFixed(1) + 'cm');
+        if (c.model === 'kiddiecouch') kcZ.push(zc);
+        disposeOwned(g);
+      }
+      T(
+        's29-14-seat-backrest-behind',
+        nSeat > 0 && badSeat.length === 0,
+        nSeat +
+          ' 件座椅' +
+          (badSeat.length ? ' · 靠背不在后面：' + badSeat.slice(0, 6).join(' | ') : ' · 高处顶点 z 质心全部 < 0')
+      );
+      T(
+        's29-14-kiddiecouch-all-colors',
+        kcZ.length === 9 && kcZ.every((z) => z < 0),
+        'Kiddie Couch ' +
+          kcZ.length +
+          ' 个配色 · 高处 z 质心 ' +
+          [...new Set(kcZ.map((z) => z.toFixed(1)))].join(' / ') +
+          'cm'
+      );
+    }
+    /* S29-13：IDÅSEN 台面读 color、框架读 color2（以前反了：棕色款渲成深灰台面配棕色钢架）。
+       独立量用射线（看得见的那一面）：台面 = 从正上方往下打，台面中心与两根立柱正上方三处都要先打到台面顶面（桌面高）——
+       立柱的升降内管以前顶穿桌面 0.7cm；框架 = 离地 25cm 从侧面水平打向立柱，先打到的那块 */
+    {
+      const rgb = (h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      const rc = new THREE.Raycaster();
+      const shoot = (g, o, d) => {
+        rc.set(o, d);
+        const h = rc.intersectObject(g, true)[0];
+        return h ? { hex: h.object.material.color.getHexString(), y: h.point.y } : { hex: '', y: NaN };
+      };
+      const out = [];
+      let ok = true;
+      for (const id of ['idasen-desk-0', 'idasen-desk-1']) {
+        const sp = CATALOG.find((c) => c.id === id);
+        const g = furn3D({ uid: -1, ref: id, x: 0, y: 0, rot: 0 }, sp);
+        g.updateMatrixWorld(true);
+        const H = cm2ft(sp.h),
+          legX = cm2ft(sp.w) / 2 - cm2ft(15);
+        const down = new THREE.Vector3(0, -1, 0);
+        const tops = [0, -legX, legX].map((x) => shoot(g, new THREE.Vector3(x, H + 1, 0), down));
+        const side = shoot(g, new THREE.Vector3(cm2ft(sp.w), cm2ft(25), 0), new THREE.Vector3(-1, 0, 0));
+        const topHex = tops[0].hex,
+          frameHex = side.hex;
+        const t = rgb(topHex || '000000'),
+          f = rgb(frameHex || '000000');
+        const want = (sp.color || '').replace('#', '').toLowerCase(),
+          want2 = (sp.color2 || '').replace('#', '').toLowerCase();
+        const flat = tops.every((h) => h.hex === want && Math.abs(h.y - H) < cm2ft(0.2));
+        let good = flat && frameHex === want2;
+        const frameGray = Math.max(...f) - Math.min(...f) <= 0x10 && Math.max(...f) <= 0x60;
+        if (id === 'idasen-desk-1')
+          good = good && t[0] > t[1] && t[1] > t[2] && t[0] - t[2] >= 0x30 && frameGray && /brown/.test(sp.url || '');
+        else good = good && Math.max(...t) <= 0x40 && frameGray;
+        ok = ok && good;
+        out.push(
+          id +
+            ' 台面 #' +
+            topHex +
+            '（条目 color #' +
+            want +
+            '）· 三处向下先打到 ' +
+            tops.map((h) => '#' + h.hex + '@' + (h.y * 30.48).toFixed(1)).join(' / ') +
+            'cm · 框架 #' +
+            frameHex +
+            '（color2 #' +
+            want2 +
+            '）'
+        );
+        disposeOwned(g);
+      }
+      T(
+        's29-13-idasen-top-frame',
+        ok,
+        out.join(' ｜ ') + ' · -1 链接 ' + (CATALOG.find((c) => c.id === 'idasen-desk-1') || {}).url
+      );
+    }
     T(
       'catalog-climbers',
       CATALOG.filter((c) => c.kind === 'climber').length >= 13,
@@ -4969,6 +5177,84 @@ async function run3DTest() {
       samp.sort((a, b) => a - b);
       const med = samp[4];
       const camFP = cam.position.clone();
+      /* S29-08（research/18）：fpLookOut 的判据以前写成 t<1（射线方向是单位向量，t 是英尺），24 个方向全停在初值、并列取第一个 = (0, 1)：
+         S28-06 的室内首帧与「拍效果图」的转向都没生效（S28d 的验收只读了函数被调用，没读它的输出）。
+         独立量：从站位沿同一组 24 个方向求到实墙 / 细墙的距离，打不到墙 = 地板包围盒对角线，取最长（并列取第一个） */
+      const s29Look = (fx, fz) => {
+        let bx0 = Infinity,
+          bz0 = Infinity,
+          bx1 = -Infinity,
+          bz1 = -Infinity;
+        for (const q of floorPts()) {
+          bx0 = Math.min(bx0, q[0]);
+          bz0 = Math.min(bz0, q[1]);
+          bx1 = Math.max(bx1, q[0]);
+          bz1 = Math.max(bz1, q[1]);
+        }
+        const cap = Math.hypot(bx1 - bx0, bz1 - bz0);
+        const ws = effWalls().filter((s) => s.t === 'w' || s.t === 'i');
+        let bk = 0,
+          bd = -1;
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2,
+            dx = Math.sin(a),
+            dz = Math.cos(a);
+          let d = cap;
+          for (const s of ws) {
+            // 射线 P + t·D 与线段 A + u·(B − A) 联立（克莱姆法则），t 是英尺
+            const ex = s.x2 - s.x1,
+              ez = s.y2 - s.y1,
+              den = dx * ez - dz * ex;
+            if (Math.abs(den) < 1e-12) continue;
+            const qx = s.x1 - fx,
+              qz = s.y1 - fz;
+            const t = (qx * ez - qz * ex) / den,
+              u = (qx * dz - qz * dx) / den;
+            if (t > 0.05 && u >= 0 && u <= 1 && t < d) d = t;
+          }
+          if (d > bd + 1e-9) {
+            bd = d;
+            bk = k;
+          }
+        }
+        const a = (bk / 24) * Math.PI * 2;
+        return { k: bk, x: Math.sin(a), z: Math.cos(a), d: bd };
+      };
+      const at29 = (!legacy && fpHomePos()) || [camFP.x, camFP.z];
+      const lo29 = fpLookOut(at29[0], at29[1]),
+        want29 = s29Look(at29[0], at29[1]);
+      const plusZ = Math.abs(lo29.x) < 1e-9 && Math.abs(lo29.z - 1) < 1e-9;
+      T(
+        's29-08-lookout-longest',
+        Math.hypot(lo29.x - want29.x, lo29.z - want29.z) < 1e-6 && (want29.k === 0 || !plusZ),
+        (legacy ? '历史锚点' : '首帧站位') +
+          ' (' +
+          at29.map((v) => v.toFixed(2)).join(', ') +
+          ') · fpLookOut = (' +
+          lo29.x.toFixed(3) +
+          ', ' +
+          lo29.z.toFixed(3) +
+          ') · 独立量第 ' +
+          want29.k +
+          ' 个方向 (' +
+          want29.x.toFixed(3) +
+          ', ' +
+          want29.z.toFixed(3) +
+          ')，视线 ' +
+          (want29.d * 0.3048).toFixed(2) +
+          'm'
+      );
+      const yaw0 = Math.atan2(want29.x, want29.z),
+        yawLegacy = Math.atan2(-0.75, -0.66);
+      T(
+        's29-08-fp-first-yaw',
+        legacy ? Math.abs(three.fpYaw - yawLegacy) < 1e-6 : Math.abs(three.fpYaw - yaw0) < 1e-6 && three.fpYaw !== 0,
+        '进室内后 fpYaw=' +
+          three.fpYaw.toFixed(4) +
+          (legacy
+            ? '（带校准底图的内置户型沿用历史朝向 ' + yawLegacy.toFixed(4) + '）'
+            : '（最长视线 ' + yaw0.toFixed(4) + '）')
+      );
       if (legacy)
         T(
           's28d-06-fp-first-frame',
@@ -5104,7 +5390,7 @@ async function run3DTest() {
       three.fpDir = new THREE.Vector3(1, 0, 0);
       document.querySelector('#miPT').click();
       await wait(1200);
-      const want = fpLookOut(cam.position.x, cam.position.z);
+      const want = s29Look(cam.position.x, cam.position.z); // S29-08：比独立量，不比 fpLookOut 自己的输出（以前它恒为 (0,1)，自己比自己照样绿）
       const dir = new THREE.Vector3();
       cam.getWorldDirection(dir);
       const dot = dir.x * want.x + dir.z * want.z;
