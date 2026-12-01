@@ -7034,6 +7034,396 @@ async function run3DTest() {
         drawFurniture();
       }
 
+      /* ===== e12 · S28e 复核第 3 轮（三位审查者的发现，先在修复之前的 2a3e6c1 上红）===== */
+      const cubeOn = (m) => !!(m && m.material && m.material.envMap && m.material.envMap.isCubeTexture);
+      const furnMirOf = (uid) => {
+        let m = null;
+        const rec = three.furnMap && three.furnMap.get(uid);
+        if (rec)
+          rec.g.traverse((o) => {
+            if (o.isMesh && o.userData.mirrorFurn) m = o;
+          });
+        return m;
+      };
+      const mirIdle = async () => {
+        for (let k = 0; k < 40 && (three._mirPending || three._mirBakeT || three._mirJob); k++) await wait(100);
+      };
+      const msgW3 = () => (document.querySelector('#wMsg') || {}).textContent || '';
+
+      /* r3a · R3-01 / R3-ADV-01：镜子多于 MIRROR_BAKE_MAX（6）面 —— 相机身边 6 面落地镜先烘，户型镜子（远）借离它最近的那面落地镜的贴图。
+         室内悬停一张「整棵换」的整屋配色卡（户型镜子随静态树换成新 mesh）、停过补烘的防抖、再移开：户型镜子一直挂着借来的那张
+         （出借的落地镜没换，它的贴图还在）。以前 mirrorAdopt 只让借用者接着借「本次转过手」的贴图 → 新镜面空着，预览不排烘焙、
+         收起后也没人再烘，一直照窗外楼群。第 7 面落地镜（远、借用者）换色重建（sync3D）：新镜面当场接着借（同根的老问题：
+         以前同样认领不到，位姿没变也不重烘） */
+      {
+        const knapA = CATALOG.find((c) => c.id === 'knapper') || CATALOG.find((c) => c.model === 'knapper');
+        state.items = [];
+        drawFurniture();
+        // 没认领范围的房间先认上：整屋配色给它们刷漆 / 加踢脚线 = 结构变了 → 预览走整棵换
+        const claimedA = effRooms()
+          .filter((r) => r.pos && !r.poly)
+          .map((r) => r.id);
+        if (claimedA.length) claimRoomRegions(claimedA);
+        geoChanged();
+        await wait(300);
+        const stat0 = shownM().map(wp);
+        let P = null;
+        for (let r = 0; r <= 14 && !P; r += 2)
+          for (let a = 0; a < 8 && !P; a++) {
+            const x = CX3 + Math.cos((a * Math.PI) / 4) * r,
+              z = CY3 + Math.sin((a * Math.PI) / 4) * r;
+            if (insideFloorPt(x, z) && stat0.every((v) => Math.hypot(v.x - x, v.z - z) >= 7)) P = [x, z];
+          }
+        let preS = false,
+          nS = 0,
+          fullId = null,
+          during = false,
+          during2 = false,
+          after = false,
+          preF = false,
+          keptNow = false,
+          keptLater = false;
+        const spsA = staticPreviewSwap;
+        const swaps = [];
+        if (P && knapA && stat0.length) {
+          const near = [
+            [-1.5, -2],
+            [0, -2],
+            [1.5, -2],
+            [-1.5, 2],
+            [0, 2],
+            [1.5, 2],
+          ];
+          state.items = near.map(([dx, dz]) => ({ uid: uidSeq++, ref: knapA.id, x: P[0] + dx, y: P[1] + dz, rot: 0 }));
+          state.items.push({ uid: uidSeq++, ref: knapA.id, x: P[0], y: P[1] + 4.5, rot: 0 });
+          drawFurniture();
+          await fpAt(P[0], P[1]);
+          await wait(1500);
+          await mirIdle();
+          const ownerFurn = (t) =>
+            furnMirrorMeshes().some((f) => f.userData.mirrorEnv && f.userData.mirrorEnv.texture === t);
+          nS = shownM().length;
+          preS = nS >= 1 && shownM().every((m) => cubeOn(m) && !m.userData.mirrorEnv && ownerFurn(m.material.envMap));
+          enterArea('deco');
+          await wait(150);
+          staticPreviewSwap = function () {
+            const r = spsA.apply(this, arguments);
+            swaps.push(r);
+            return r;
+          };
+          try {
+            mpOpen(MAT_SLOTS.scheme());
+            await wait(150);
+            for (const sc of SCHEMES) {
+              swaps.length = 0;
+              mpPreview(sc.id);
+              await wait(80);
+              if (swaps.includes('full')) {
+                fullId = sc.id;
+                break;
+              }
+              mpUnpreview();
+              await wait(80);
+            }
+            if (fullId) {
+              during = shownM().length === nS && shownM().every(cubeOn);
+              await wait(700); // 比补烘的防抖（400ms）长
+              during2 = shownM().every(cubeOn);
+              mpUnpreview();
+              mpClose();
+              await wait(1500);
+              await mirIdle();
+              after = shownM().length === nS && shownM().every(cubeOn);
+            }
+          } finally {
+            staticPreviewSwap = spsA;
+            try {
+              mpUnpreview();
+              mpClose();
+            } catch (_e) {
+              /* 收尾失败不影响结果 */
+            }
+          }
+          enterArea('furn');
+          await wait(300);
+          await mirIdle();
+          const itF = state.items[6];
+          const mF0 = furnMirOf(itF.uid);
+          preF = !!mF0 && cubeOn(mF0) && !mF0.userData.mirrorEnv;
+          if (preF) {
+            itF.color = itF.color === '#c0392b' ? '#2e86c1' : '#c0392b';
+            drawFurniture();
+            const mF1 = furnMirOf(itF.uid);
+            keptNow = !!mF1 && mF1 !== mF0 && cubeOn(mF1);
+            await wait(900);
+            keptLater = cubeOn(furnMirOf(itF.uid));
+          }
+        }
+        state.items = [];
+        drawFurniture();
+        for (const r of effRooms()) if (claimedA.includes(r.id)) delete r.poly; // 预览还原会换掉房间对象：按 id 现找
+        geoChanged();
+        await wait(600);
+        T(
+          's28e-r3-lend-preview-keeps-reflection',
+          preS && !!fullId && during && during2 && after,
+          (P ? '站位离户型镜子 ≥ 7ft' : '找不到离户型镜子 ≥ 7ft 的站位') +
+            ' · 户型镜子 ' +
+            nS +
+            ' 面都借落地镜的=' +
+            preS +
+            ' · 整棵换的配色卡 ' +
+            (fullId || '（没有）') +
+            ' · 预览当场仍有反射=' +
+            during +
+            ' · 0.7s 后=' +
+            during2 +
+            ' · 收起 1.5s 后=' +
+            after
+        );
+        T(
+          's28e-r3-lend-recolor-keeps-reflection',
+          preF && keptNow && keptLater,
+          '第 7 面落地镜借着别人的=' + preF + ' · 换色重建当场仍有反射=' + keptNow + ' · 0.9s 后=' + keptLater
+        );
+      }
+
+      /* r3b · S28e-r3-01：每切一次昼夜 / 窗外就漏一张环境 PMREM（1536×2048 半浮点渲染目标，约 25MB 显存；起点就有）——
+         buildEnvironment 只 dispose 了渲染目标的纹理（three r147 对渲染目标纹理的 dispose 什么都不放），渲染目标本身没人释放。
+         切一轮（夜 / 日 / 三个窗外预设 / 回原来的）再切两轮：第一轮之后贴图计数不再涨（全景画布按预设缓存，第一次用到 +1） */
+      {
+        state.items = [];
+        drawFurniture();
+        await toView('doll');
+        setCamMode('doll');
+        await wait(300);
+        const n0 = !!three.night,
+          p0 = three.preset || 'seattle-city';
+        const others = ENV_BTNS.map((x) => x[1])
+          .filter((p) => p !== p0)
+          .slice(0, 3);
+        const round = () => {
+          setDayNight(!n0);
+          setDayNight(n0);
+          for (const p of others) setPreset(p);
+          setPreset(p0);
+          rend();
+          return three.renderer.info.memory.textures;
+        };
+        const tx = [three.renderer.info.memory.textures];
+        try {
+          for (let k = 0; k < 3; k++) tx.push(round());
+        } finally {
+          if (!!three.night !== n0) setDayNight(n0);
+          if ((three.preset || 'seattle-city') !== p0) setPreset(p0);
+        }
+        T(
+          's28e-r3-env-switch-no-leak',
+          others.length >= 2 && tx[3] === tx[1] && tx[2] === tx[1],
+          '每轮切 ' + (2 + others.length + 1) + ' 次（昼夜 + 窗外）· 贴图计数 ' + tx.join(' → ')
+        );
+      }
+
+      /* r3c / r3d 用：室内对准一个世界点（相机摆在 ex, ez 的眼高处），返回第一个命中 / 命中面法线（翻到迎着射线那侧）/ decoPick3D 的结果 */
+      const aimPick = (tx, ty, tz, ex, ez) => {
+        three.fpPos = new THREE.Vector3(ex, eyeY(), ez);
+        three.cam.position.set(ex, eyeY(), ez);
+        const d = new THREE.Vector3(tx - ex, ty - eyeY(), tz - ez).normalize();
+        three.fpYaw = Math.atan2(d.x, d.z);
+        three.fpPitch = Math.asin(d.y);
+        fpAim();
+        three.cam.updateMatrixWorld(true);
+        const v = new THREE.Vector3(tx, ty, tz).project(three.cam);
+        const c = three.canvas.getBoundingClientRect();
+        const ev = { clientX: c.left + ((v.x + 1) / 2) * c.width, clientY: c.top + ((1 - v.y) / 2) * c.height };
+        const h = pick3DRay(ev)[0] || null;
+        let n = null;
+        if (h && h.face) {
+          n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+          if (n.dot(h.point.clone().sub(three.cam.position)) > 0) n.negate();
+        }
+        return { h, n, t: decoPick3D(ev) };
+      };
+      const tStr = (t) => (t ? t.kind + ':' + (t.id || '') + (t.upper ? ':upper' : '') : 'null');
+      /* 台面 r 的吊柜（upper）/ 地柜正面中心：从正前方几个距离里第一个站得住的地方对准它；near = 第一个命中就在它附近（没被别的东西挡住） */
+      const frontAim = (r, upper) => {
+        let tx, ty, tz, nx, nz, ks;
+        if (upper) {
+          const UP = upperPieces(r),
+            pc = UP.pieces[0];
+          tx = (pc.a[0] + pc.b[0]) / 2 + pc.n[0] * UPPER_D;
+          tz = (pc.a[1] + pc.b[1]) / 2 + pc.n[1] * UPPER_D;
+          ty = curElev() + (UP.y0 + UP.y1) / 2;
+          nx = pc.n[0];
+          nz = pc.n[1];
+          ks = [6, 4.5, 3];
+        } else {
+          const a = r.path[0],
+            b = r.path[1],
+            nn = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1]);
+          tx = (a[0] + b[0]) / 2 + nn[0] * r.depth * 0.98;
+          tz = (a[1] + b[1]) / 2 + nn[1] * r.depth * 0.98;
+          ty = curElev() + r.topH * 0.5;
+          nx = nn[0];
+          nz = nn[1];
+          ks = [5, 3.5, 2.5];
+        }
+        for (const k of ks) {
+          const ex = tx + nx * k,
+            ez = tz + nz * k;
+          if (!insideFloorPt(ex, ez)) continue;
+          const o = aimPick(tx, ty, tz, ex, ez);
+          return { near: !!o.h && o.h.point.distanceTo(new THREE.Vector3(tx, ty, tz)) < 0.3, t: o.t };
+        }
+        return null;
+      };
+      /* 沿一段实墙加一段带吊柜的台面（同审查者的探针）；室内从正前方看得见它的吊柜和地柜才用 ——
+         个人户型里有的墙前面是自带厨房 / 中岛 / 别的墙，换下一段 */
+      let runU = null;
+      {
+        enterArea('deco');
+        await fpAt(CX3, CY3);
+        await wait(200);
+        const walls = effWalls()
+          .filter((s) => s.t === 'w' && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 7)
+          .sort((p, q) => Math.hypot(q.x2 - q.x1, q.y2 - q.y1) - Math.hypot(p.x2 - p.x1, p.y2 - p.y1));
+        let tries = 0;
+        for (const s of walls) {
+          if (runU || tries >= 12) break;
+          const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1),
+            u = [(s.x2 - s.x1) / L, (s.y2 - s.y1) / L],
+            n = [-u[1], u[0]],
+            half = (s.wd != null ? s.wd : 6.5) / S / 2,
+            mid = [(s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2];
+          for (const sg of [1, -1]) {
+            const t = [mid[0] + n[0] * sg * (half + 1.5), mid[1] + n[1] * sg * (half + 1.5)];
+            if (!insideFloorPt(t[0], t[1])) continue;
+            const off = half + 0.03;
+            const a = [s.x1 + u[0] * 1.5 + n[0] * sg * off, s.y1 + u[1] * 1.5 + n[1] * sg * off],
+              b = [s.x2 - u[0] * 1.5 + n[0] * sg * off, s.y2 - u[1] * 1.5 + n[1] * sg * off];
+            const r = pushUserRun([a, b], 2.0, 2.95);
+            r.upper = { h: 70 };
+            if (upperPieces(r).pieces.length) {
+              tries++;
+              geoChanged();
+              await wait(300);
+              const fu = frontAim(r, true),
+                fb = frontAim(r, false);
+              if (fu && fu.near && fb && fb.near) {
+                runU = r;
+                break;
+              }
+            }
+            DOC.runs.splice(DOC.runs.indexOf(r), 1);
+            geoChanged();
+            await wait(100);
+          }
+        }
+        await wait(300);
+      }
+      const runNow = () => (runU ? (DOC.runs || []).find((x) => x.id === runU.id) || null : null);
+
+      /* r3c · R3-ADV-03：3D 装修里点中吊柜，左下角写「吊柜 ｜ …」；之后改吊柜颜色、撤销、切到室内 —— 照样是「吊柜」
+         （以前选中只记了 {kind, id}，之后的刷新都按地柜写「台面 / 橱柜 ｜ …」） */
+      {
+        enterArea('deco');
+        await toView('doll');
+        setCamMode('doll');
+        await wait(150);
+        const hU = [];
+        const r = runNow();
+        if (r) {
+          decoApplyPick3D({ kind: 'run', id: r.id, upper: true });
+          await wait(50);
+          hU.push(msgW3());
+          const cU = UPPER_COLORS.map((x) => x[0]).find((c) => c !== ((r.upper && r.upper.c) || 'same'));
+          setEntProp(r, { upper: Object.assign({}, r.upper, { c: cU }) }, 'runUpperC:' + r.id);
+          await wait(300);
+          hU.push(msgW3());
+          undoStep();
+          await wait(400);
+          hU.push(msgW3());
+          await toView('fp');
+          await wait(300);
+          hU.push(msgW3());
+        }
+        T(
+          's28e-r3-upper-hint-consistent',
+          !!r && hU.length === 4 && hU.every((h) => /^吊柜 ｜/.test(h)),
+          r
+            ? '点中吊柜「' + hU[0] + '」· 改吊柜颜色后「' + hU[1] + '」· 撤销后「' + hU[2] + '」· 按 3「' + hU[3] + '」'
+            : '沿墙加不上带吊柜的台面'
+        );
+        wallEdit.sel = null;
+      }
+
+      /* r3d · R3-ADV-04：室内点吊柜 / 地柜的正面、洁具的侧面（命中点落在它的占地里）—— 选中的就是它
+         （以前竖直面的命中点先往相机那一侧挪 0.12ft 再判：吊柜正面在 d = UPPER_D、只容 0.1ft，地柜 / 洁具只容 0.05ft，
+         挪完都出界，落到后面那面墙或房间上；只有俯瞰点顶面认得出。站着的眼高看不到吊柜顶面，室内基本选不中） */
+      {
+        enterArea('deco');
+        await fpAt(CX3, CY3);
+        await wait(200);
+        const r = runNow();
+        const upR = r ? frontAim(r, true) : null,
+          baseR = r ? frontAim(r, false) : null;
+        const fr = [];
+        for (const f of effFixtures()) {
+          const sp = FX_SPAN[f.t] || [0, 3],
+            cx = (f.x1 + f.x2) / 2,
+            cz = (f.y1 + f.y2) / 2;
+          const ym = curElev() + Math.min(sp[1] - 0.3, Math.max(sp[0] + 0.3, (sp[0] + sp[1]) / 2));
+          for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            const ex = cx + dx * 3.5,
+              ez = cz + dz * 3.5;
+            if (!insideFloorPt(ex, ez)) continue;
+            const o = aimPick(cx, ym, cz, ex, ez);
+            if (!o.h || !o.n || Math.hypot(o.n.x, o.n.z) < 0.7) continue;
+            const y = o.h.point.y - curElev();
+            const g = effFixtures().find((q) => {
+              const s2 = FX_SPAN[q.t] || [0, 3];
+              return y >= s2[0] - 0.05 && y <= s2[1] + 0.05 && inFxFoot(q, [o.h.point.x, o.h.point.z], 0.04);
+            });
+            if (g) fr.push({ want: 'fx:' + g.id, t: g.t, got: tStr(o.t) });
+          }
+        }
+        T(
+          's28e-r3-fp-pick-front-faces',
+          !!r &&
+            !!upR &&
+            upR.near &&
+            tStr(upR.t) === 'run:' + r.id + ':upper' &&
+            !!baseR &&
+            baseR.near &&
+            tStr(baseR.t) === 'run:' + r.id &&
+            fr.length >= 1 &&
+            fr.every((x) => x.got === x.want),
+          (r ? '' : '沿墙加不上带吊柜的台面 · ') +
+            '吊柜正面 → ' +
+            (upR ? tStr(upR.t) + (upR.near ? '' : '（没打中正面）') : '没有站位') +
+            ' · 地柜正面 → ' +
+            (baseR ? tStr(baseR.t) + (baseR.near ? '' : '（没打中正面）') : '没有站位') +
+            ' · 洁具侧面 ' +
+            fr.filter((x) => x.got === x.want).length +
+            ' / ' +
+            fr.length +
+            '：' +
+            fr.map((x) => x.t + ' → ' + x.got).join(' · ')
+        );
+        wallEdit.sel = null;
+        enterArea('furn');
+        if (r && DOC.runs.indexOf(r) >= 0) DOC.runs.splice(DOC.runs.indexOf(r), 1);
+        geoChanged();
+        await toView('doll');
+        setCamMode('doll');
+        await wait(300);
+      }
+
       /* r1g · R1-04：丢了 WebGL 上下文再恢复，画面与丢之前逐像素一致（不比镜面：镜子退回环境贴图、进室内再烘）——
          以前环境贴图（PMREM 渲染目标）的内容随上下文没了、没重建：整个画面暗一截，俯瞰里烘过的镜子纯黑。放在最后：恢复后 program 全部重编 */
       {

@@ -24829,6 +24829,199 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 71. S28e 复核第 3 轮（三位审查者的发现，先在修复之前的 2a3e6c1 上红）===== */
+    {
+      const sleep71 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const pA71 = PLAN_ID;
+      const keep71 = state.items.slice();
+      const allM71 = () => {
+        const ms = (three && three.mirrors ? three.mirrors : []).slice();
+        if (three && three.furnGroup)
+          three.furnGroup.traverse((o) => {
+            if (o.isMesh && o.userData.mirrorFurn) ms.push(o);
+          });
+        return ms;
+      };
+      const bakeIdle71 = async () => {
+        for (let k = 0; k < 40 && three && (three._mirPending || three._mirBakeT || three._mirJob); k++)
+          await sleep71(100);
+      };
+      /* 71.1 R3-02 / R3-ADV-02：镜子不认领另一份户型烘的反射 —— A 在室内烘过（户型镜子 + 一面落地镜）→ 回俯瞰 → 复制这份户型（B）：
+         B 的镜面不挂 A 的那几张（以前静态重建按位置 + 朝向认领了 A 的那张；同 uid 的落地镜整件留着、贴图也留着 ——
+         B 在俯瞰里一直照着 A 的房间，改 B 的墙色也不重烘）。照旧等进室内（mirrorBakeOK 同一口径）：B 进室内烘上自己的 */
+      let pB71 = null;
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        const fpts = floorPts();
+        const cx = (Math.min(...fpts.map((p) => p[0])) + Math.max(...fpts.map((p) => p[0]))) / 2,
+          cy = (Math.min(...fpts.map((p) => p[1])) + Math.max(...fpts.map((p) => p[1]))) / 2;
+        state.items = keep71.concat([{ uid: uidSeq++, ref: 'knapper', x: cx, y: cy, rot: 0 }]);
+        drawFurniture();
+        save();
+        setView('fp');
+        await wait3D(80);
+        await sleep71(300);
+        setCamMode('fp');
+        await sleep71(1500);
+        await bakeIdle71();
+        const texA = new Set(
+          allM71()
+            .map((m) => m.material.envMap)
+            .filter((t) => t && t.isCubeTexture)
+        );
+        const nStatic = (three.mirrors || []).length;
+        const bakedA = three._mirBakedOnce === pA71 && nStatic >= 1 && texA.size >= 2;
+        setView('doll');
+        await wait3D(80);
+        await sleep71(400);
+        pB71 = duplicatePlan();
+        await tick();
+        await wait3D(80);
+        await sleep71(800);
+        const nB = allM71().length;
+        const fromA = allM71().filter((m) => texA.has(m.material.envMap)).length;
+        setView('fp');
+        await wait3D(80);
+        await sleep71(300);
+        setCamMode('fp');
+        await sleep71(1500);
+        await bakeIdle71();
+        const ownB = allM71().filter(
+          (m) => m.material.envMap && m.material.envMap.isCubeTexture && !texA.has(m.material.envMap)
+        ).length;
+        T(
+          'pb-s28e-r3-dup-plan-no-foreign-mirror',
+          bakedA && !!pB71 && pB71 !== pA71 && nB >= 2 && fromA === 0 && ownB === nB,
+          'A 室内烘过（户型镜子 ' +
+            nStatic +
+            ' 面 + 落地镜，贴图 ' +
+            texA.size +
+            ' 张）=' +
+            bakedA +
+            ' · 复制成 B=' +
+            (!!pB71 && pB71 !== pA71) +
+            ' · B 俯瞰里挂着 A 的贴图 ' +
+            fromA +
+            ' / ' +
+            nB +
+            ' 面 · B 进室内烘上自己的 ' +
+            ownB +
+            ' / ' +
+            nB
+        );
+      } catch (e) {
+        T('pb-s28e-r3-dup-plan-no-foreign-mirror', false, 'EXC ' + e.message);
+      }
+      try {
+        setView('2d');
+        await tick();
+        if (pB71 && pB71 !== pA71 && PLANS.hasPlan(PLAN_REG, pB71)) {
+          if (PLAN_ID !== pB71) switchPlan(pB71, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+        }
+        if (PLAN_ID !== pA71) switchPlan(pA71, true);
+        await tick();
+        state.items = keep71;
+        drawFurniture();
+        save();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+      /* 71.2 S28e-r3-02：在 3D 装修里改了墙面（套用整屋配色 / 撤销 / 确定一个房间的墙色）之后回 2D —— 平面图上的墙面色带当场就是新的
+         （drawWallBands 只在 2D 里画：3D 里重画的编辑层没有色带，回 2D 时只有藏着时跳过的材质预览那一笔才重画 ——
+         色带一直是旧的，鼠标移进平面图才补上；起点就这样） */
+      const claimed71 = [];
+      try {
+        enterArea('deco');
+        await tick();
+        for (const r of effRooms()) if (r.pos && !r.poly) claimed71.push(r.id);
+        if (claimed71.length) claimRoomRegions(claimed71);
+        geoChanged();
+        await tick();
+        setView('doll');
+        await wait3D(80);
+        await sleep71(300);
+        const bandSig = () =>
+          [...document.querySelectorAll('#wedit .wallBand')]
+            .map((e) => (e.getAttribute('fill') || '') + '@' + e.getAttribute('points'))
+            .join('|');
+        const cmp = () => {
+          const shown = bandSig(),
+            nShown = document.querySelectorAll('#wedit .wallBand').length;
+          drawWallEdit();
+          return { same: bandSig() === shown, nShown, n: document.querySelectorAll('#wedit .wallBand').length };
+        };
+        const res = [];
+        // ① 俯瞰里套用整屋配色
+        mpOpen(MAT_SLOTS.scheme());
+        await tick();
+        SCHEME_UI.sel = SCHEMES[1].id;
+        schemeApplyNow();
+        await tick();
+        mpClose();
+        await wait3D(80);
+        setView('2d');
+        await tick();
+        res.push(cmp());
+        // ② 俯瞰里撤销
+        setView('doll');
+        await wait3D(80);
+        await sleep71(200);
+        undoStep();
+        await tick();
+        await wait3D(80);
+        setView('2d');
+        await tick();
+        res.push(cmp());
+        // ③ 俯瞰里确定一个房间的墙色
+        setView('doll');
+        await wait3D(80);
+        await sleep71(200);
+        const rm = effRooms().find((r) => r.poly && !roomSharedWith(r));
+        if (rm) setRoomWallColor(rm, '#9fb4c8');
+        await tick();
+        await wait3D(80);
+        setView('2d');
+        await tick();
+        res.push(cmp());
+        if (rm) {
+          undoStep();
+          await tick();
+        }
+        T(
+          'pb-s28e-r3-2d-bands-after-3d-edit',
+          res.length === 3 && res[0].n > 0 && !!rm && res.every((x) => x.same),
+          ['套用整屋配色', '撤销', '确定墙色']
+            .map((t, i) =>
+              res[i] ? t + '后回 2D：显示 ' + res[i].nShown + ' 条 / 当场重画 ' + res[i].n + ' 条' : t + '：没跑到'
+            )
+            .join(' · ')
+        );
+      } catch (e) {
+        T('pb-s28e-r3-2d-bands-after-3d-edit', false, 'EXC ' + e.message);
+      }
+      try {
+        try {
+          mpClose();
+        } catch (_e) {
+          /* 收尾失败不影响结果 */
+        }
+        setView('2d');
+        await tick();
+        for (const r of effRooms()) if (claimed71.includes(r.id)) delete r.poly;
+        geoChanged();
+        enterArea('furn');
+        await tick();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+    }
+
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
   } catch (e) {
