@@ -7953,9 +7953,14 @@ async function runPBTest() {
       };
 
       /* 31.1 #76 切到镜子所在的那一层：它的反射要按「这一层看得见」重烘（以前它停在一层视角时烘的那张：
-         二层的墙都藏着，镜子里只有背景色） */
+         二层的墙都藏着，镜子里只有背景色）。
+         S28e（S28-18 ②）起俯瞰不烘镜子（烘焙那一套 program 首帧之前编会冻 3–4 s）——「停在一层的俯瞰里烘了一张没有墙的」这件事
+         不会再发生；镜子只在室内视角烘（室内各层都显示）。这里切到二层再进室内：空闲时烘出来的那张必须与当场重烘的一致 */
       Q('#lvBtns button[data-lv="' + lv2 + '"]').click();
-      await sleep(900);
+      await sleep(400);
+      setView('fp');
+      await wait3D(80);
+      await sleep(1500);
       const mm = (three.mirrors || [])[0];
       const shownNow =
         !!mm &&
@@ -7968,7 +7973,9 @@ async function runPBTest() {
       const lumFresh = meanOf(mm);
       T(
         'pb-hunt34-mirror-rebaked-when-level-shown',
-        shownNow && lumNow != null && lumFresh != null && lumFresh > 40 && Math.abs(lumNow - lumFresh) < lumFresh * 0.2,
+        /* 亮度下限 25：室内的照明比俯瞰暗（俯瞰是均匀泛光 0.95 / 0.85，室内 0.28 / 0.55 + 太阳），镜子里照到墙也就 39 左右；
+           俯瞰的深色背景（0x141821）只有约 22 —— 「只烘到背景色」照样过不了 */
+        shownNow && lumNow != null && lumFresh != null && lumFresh > 25 && Math.abs(lumNow - lumFresh) < lumFresh * 0.2,
         '镜子在显示=' +
           shownNow +
           ' · 镜面朝向那一面的平均亮度：现在 ' +
@@ -24519,6 +24526,96 @@ async function runPBTest() {
         'pb-s29c-clean-exit',
         PLAN_ID !== p69Plan && PLAN_REG.plans.length === p69Plans,
         'plans ' + p69Plans + '→' + PLAN_REG.plans.length
+      );
+    }
+
+    /* ===== 70. S28e（research/17 §3.7 S28-51）：多层户型的材质预览照样走快路径 ——
+       俯瞰停在一层时二层组是藏着的，新建的那棵树还没套楼层显隐：逐节点比结构时不能拿「显隐不同」判成结构变了
+       （否则多层户型每次悬停都整棵重建、镜子重烘、几何换一批） ===== */
+    {
+      const sleep70 = (ms) => new Promise((r) => setTimeout(r, ms));
+      const p70Plans = PLAN_REG.plans.length;
+      Q('#btnPlanNew').click();
+      await tick();
+      const p70Plan = PLAN_ID;
+      try {
+        const fp70 = floorPts();
+        const X = Math.min(...fp70.map((p) => p[0])) + 2,
+          Y = Math.min(...fp70.map((p) => p[1])) + 2;
+        const wd = cmToWd(15);
+        pushUserWall(X, Y, X + 16, Y, 'w', wd);
+        pushUserWall(X + 16, Y, X + 16, Y + 12, 'w', wd);
+        pushUserWall(X + 16, Y + 12, X, Y + 12, 'w', wd);
+        pushUserWall(X, Y + 12, X, Y, 'w', wd);
+        geoChanged();
+        Q('#lvCopyShell').checked = true;
+        addLevelUI('above');
+        await tick();
+        const lv1 = LV.sortedLevels(DOC)[0].id;
+        Q('#lvBtns button[data-lv="' + lv1 + '"]').click();
+        await tick();
+        setView('3d');
+        await wait3D(80);
+        await sleep70(400);
+        enterArea('deco');
+        await tick();
+        mpOpen(MAT_SLOTS.lvFloor());
+        await tick();
+        const vis0 = [...three.levelGroups.values()].map((g) => g.visible).join();
+        const sg = three.staticGroup;
+        const gids = () => {
+          const a = [];
+          three.staticGroup.traverse((o) => {
+            if (o.geometry) a.push(o.geometry.uuid);
+          });
+          return a.join();
+        };
+        const g0 = gids();
+        mpPreview('walnut');
+        await sleep70(100);
+        let shown = false;
+        three.staticGroup.traverse((o) => {
+          if (o.isMesh && o.material === floorMaterial('walnut')) shown = true;
+        });
+        const vis1 = [...three.levelGroups.values()].map((g) => g.visible).join();
+        T(
+          'pb-s28e-multilevel-preview-swap',
+          vis0 === 'true,false' && three.staticGroup === sg && gids() === g0 && shown && vis1 === vis0,
+          '楼层组显隐 ' +
+            vis0 +
+            ' → ' +
+            vis1 +
+            ' · 静态场景同一个对象=' +
+            (three.staticGroup === sg) +
+            ' · 几何不变=' +
+            (gids() === g0) +
+            ' · 一层地面换成胡桃=' +
+            shown
+        );
+        mpUnpreview();
+        mpClose();
+      } catch (e) {
+        T('pb-s28e-multilevel-preview-swap', false, 'EXC ' + e.message);
+        try {
+          mpClose();
+        } catch (_e) {
+          /* 收尾失败不影响结果 */
+        }
+      }
+      setView('2d');
+      await tick();
+      if (wallEdit.on) setWallEdit(false);
+      await tick();
+      if (PLAN_ID === p70Plan) {
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+      }
+      T(
+        'pb-s28e-clean-exit',
+        PLAN_ID !== p70Plan && PLAN_REG.plans.length === p70Plans,
+        'plans ' + p70Plans + '→' + PLAN_REG.plans.length
       );
     }
 

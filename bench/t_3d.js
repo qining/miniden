@@ -45,8 +45,20 @@ async function run3DTest() {
     const cl = CATALOG.find((c) => c.id === 'cl-flush');
     state.items.push({ uid: uidSeq++, ref: cl.id, x: CX3, y: CY3 - 3, rot: 0 });
     refresh();
+    /* S28e（research/17 S28-18）：首次进俯瞰不烘镜子 —— 镜子烘焙渲染进立方体贴图（线性输出、不做色调映射），
+       每种材质都要另编一份 program，以前就排在首帧之前。从这里起数「俯瞰里调了几次 installMirrorProbes」，
+       首次进入那一刻的 program 清单留给后面的 S28e 一节断言 */
+    window.__s28e = { dollBakes: 0, first: null };
+    {
+      const imp0 = installMirrorProbes;
+      installMirrorProbes = function () {
+        if (three && three.camMode !== 'fp') window.__s28e.dollBakes++;
+        return imp0.apply(this, arguments);
+      };
+    }
     setView('3d');
     await wait(3000);
+    window.__s28e.first = three.renderer.info.programs.map((p) => p.name + '|' + p.cacheKey);
     setCamMode('doll');
     three.controls.target.set(CX3, 1, CY3);
     three.cam.position.set(CX3, 14, CY3 + 14);
@@ -310,7 +322,27 @@ async function run3DTest() {
         mm.metalness >= 0.95 && mm.roughness <= 0.05,
         'metal=' + mm.metalness + ' rough=' + mm.roughness
       );
-      T('mirror-has-env', !!mm.envMap, mm.envMap ? '已烘立方体贴图' : '退回环境贴图');
+      /* S28e（S28-18 ②）：俯瞰不烘镜子（烘焙那一套 program 首帧之前编会冻 3–4 s），进室内后空闲时烘 → 到室内断，看完回俯瞰原机位 */
+      const camK = three.cam.position.clone(),
+        tgtK = three.controls.target.clone(),
+        fovK = three.cam.fov;
+      const dollNoEnv = !three.mirrors[0].material.envMap;
+      setView('fp');
+      await wait(1500);
+      const mmF = three.mirrors[0].material;
+      T(
+        'mirror-has-env',
+        dollNoEnv && !!mmF.envMap && !!mmF.envMap.isCubeTexture,
+        '俯瞰里' + (dollNoEnv ? '没烘' : '烘了') + ' · 室内 ' + (mmF.envMap ? '已烘立方体贴图' : '退回环境贴图')
+      );
+      setView('doll');
+      await wait(300);
+      setCamMode('doll');
+      three.cam.position.copy(camK);
+      three.controls.target.copy(tgtK);
+      three.cam.fov = fovK;
+      three.cam.updateProjectionMatrix();
+      three.controls.update();
     }
     const lun = CATALOG.find((c) => c.id === 'lunix-0');
     T(
@@ -2400,9 +2432,10 @@ async function run3DTest() {
         '电视屏幕亮线 / 洗衣机滚筒圆 / 绿植盆圆 / 镜面亮线'
       );
       // 落地镜的镜面：烘一张立方体贴图反射房间（不是窗外城市全景）；转向后重烘、朝向跟着转；删掉时释放
-      setView('3d');
+      // S28e（S28-18 ②）：镜子只在室内视角的空闲时间里烘（俯瞰不烘）→ 这几条在室内断
+      setView('fp');
       sync3D();
-      await wait(900);
+      await wait(1500);
       const mirOf = (it) => {
         const rec = three.furnMap && three.furnMap.get(it.uid);
         let m = null;
@@ -2457,8 +2490,8 @@ async function run3DTest() {
       const smHad = !!(sm && sm.userData.mirrorEnv);
       geoChanged();
       setView('2d');
-      setView('3d');
-      await wait(400);
+      setView('fp');
+      await wait(1500);
       T(
         's19b-static-mirror-rt-freed',
         !sm ||
@@ -4424,11 +4457,11 @@ async function run3DTest() {
       kd('Shift', { shiftKey: true });
       kd('w', { shiftKey: true });
       const pA = three.cam.position.clone();
-      fpStep();
+      fpStep(1 / 60); // S28-19：步长按 dt 算（这里给一帧 60fps 的 dt）
       const runD = three.cam.position.distanceTo(pA);
       ku('Shift', { shiftKey: false });
       const pB = three.cam.position.clone();
-      fpStep();
+      fpStep(1 / 60);
       const walkD = three.cam.position.distanceTo(pB);
       ku('w');
       T(
@@ -5409,6 +5442,711 @@ async function run3DTest() {
       T('s28d-06-fp-first-frame', false, 'EXC ' + e.message);
       try {
         closePTDialog();
+        setView('2d');
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+    }
+
+    /* ===== S28e：3D 性能与相机（research/17 §3.7 · research/18 §3.6）=====
+       bench 里没有渲染帧（virtual time 下 rAF 不跑，AGENTS §5.2）：program 只在真画一帧时才编译、几何只在画的时候才上传 →
+       凡是数 program / renderer.info.memory 的断言都先自己画一帧（rend）。 */
+    try {
+      const keepE = state.items.slice(),
+        selKeepE = selected;
+      const rend = () => {
+        three.scene.updateMatrixWorld(true);
+        three.renderer.render(three.scene, three.cam);
+      };
+      const progs = () => three.renderer.info.programs.length;
+      const effVis = (o) => {
+        for (let q = o; q; q = q.parent) if (!q.visible) return false;
+        return true;
+      };
+      /* 真正参与栅格化光照的点光 / 聚光（three 只收看得见的灯；看不见的灯不进着色器） */
+      const liveLights = () => {
+        const out = { p: [], s: [], sh: 0 };
+        three.scene.traverse((o) => {
+          if (!o.isLight || !effVis(o)) return;
+          if (o.isPointLight) {
+            out.p.push(o);
+            if (o.castShadow) out.sh++;
+          } else if (o.isSpotLight) out.s.push(o);
+        });
+        return out;
+      };
+      const wp = (o) => o.getWorldPosition(new THREE.Vector3());
+      const v3s = (v) => '(' + v.x.toFixed(1) + ', ' + v.z.toFixed(1) + ')';
+      const toView = async (v) => {
+        setView(v);
+        await wait(300);
+      };
+      /* 25 件不同模型的家具（门禁 S28-17 用；也给切视图 / 拖动用） */
+      const types = [],
+        seenM = new Set();
+      for (const c of CATALOG) {
+        if (isLight(c) || isBuiltIn(c) || c.kind === 'rug' || c.z > 0) continue;
+        const k = c.model || c.kind;
+        if (seenM.has(k)) continue;
+        seenM.add(k);
+        types.push(c);
+        if (types.length === 25) break;
+      }
+      const grid25 = () =>
+        types.map((c, i) => ({
+          uid: uidSeq++,
+          ref: c.id,
+          x: Math.round((CX3 - 7 + (i % 5) * 3.5) * 4) / 4,
+          y: Math.round((CY3 - 7 + Math.floor(i / 5) * 3.5) * 4) / 4,
+          rot: 0,
+        }));
+
+      /* e0 · S28-18 ②：首次进俯瞰不烘镜子 —— 首次进入那一刻没有「线性输出」那一套 Mesh 材质的 program（那是镜子烘焙编的），
+         整个测试台里在俯瞰调用 installMirrorProbes 0 次（镜子只在室内的空闲时间里烘） */
+      const firstP = window.__s28e.first || [];
+      const rtFirst = firstP.filter(
+        (k) => /^Mesh(Standard|Physical|Basic|Lambert|Phong)Material\|/.test(k) && /,highp,3000,/.test(k)
+      );
+      T(
+        's28e-18-first-doll-no-mirror-bake',
+        firstP.length > 0 && firstP.length <= 20 && rtFirst.length === 0 && window.__s28e.dollBakes === 0,
+        '首次进俯瞰 program ' +
+          firstP.length +
+          ' 个（上限 20），其中镜子烘焙那一套（线性输出）' +
+          rtFirst.length +
+          ' 个 · 俯瞰里烘镜子 ' +
+          window.__s28e.dollBakes +
+          ' 次'
+      );
+
+      /* e1 · S28-18 ①：室内不开雾 → 从俯瞰切到室内几乎不用新编 program（≤ 3：背景全景等室内才有的东西） */
+      state.items = grid25();
+      selected = null;
+      drawFurniture();
+      await toView('doll');
+      setCamMode('doll');
+      await wait(100);
+      rend();
+      const pDoll = progs();
+      three.fpPos = new THREE.Vector3(CX3, eyeY(), CY3 + 2);
+      three.fpDir = new THREE.Vector3(0, 0, -1);
+      await toView('fp');
+      rend();
+      const pFP = progs();
+      T(
+        's28e-18-fp-switch-programs',
+        three.scene.fog === null && pFP - pDoll <= 3,
+        '室内雾=' +
+          (three.scene.fog ? '开' : '关') +
+          ' · 俯瞰 ' +
+          pDoll +
+          ' → 室内 ' +
+          pFP +
+          ' 个 program（+' +
+          (pFP - pDoll) +
+          '）'
+      );
+
+      /* e2 · S28-18 ④ / S28-19：光源池 —— 0 / 1 / 10 盏灯、俯瞰 / 室内，参与栅格化的点光 / 聚光个数都一样（灯数是着色器里的 define，
+         一变就把所有材质重编一遍）；俯瞰里灯具贡献 0；室内只有离相机最近的几盏是实时光源；光追照样拿到全部灯 */
+      const lampsN = (n) => {
+        const L = [];
+        for (let i = 0; i < n; i++) {
+          if (i < 7) L.push({ uid: uidSeq++, ref: 'cl-flush', x: CX3 - 12 + i * 4, y: CY3, rot: 0 });
+          else L.push({ uid: uidSeq++, ref: 'dl-4', x: CX3 - 4 + (i - 7) * 4, y: CY3 + 6, rot: 0 });
+        }
+        return L;
+      };
+      const sig = [],
+        dollSum = [];
+      for (const n of [0, 1, 10]) {
+        state.items = lampsN(n);
+        drawFurniture();
+        for (const v of ['doll', 'fp']) {
+          await toView(v);
+          const L = liveLights();
+          sig.push(n + v + ':' + L.p.length + '/' + L.s.length + '/' + L.sh);
+          if (v === 'doll') dollSum.push(L.p.concat(L.s).reduce((a, o) => a + o.intensity, 0));
+        }
+      }
+      const sig0 = sig[0].split(':')[1];
+      T(
+        's28e-19-light-pool-fixed',
+        sig.every((x) => x.split(':')[1] === sig0) && +sig0.split('/')[0] >= 4 && +sig0.split('/')[0] <= 6,
+        '灯数 + 视角 → 点光 / 聚光 / 带阴影：' + sig.join(' · ')
+      );
+      T(
+        's28e-19-doll-lamps-dark',
+        dollSum.every((x) => x === 0),
+        '俯瞰里点光 + 聚光的强度合计（0 / 1 / 10 盏灯）：' + dollSum.map((x) => x.toFixed(3)).join(' / ')
+      );
+      // 室内：相机站在一排吸顶灯的第 3 盏下面附近 → 期望 = 离相机最近的 N 个点光源 + 最近的 M 个聚光源（光源 = 灯具模型里的灯）
+      const srcs = () => {
+        const out = [];
+        three.furnGroup.traverse((o) => {
+          if (o.isLight && o.userData && o.userData.baseI != null) out.push(o);
+        });
+        return out;
+      };
+      three.fpPos = new THREE.Vector3(CX3 - 2.5, eyeY(), CY3 + 1);
+      three.fpDir = new THREE.Vector3(1, 0, 0);
+      setCamMode('fp');
+      await wait(100);
+      const near = (L, k) => {
+        const cp = three.cam.position;
+        return L.map((o) => ({ o, d: wp(o).distanceTo(cp) }))
+          .sort((a, b) => a.d - b.d)
+          .slice(0, k)
+          .map((x) => wp(x.o));
+      };
+      const sameSet = (A, B) => A.length === B.length && A.every((a) => B.some((b) => a.distanceTo(b) < 1e-3));
+      const L1 = liveLights();
+      const onP = L1.p.filter((o) => o.intensity > 0).map(wp),
+        onS = L1.s.filter((o) => o.intensity > 0).map(wp);
+      const S1 = srcs(),
+        wantP = near(
+          S1.filter((o) => o.isPointLight),
+          L1.p.length
+        ),
+        wantS = near(
+          S1.filter((o) => o.isSpotLight),
+          L1.s.length
+        );
+      T(
+        's28e-19-fp-nearest-lamps',
+        L1.p.length <= 6 && sameSet(onP, wantP) && sameSet(onS, wantS),
+        '亮着的点光 ' +
+          onP.map(v3s).join(' ') +
+          ' · 期望（最近 ' +
+          L1.p.length +
+          ' 个）' +
+          wantP.map(v3s).join(' ') +
+          ' · 聚光 ' +
+          onS.length +
+          '/' +
+          wantS.length
+      );
+      // 光追不走光源池：照样拿到全部灯（10 盏：7 个吸顶灯 + 3 个筒灯 = 10 点 + 3 聚）
+      {
+        const ptl = ptLights();
+        const ptP = ptl.filter((l) => l[3] === 1).length,
+          ptS = ptl.filter((l) => l[3] === 2).length;
+        const srcP = S1.filter((o) => o.isPointLight).length,
+          srcS = S1.filter((o) => o.isSpotLight).length;
+        T(
+          's28e-19-pt-sees-all-lamps',
+          ptP === srcP && ptS === srcS && srcP === 10 && srcS === 3,
+          '光追点光 ' + ptP + ' / 灯具 ' + srcP + ' · 聚光 ' + ptS + ' / ' + srcS
+        );
+      }
+      /* 滞回：一排 7 盏吸顶灯（池子装 6 个点光 → 恰好一盏不亮）。站在第 3 盏左边一点：最右那盏不亮；
+         往右走 1.4ft，最左那盏只比最右那盏远不到 1ft → 不换（不然走着走着灯来回跳）；走到 +6ft，最左那盏远出一大截 → 换 */
+      {
+        state.items = lampsN(7);
+        drawFurniture();
+        three.fpPos = new THREE.Vector3(CX3 - 1, eyeY(), CY3 + 1);
+        setCamMode('fp');
+        await wait(100);
+        const onNow = () =>
+          liveLights()
+            .p.filter((o) => o.intensity > 0)
+            .map(wp);
+        const lit = (L, x) => L.some((v) => Math.abs(v.x - x) < 1e-3);
+        const setP = (x) => {
+          three.cam.position.set(x, eyeY(), CY3 + 1);
+          fpAim();
+          if (typeof updateLightPool === 'function') updateLightPool();
+        };
+        const h0 = onNow();
+        const start = lit(h0, CX3 - 12) && !lit(h0, CX3 + 12);
+        setP(CX3 + 0.4);
+        const h1 = onNow();
+        const keep = lit(h1, CX3 - 12) && !lit(h1, CX3 + 12);
+        setP(CX3 + 6);
+        const h2 = onNow();
+        const swap = !lit(h2, CX3 - 12) && lit(h2, CX3 + 12);
+        T(
+          's28e-19-pool-hysteresis',
+          start && keep && swap,
+          '起点最左亮最右灭=' + start + ' · 走 1.4ft 不换=' + keep + ' · 走到 +6ft 换成最右那盏=' + swap
+        );
+      }
+      /* e3 · S28-18 ④：3D 开着时加一盏 / 删一盏灯，不新编 program */
+      rend();
+      const pL0 = progs();
+      state.items.push({ uid: uidSeq++, ref: 'pendant', x: CX3 + 1, y: CY3 + 2, rot: 0 });
+      drawFurniture();
+      await wait(80);
+      rend();
+      const pL1 = progs();
+      state.items.pop();
+      drawFurniture();
+      await wait(80);
+      rend();
+      const pL2 = progs();
+      T(
+        's28e-18-lamp-add-remove-no-compile',
+        pL1 === pL0 && pL2 === pL0,
+        '加灯前 ' + pL0 + ' → 加一盏 ' + pL1 + ' → 删掉 ' + pL2
+      );
+
+      /* e4 · S28-19：WASD 的步长只取决于 dt（以前每帧固定 0.14ft：帧率掉到一半，人就走慢一半） */
+      {
+        const c = three.cam,
+          p0 = c.position.clone();
+        fpKeys.w = true;
+        fpKeys.shift = false;
+        fpStep(0.1);
+        const d1 = c.position.distanceTo(p0);
+        c.position.copy(p0);
+        for (let i = 0; i < 6; i++) fpStep(1 / 60);
+        const d2 = c.position.distanceTo(p0);
+        c.position.copy(p0);
+        for (let i = 0; i < 3; i++) fpStep(1 / 30);
+        const d3 = c.position.distanceTo(p0);
+        fpKeys.w = false;
+        c.position.copy(p0);
+        fpAim();
+        T(
+          's28e-19-fpstep-dt',
+          d1 > 0.3 && Math.abs(d1 - d2) < 1e-9 && Math.abs(d1 - d3) < 1e-9,
+          '走 0.1s：一步 ' + d1.toFixed(4) + 'ft · 6 帧 ' + d2.toFixed(4) + 'ft · 3 帧 ' + d3.toFixed(4) + 'ft'
+        );
+      }
+
+      /* e5 · S28-51：在 3D 里撤销不甩相机；只动了家具的撤销不重建静态场景、不出「正在更新 3D 场景」 */
+      state.items = grid25();
+      drawFurniture();
+      await toView('doll');
+      setCamMode('doll');
+      three.controls.target.set(CX3 + 3, 0, CY3 - 2);
+      three.cam.position.set(CX3 + 9, 25, CY3 + 18);
+      three.controls.update();
+      await wait(100);
+      const cp5 = three.cam.position.clone(),
+        ct5 = three.controls.target.clone();
+      const uidU = state.items[3].uid,
+        x5 = state.items[3].x;
+      const itNow = () => state.items.find((i) => i.uid === uidU) || {};
+      pushUndo('s28e:u', true);
+      itNow().x += 1.5;
+      drawFurniture();
+      await wait(100);
+      const sg5 = three.staticGroup,
+        kids5 = sg5.children.map((c) => c.uuid).join();
+      undoStep();
+      await wait(20);
+      const ov5 = getComputedStyle(document.querySelector('#loading3d')).display;
+      await wait(400);
+      T(
+        's28e-51-undo-keeps-doll-camera',
+        three.cam.position.distanceTo(cp5) < 1e-6 && three.controls.target.distanceTo(ct5) < 1e-6 && itNow().x === x5,
+        '撤销后相机 ' +
+          v3s(three.cam.position) +
+          '（之前 ' +
+          v3s(cp5) +
+          '）· 目标 ' +
+          v3s(three.controls.target) +
+          '（之前 ' +
+          v3s(ct5) +
+          '）'
+      );
+      T(
+        's28e-51-undo-furniture-no-rebuild',
+        three.staticGroup === sg5 && sg5.children.map((c) => c.uuid).join() === kids5 && ov5 === 'none',
+        '静态场景同一个对象=' + (three.staticGroup === sg5) + ' · 遮罩 ' + ov5
+      );
+      // 室内：走几步后撤销 → 不瞬移
+      three.fpPos = new THREE.Vector3(CX3, eyeY(), CY3 + 2);
+      await toView('fp');
+      three.cam.position.set(CX3 + 1.7, eyeY(), CY3 - 0.9);
+      fpAim();
+      const cpF = three.cam.position.clone();
+      pushUndo('s28e:u2', true);
+      itNow().rot = 45;
+      drawFurniture();
+      undoStep();
+      await wait(400);
+      T(
+        's28e-51-undo-keeps-fp-camera',
+        three.cam.position.distanceTo(cpF) < 1e-6 && state.view === 'fp' && (itNow().rot || 0) === 0,
+        '撤销后站位 ' + v3s(three.cam.position) + '（之前 ' + v3s(cpF) + '）· 视图 ' + state.view
+      );
+      // 撤销的是文档（全屋地面）：静态场景照样重建（换成新的对象），相机仍不动
+      await toView('doll');
+      setCamMode('doll');
+      three.cam.position.copy(cp5);
+      three.controls.target.copy(ct5);
+      three.controls.update();
+      const fmA = DOC.floorMat;
+      pushUndo('s28e:g', true);
+      DOC.floorMat = fmA === 'walnut' ? 'oakLight' : 'walnut';
+      geoChanged();
+      await wait(300);
+      const sgG = three.staticGroup;
+      undoStep();
+      await wait(400);
+      T(
+        's28e-51-undo-doc-rebuilds-keeps-camera',
+        DOC.floorMat === fmA && three.staticGroup !== sgG && three.cam.position.distanceTo(cp5) < 1e-6,
+        '全屋地面回到 ' + fmA + ' · 静态场景重建=' + (three.staticGroup !== sgG) + ' · 相机 ' + v3s(three.cam.position)
+      );
+
+      /* e6 · S28-51 / S28-54：只换材质的预览 —— 不重建几何（静态场景同一个对象、每个 mesh 的几何同一个）、不重烘镜子、
+         2D 藏着时不重画 2D；连续 20 次预览后 renderer.info.memory 的几何 / 贴图不涨 */
+      enterArea('deco');
+      await wait(150);
+      const usedF = new Set([DOC.floorMat].concat(effRooms().map((r) => r.floor && r.floor.mat)));
+      const fpres = FLOOR_PRESETS.map((f) => f.id).filter((id) => !usedF.has(id) && !/~/.test(id));
+      const PA = fpres[0],
+        PB = fpres[3];
+      const slotF = MAT_SLOTS.lvFloor();
+      mpOpen(slotF);
+      await wait(100);
+      const sgM = three.staticGroup,
+        geoIds = () => {
+          const a = [];
+          three.staticGroup.traverse((o) => {
+            if (o.geometry) a.push(o.geometry.uuid);
+          });
+          return a.join();
+        };
+      const g0ids = geoIds();
+      let n2d = 0,
+        nBake = 0;
+      const b2 = build2D,
+        imp = installMirrorProbes;
+      build2D = function () {
+        n2d++;
+        return b2.apply(this, arguments);
+      };
+      installMirrorProbes = function () {
+        nBake++;
+        return imp.apply(this, arguments);
+      };
+      let shown = false;
+      try {
+        mpPreview(PA);
+        await wait(80);
+        rend();
+        three.staticGroup.traverse((o) => {
+          if (o.isMesh && o.material === floorMaterial(PA)) shown = true;
+        });
+        const sameGeo = three.staticGroup === sgM && geoIds() === g0ids;
+        mpPreview(PB);
+        rend();
+        mpPreview(PA);
+        rend();
+        const sceneGeo = () => {
+          const m = new Map();
+          three.scene.traverse((o) => {
+            if (o.geometry)
+              m.set(
+                o.geometry.uuid,
+                o.type +
+                  (o.parent && o.parent.userData.noPick ? '@pickHi' : '') +
+                  (o.userData.mergedOwned ? '@merged' : '')
+              );
+          });
+          return m;
+        };
+        /* 只量预览自己：先等别的空闲任务（室内烘镜子的分批编译、整屋配色预热）跑完，量完之前再等一次 */
+        const idle = async () => {
+          for (let k = 0; k < 40 && (three._mirJob || (typeof _schemeWarm !== 'undefined' && _schemeWarm.job)); k++)
+            await wait(100);
+        };
+        /* 量之前把场景里每个几何都画（上传）一遍：视锥剔除会让视野边上的件（这里是一块窗玻璃）到某一帧才第一次上传，
+           那是「第一次画」不是泄漏。所以两头都先关掉剔除画一帧，再读计数 */
+        const rendAll = () => {
+          const kept = [];
+          three.scene.traverse((o) => {
+            if (o.frustumCulled) {
+              kept.push(o);
+              o.frustumCulled = false;
+            }
+          });
+          rend();
+          for (const o of kept) o.frustumCulled = true;
+        };
+        await idle();
+        rendAll();
+        const sg0 = sceneGeo();
+        const m0 = Object.assign({}, three.renderer.info.memory);
+        for (let i = 0; i < 20; i++) {
+          mpPreview(i % 2 ? PA : PB);
+          rend();
+        }
+        await wait(500);
+        await idle();
+        rendAll();
+        const m1 = Object.assign({}, three.renderer.info.memory);
+        const sg1 = sceneGeo();
+        const addedG = [...sg1.keys()].filter((k) => !sg0.has(k)).map((k) => sg1.get(k)),
+          goneG = [...sg0.keys()].filter((k) => !sg1.has(k)).map((k) => sg0.get(k));
+        T(
+          's28e-51-preview-no-geometry-rebuild',
+          shown && sameGeo && three.staticGroup === sgM && geoIds() === g0ids && nBake === 0 && n2d === 0,
+          '3D 里的地面换成 ' +
+            PA +
+            '=' +
+            shown +
+            ' · 静态场景与每个几何不变=' +
+            (three.staticGroup === sgM && geoIds() === g0ids) +
+            ' · 重烘镜子 ' +
+            nBake +
+            ' 次 · 2D 藏着时重画 ' +
+            n2d +
+            ' 次'
+        );
+        T(
+          's28e-54-preview-memory-flat',
+          m1.geometries <= m0.geometries && m1.textures <= m0.textures,
+          '20 次预览：几何 ' +
+            m0.geometries +
+            ' → ' +
+            m1.geometries +
+            ' · 贴图 ' +
+            m0.textures +
+            ' → ' +
+            m1.textures +
+            ' · 场景里多出 ' +
+            JSON.stringify(addedG) +
+            ' 少了 ' +
+            JSON.stringify(goneG)
+        );
+      } finally {
+        build2D = b2;
+        installMirrorProbes = imp;
+        mpUnpreview();
+        mpClose();
+      }
+
+      /* e7 · S28-51：整屋配色悬停时不再现算房间范围（roomRegionAt 0 次；打开选择器时算好） */
+      {
+        const sl = MAT_SLOTS.scheme();
+        mpOpen(sl);
+        await wait(150);
+        let nR = 0;
+        const rra = roomRegionAt;
+        roomRegionAt = function () {
+          nR++;
+          return rra.apply(this, arguments);
+        };
+        try {
+          mpPreview('nordic');
+          await wait(60);
+          mpPreview('japan');
+          await wait(60);
+        } finally {
+          roomRegionAt = rra;
+          mpUnpreview();
+          mpClose();
+        }
+        T('s28e-51-scheme-hover-no-region', nR === 0, '悬停两张卡调用 roomRegionAt ' + nR + ' 次');
+      }
+      enterArea('furn');
+      await wait(100);
+
+      /* e8 · S28-17：25 件不同模型在 3D 里增删 20 次、改色 20 次，renderer.info.memory.geometries 不涨（±2）；
+         共享几何（圆角盒缓存）带 userData.shared、不会被释放，增删后再加同款几何照样在 */
+      {
+        await toView('doll');
+        setCamMode('doll');
+        three.controls.target.set(CX3, 0, CY3);
+        three.cam.position.set(CX3, 40, CY3 + 30);
+        three.controls.update();
+        const shared = Object.values(_rboxCache);
+        const freed = new Set();
+        for (const g of shared) g.addEventListener('dispose', () => freed.add(g));
+        state.items = grid25();
+        drawFurniture();
+        rend();
+        const G0 = three.renderer.info.memory.geometries;
+        for (let k = 0; k < 20; k++) {
+          state.items = [];
+          drawFurniture();
+          rend();
+          state.items = grid25();
+          drawFurniture();
+          rend();
+        }
+        const G1 = three.renderer.info.memory.geometries;
+        for (let k = 0; k < 20; k++) {
+          for (const it of state.items) it.color = k % 2 ? '#a8553a' : '#3a5aa8';
+          drawFurniture();
+          rend();
+        }
+        const G2 = three.renderer.info.memory.geometries;
+        let empty = 0;
+        for (const rec of three.furnMap.values())
+          rec.g.traverse((o) => {
+            if (o.isMesh && !(o.geometry && o.geometry.attributes.position && o.geometry.attributes.position.count > 0))
+              empty++;
+          });
+        T(
+          's28e-17-geometries-flat',
+          Math.abs(G1 - G0) <= 2 && Math.abs(G2 - G0) <= 2,
+          '几何：摆好 ' + G0 + ' · 增删 20 次 ' + G1 + ' · 改色 20 次 ' + G2
+        );
+        T(
+          's28e-17-shared-kept',
+          shared.length > 0 &&
+            shared.every((g) => g.userData && g.userData.shared === true) &&
+            freed.size === 0 &&
+            empty === 0,
+          '圆角盒缓存 ' +
+            shared.length +
+            ' 个，带 shared 标记 ' +
+            shared.filter((g) => g.userData && g.userData.shared === true).length +
+            ' · 被释放 ' +
+            freed.size +
+            ' · 空几何 ' +
+            empty
+        );
+      }
+
+      /* e9 · S28-50：itemSpec 不再每次现拼一遍目录（catalogAll）；2D 拖动中不跑 fitBlockLabels、松手后跑一次；
+         3D 拖动中不重画藏着的 2D 平面图、松手后补画 */
+      {
+        let nCat = 0;
+        const ca = catalogAll;
+        catalogAll = function () {
+          nCat++;
+          return ca.apply(this, arguments);
+        };
+        try {
+          drawFurniture();
+        } finally {
+          catalogAll = ca;
+        }
+        T('s28e-50-itemspec-map', nCat <= 2, '画一次 25 件家具调用 catalogAll ' + nCat + ' 次');
+
+        await toView('2d');
+        const itD = state.items[12];
+        const svgD = document.querySelector('#svg2d');
+        const fgD = () => document.querySelector('#furn [data-uid="' + itD.uid + '"]');
+        const rD = fgD().getBoundingClientRect();
+        const sx = rD.left + rD.width / 2,
+          sy = rD.top + rD.height / 2;
+        const fireD = (type, x, y) => {
+          const tgt = type === 'pointerdown' ? document.elementFromPoint(x, y) || svgD : svgD;
+          tgt.dispatchEvent(
+            new PointerEvent(type, {
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+              cancelable: true,
+              pointerId: 1,
+              isPrimary: true,
+              button: 0,
+              buttons: type === 'pointerup' ? 0 : 1,
+            })
+          );
+        };
+        let nFit = 0;
+        const fb = fitBlockLabels;
+        fitBlockLabels = function () {
+          nFit++;
+          return fb.apply(this, arguments);
+        };
+        let fitMoves = -1,
+          fitUp = -1;
+        const xD0 = itD.x;
+        try {
+          fireD('pointerdown', sx, sy);
+          nFit = 0;
+          for (let i = 1; i <= 6; i++) fireD('pointermove', sx + i * 6, sy + i * 2);
+          fitMoves = nFit;
+          nFit = 0;
+          fireD('pointerup', sx + 36, sy + 12);
+          fitUp = nFit;
+        } finally {
+          fitBlockLabels = fb;
+        }
+        T(
+          's28e-50-drag-no-fitblock',
+          itD.x !== xD0 && fitMoves === 0 && fitUp === 1,
+          '拖了 ' +
+            (itD.x - xD0).toFixed(2) +
+            'ft · 拖动中 fitBlockLabels ' +
+            fitMoves +
+            ' 次 · 松手后 ' +
+            fitUp +
+            ' 次'
+        );
+
+        await toView('doll');
+        setCamMode('doll');
+        three.controls.target.set(CX3, 1, CY3);
+        three.cam.position.set(CX3, 14, CY3 + 14);
+        three.controls.update();
+        await wait(150);
+        const cv = document.querySelector('#c3d'),
+          r3 = cv.getBoundingClientRect();
+        three.cam.updateMatrixWorld(true);
+        const it3 = state.items.find((i) => {
+          const v = new THREE.Vector3(i.x, 1, i.y).project(three.cam);
+          const x = r3.left + (v.x * 0.5 + 0.5) * r3.width,
+            y = r3.top + (-v.y * 0.5 + 0.5) * r3.height;
+          const h = pickFurniture({ clientX: x, clientY: y });
+          return h && h.uid === i.uid;
+        });
+        const pr = (i) => {
+          const v = new THREE.Vector3(i.x, 1, i.y).project(three.cam);
+          return [r3.left + (v.x * 0.5 + 0.5) * r3.width, r3.top + (-v.y * 0.5 + 0.5) * r3.height];
+        };
+        const PE3 = (t, x, y) =>
+          cv.dispatchEvent(
+            new PointerEvent(t, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              pointerId: 1,
+              pointerType: 'mouse',
+              button: 0,
+              buttons: t === 'pointerup' ? 0 : 1,
+              isPrimary: true,
+            })
+          );
+        let kept = null,
+          redrawn = null,
+          moved3 = false;
+        if (it3) {
+          const [ax, ay] = pr(it3);
+          const x30 = it3.x;
+          PE3('pointerdown', ax, ay);
+          await wait(30);
+          const node0 = document.querySelector('#furn').firstElementChild;
+          for (let i = 1; i <= 5; i++) PE3('pointermove', ax + i * 12, ay + i * 4);
+          const rec = three.furnMap.get(it3.uid);
+          moved3 = it3.x !== x30 && !!rec && Math.abs(rec.g.position.x - it3.x) < 1e-9;
+          kept = document.querySelector('#furn').firstElementChild === node0;
+          PE3('pointerup', ax + 60, ay + 20);
+          await wait(30);
+          redrawn = document.querySelector('#furn').firstElementChild !== node0;
+        }
+        T(
+          's28e-50-3d-drag-skips-hidden-2d',
+          !!it3 && moved3 && kept === true && redrawn === true,
+          (it3 ? '' : '找不到能点中的家具 · ') +
+            '3D 跟着动=' +
+            moved3 +
+            ' · 拖动中 2D 没重画=' +
+            kept +
+            ' · 松手后补画=' +
+            redrawn
+        );
+      }
+      await toView('2d');
+      state.items = keepE;
+      selected = selKeepE;
+      drawFurniture();
+    } catch (e) {
+      T('s28e-section', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
+      try {
+        mpClose();
+        enterArea('furn');
         setView('2d');
       } catch (_e) {
         /* 收尾失败不影响结果 */

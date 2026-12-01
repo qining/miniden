@@ -1568,16 +1568,17 @@ export const FLOWS = [
       const mir = await t.eval(`state.items[state.items.length-1].uid`);
       await clearSearch();
       await t.shot('generic-2d');
-      await t.step('3D 俯瞰：镜面烘了房间反射');
-      await t.click('#btnDoll');
+      /* S28e（S28-18 ②）：俯瞰不烘镜子（烘焙那一套 program 首帧之前编会冻 3–4 s）—— 进室内后空闲时分批编好再烘，所以到室内看 */
+      await t.step('3D 室内：镜面烘了房间反射（俯瞰不烘，进室内后空闲时烘）');
+      await t.click('#btnFP');
       await t.waitFor(
-        `state.view!=='2d' && three && three.staticGroup && !geoDirty3D && three.furnMap && three.furnMap.has(${mir})`,
+        `state.view==='fp' && three && three.staticGroup && !geoDirty3D && three.furnMap && three.furnMap.has(${mir})`,
         20000,
         '3D 建好'
       );
       const baked = `(()=>{let m=null;three.furnMap.get(${mir}).g.traverse(o=>{if(o.isMesh&&o.userData.mirrorFurn)m=o;});
         return !!(m && m.material.envMap && m.material.envMap.isCubeTexture);})()`;
-      await t.waitFor(baked, 8000, '镜面有立方体贴图');
+      await t.waitFor(baked, 60000, '镜面有立方体贴图');
       t.assert('generic-mirror-baked', await t.eval(baked), '落地镜反射的是房间（不是窗外城市全景）');
       await t.shot('generic-3d');
       await t.click('#btn2d');
@@ -3001,11 +3002,11 @@ export const FLOWS = [
       await t.key('3', 'Digit3', 51);
       await t.waitFor(`state.view==='fp' && three.camMode==='fp'`, 10000, '室内视角');
       /* 走路由 rAF 循环里的 fpStep 推进；无头 CDP 下不一定出帧（AGENTS §3 的环境口径），所以按住期间手动推一步——
-         键是真键盘按下去的（fpKeys 是真实 keydown 写的），只是「下一帧」由断言代劳 */
+         键是真键盘按下去的（fpKeys 是真实 keydown 写的），只是「下一帧」由断言代劳（S28-19 起步长按 dt 算：给一帧 60fps 的 dt） */
       const n0f = await t.eval('state.items.length');
       await t.keyDown('d', 'KeyD', 68);
       const mid = await t.eval(
-        `(()=>{const p=three.cam.position.clone(); fpStep(); return {walking:!!fpKeys.d, moved:three.cam.position.distanceTo(p), n:state.items.length};})()`
+        `(()=>{const p=three.cam.position.clone(); fpStep(1/60); return {walking:!!fpKeys.d, moved:three.cam.position.distanceTo(p), n:state.items.length};})()`
       );
       await t.keyUp('d', 'KeyD', 68);
       const end = await t.eval(`({walking:!!fpKeys.d, n:state.items.length})`);
@@ -4171,6 +4172,125 @@ export const FLOWS = [
         (await t.eval(`!!three.photo`)) === false && (await t.eval(`state.view`)) === '2d',
         '光追已结束、回到 2D'
       );
+    },
+  },
+
+  {
+    name: 's28e-3d-undo-camera',
+    title:
+      'S28-51：3D 里撤销不甩相机 —— 俯瞰真鼠标转过视角、真拖一件家具后真 Ctrl+Z：相机原地不动、家具回去、不闪「正在更新 3D 场景」；室内真按 W 走几步、真点 +90° 再真 Ctrl+Z：人不瞬移',
+    async run(t) {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const camOf = async () =>
+        JSON.parse(
+          await t.eval(
+            `JSON.stringify({p:three.cam.position.toArray().map(v=>+v.toFixed(5)), t:three.controls.target.toArray().map(v=>+v.toFixed(5))})`
+          )
+        );
+      const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      await t.step('目录里真点一件家具（沙发：实心，射线不会从栏杆缝里穿过去），进 3D 俯瞰');
+      await t.click('#btn2d');
+      await t.waitFor(`state.view==='2d'`, 12000, '在 2D');
+      const n0 = await t.eval(`state.items.length`);
+      await t.type('#catSearch', '沙发');
+      await t.waitFor(`document.querySelectorAll('.catCard').length>=1`, 8000, '搜到沙发卡片');
+      await t.click('.catCard');
+      await t.waitFor(`state.items.length>${n0}`, 12000, '目录里点了一件沙发');
+      await t.eval(
+        `(()=>{const s=document.querySelector('#catSearch');s.value='';s.dispatchEvent(new Event('input',{bubbles:true}));return 1;})()`
+      );
+      await t.click('#btnDoll');
+      await t.waitFor(
+        `state.view==='doll' && three && three.furnMap && three.furnMap.size>0`,
+        30000,
+        '3D 俯瞰 + 家具就绪'
+      );
+      await sleep(900);
+      await t.step('真鼠标在画布空白处拖一下 = 绕着转（相机离开缺省机位）');
+      const spot = JSON.parse(
+        await t.eval(
+          `(()=>{const r=three.canvas.getBoundingClientRect();for(const [fx,fy] of [[0.15,0.25],[0.85,0.25],[0.15,0.75],[0.85,0.75],[0.5,0.2]]){` +
+            `const x=r.left+r.width*fx,y=r.top+r.height*fy;if(!pickFurniture({clientX:x,clientY:y}))return JSON.stringify({x:Math.round(x),y:Math.round(y)});}return 'null';})()`
+        )
+      );
+      const cam0 = await camOf();
+      await t.drag(spot, { x: spot.x + 70, y: spot.y + 15 }, { steps: 8 });
+      await sleep(500);
+      const camA = await camOf();
+      t.assert(
+        's28e-orbit-moved-camera',
+        dist(camA.p, cam0.p) > 0.5,
+        `绕着转之后相机挪了 ${dist(camA.p, cam0.p).toFixed(2)}ft`
+      );
+      await t.step('真拖一件家具，再真按 Ctrl+Z');
+      const p = JSON.parse(
+        await t.eval(
+          `(()=>{three.cam.updateMatrixWorld(true);three.furnGroup.updateMatrixWorld(true);const r=three.canvas.getBoundingClientRect();` +
+            `const pt=(x,z)=>{const v=new THREE.Vector3(x,1.0,z).project(three.cam);return [r.left+(v.x*0.5+0.5)*r.width, r.top+(-v.y*0.5+0.5)*r.height];};` +
+            `for(const it of state.items.slice().reverse())for(const hy of [1.0,1.6,0.6,2.2]){const v=new THREE.Vector3(it.x,hy,it.y).project(three.cam);` +
+            `const q=[r.left+(v.x*0.5+0.5)*r.width, r.top+(-v.y*0.5+0.5)*r.height];if(q[0]<r.left+4||q[0]>r.right-4||q[1]<r.top+4||q[1]>r.bottom-4)continue;` +
+            `const hit=pickFurniture({clientX:q[0],clientY:q[1]});` +
+            `if(hit && hit.uid===it.uid)return JSON.stringify({uid:it.uid,x:+q[0].toFixed(1),y:+q[1].toFixed(1),x0:it.x,y0:it.y});}return 'null';})()`
+        )
+      );
+      t.assert('s28e-undo-target-found', !!p, p ? `家具 uid=${p.uid}` : '3D 里点不中家具');
+      if (!p) return;
+      const at = async () =>
+        JSON.parse(
+          await t.eval(
+            `(()=>{const it=state.items.find(i=>i.uid===${p.uid});return JSON.stringify(it?{x:it.x,y:it.y,rot:it.rot||0}:null);})()`
+          )
+        );
+      await t.drag({ x: p.x, y: p.y }, { x: p.x + 80, y: p.y + 40 }, { steps: 12 });
+      await sleep(500);
+      const moved = await at();
+      const camB = await camOf();
+      await t.eval(
+        `(()=>{window.__s28eOv=false;const o=document.querySelector('#loading3d');window.__s28eMo&&window.__s28eMo.disconnect();` +
+          `window.__s28eMo=new MutationObserver(()=>{if(getComputedStyle(o).display!=='none')window.__s28eOv=true;});window.__s28eMo.observe(o,{attributes:true,attributeFilter:['style']});return 1;})()`
+      );
+      await t.key('z', 'KeyZ', 90, 2);
+      await sleep(700);
+      const back = await at();
+      const camC = await camOf();
+      const ov = await t.eval(`window.__s28eOv`);
+      t.assert(
+        's28e-doll-undo-keeps-camera',
+        Math.hypot(moved.x - p.x0, moved.y - p.y0) > 0.3 &&
+          Math.hypot(back.x - p.x0, back.y - p.y0) < 1e-9 &&
+          dist(camC.p, camB.p) < 1e-4 &&
+          dist(camC.t, camB.t) < 1e-4 &&
+          ov === false,
+        `拖了 ${Math.hypot(moved.x - p.x0, moved.y - p.y0).toFixed(2)}ft · Ctrl+Z 后离原位 ${(Math.hypot(back.x - p.x0, back.y - p.y0) * 30.48).toFixed(2)}cm · ` +
+          `相机挪了 ${dist(camC.p, camB.p).toFixed(4)}ft / 目标 ${dist(camC.t, camB.t).toFixed(4)}ft · 「正在更新 3D 场景」${ov ? '闪了' : '没出现'}`
+      );
+      await t.step('室内：真按 W 走几步，真点检视面板「+90°」，再真按 Ctrl+Z');
+      await t.click('#btnFP');
+      await t.waitFor(`state.view==='fp' && three && three.camMode==='fp'`, 25000, '进入室内视角');
+      await sleep(900);
+      const camF0 = await camOf();
+      await t.mouse('mouseMoved', spot.x, spot.y);
+      await t.keyDown('w', 'KeyW', 87);
+      await sleep(600);
+      await t.keyUp('w', 'KeyW', 87);
+      await sleep(200);
+      const camF1 = await camOf();
+      await t.eval(`(()=>{selOnly(${p.uid});updateProps();return 1;})()`);
+      const r0 = (await at()).rot;
+      await t.click('#pRot90');
+      await sleep(300);
+      const r1 = (await at()).rot;
+      await t.key('z', 'KeyZ', 90, 2);
+      await sleep(700);
+      const r2 = (await at()).rot;
+      const camF2 = await camOf();
+      t.assert(
+        's28e-fp-undo-keeps-camera',
+        dist(camF1.p, camF0.p) > 1 && r1 !== r0 && r2 === r0 && dist(camF2.p, camF1.p) < 1e-4,
+        `按住 W 走了 ${dist(camF1.p, camF0.p).toFixed(2)}ft · +90° ${r0}→${r1}，Ctrl+Z → ${r2} · 撤销后站位挪了 ${dist(camF2.p, camF1.p).toFixed(4)}ft`
+      );
+      await t.click('#btn2d');
+      await t.waitFor(`state.view==='2d'`, 12000, '回 2D');
     },
   },
 
