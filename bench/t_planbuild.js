@@ -24529,6 +24529,85 @@ async function runPBTest() {
       );
     }
 
+    /* ===== 70a. S28e 复核第 1 轮 R1-01 / ADV-03：改户型里拖墙的途中，台面 / 设备块的名字照样按「放不放得下」收起 ——
+       拖墙走 build2Dlight → build2D，块名字整批重建、新节点不带 .fitHide；S28-50 把「拖动中不排块名字」写成了一律跳过（本意只拦拖家具），
+       放不下的「台面」拖墙时冒出来、压出块外。断言：拖动途中（重建过一次之后）收起的名字 = 当场调一次 fitBlockLabels 的结果 ===== */
+    {
+      const blk70 = () => [...pbSvg.querySelectorAll('text.dimlabel.bl')];
+      const hid70 = () =>
+        blk70()
+          .filter((t) => t.classList.contains('fitHide'))
+          .map((t) => t.textContent + '@' + (t.getAttribute('x') || '') + ',' + (t.getAttribute('y') || ''))
+          .sort()
+          .join(' | ');
+      let n0 = 0,
+        h0 = '',
+        hMid = '',
+        hFit = '',
+        mode = '',
+        moved = false,
+        rebuilt = false,
+        steps = 0;
+      try {
+        setView('2d');
+        await tick();
+        await setTool('select');
+        frameAll();
+        await tick();
+        const r70 = pbSvg.getBoundingClientRect();
+        for (; steps < 24 && !blk70().some((t) => t.classList.contains('fitHide')); steps++) {
+          zoom2DAt(1.16, r70.left + r70.width / 2, r70.top + r70.height / 2);
+          await tick();
+        }
+        n0 = blk70().length;
+        h0 = hid70();
+        const node0 = blk70()[0];
+        const [ax, ay] = SPT((pbWall.x1 + pbWall.x2) / 2, (pbWall.y1 + pbWall.y2) / 2);
+        fire('pointerdown', ax, ay);
+        await tick();
+        fire('pointermove', ax + 6, ay + 2);
+        fire('pointermove', ax + 12, ay + 4);
+        mode = (drag && drag.mode) || '';
+        moved = !!(drag && drag.moved);
+        build2D(); // 拖动中那一帧（build2Dlight 在下一帧里调它；virtual time 下帧很稀，这里直接调）
+        rebuilt = blk70()[0] !== node0;
+        hMid = hid70();
+        fitBlockLabels();
+        hFit = hid70();
+        key('Escape');
+        await tick();
+        fire('pointerup', ax + 12, ay + 4, { buttons: 0 });
+        await tick();
+      } catch (e) {
+        hMid = 'EXC ' + e.message;
+      }
+      await pbReset();
+      setWallEdit(false);
+      frameAll();
+      await tick();
+      T(
+        'pb-s28e-r1-wall-drag-block-labels',
+        n0 > 0 && h0 !== '' && mode === 'wMove' && moved && rebuilt && hFit !== '' && hMid === hFit,
+        '缩小 ' +
+          steps +
+          ' 格：块名字 ' +
+          n0 +
+          ' 个，收起「' +
+          h0 +
+          '」· 拖墙（' +
+          mode +
+          ' moved=' +
+          moved +
+          ' 重建=' +
+          rebuilt +
+          '）途中收起「' +
+          hMid +
+          '」· 当场排一次「' +
+          hFit +
+          '」'
+      );
+    }
+
     /* ===== 70. S28e（research/17 §3.7 S28-51）：多层户型的材质预览照样走快路径 ——
        俯瞰停在一层时二层组是藏着的，新建的那棵树还没套楼层显隐：逐节点比结构时不能拿「显隐不同」判成结构变了
        （否则多层户型每次悬停都整棵重建、镜子重烘、几何换一批） ===== */
@@ -24601,6 +24680,76 @@ async function runPBTest() {
         } catch (_e) {
           /* 收尾失败不影响结果 */
         }
+      }
+      /* 70.2 S28e 复核 ADV-01：室内的光源池只收相机所在这一层的灯 —— 二层正上方 6 盏吸顶灯按直线距离比一层角落那盏还近，
+         以前它们占满池子、一层那盏被挤掉（栅格化的灯不投影，二层的灯穿过楼板照下来，一层自己的主灯反而不亮） */
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        const lvs = LV.sortedLevels(DOC),
+          lvA = lvs[0].id,
+          lvB = lvs[1].id;
+        if (curLevelId() !== lvA) Q('#lvBtns button[data-lv="' + lvA + '"]').click();
+        await tick();
+        const fp70b = floorPts(); // 上面画的那一圈 16 × 12ft 的墙
+        const X = Math.min(...fp70b.map((p) => p[0])),
+          Y = Math.min(...fp70b.map((p) => p[1]));
+        const keep70 = state.items.slice();
+        state.items = [{ uid: uidSeq++, ref: 'cl-flush', x: X + 14, y: Y + 10, rot: 0, lv: lvA }];
+        for (let i = 0; i < 6; i++)
+          state.items.push({
+            uid: uidSeq++,
+            ref: 'cl-flush',
+            x: X + 1 + (i % 3),
+            y: Y + 1 + Math.floor(i / 3),
+            rot: 0,
+            lv: lvB,
+          });
+        drawFurniture();
+        three.fpPos = new THREE.Vector3(X + 2, eyeY(), Y + 2);
+        three.fpDir = new THREE.Vector3(0, 0, 1);
+        setView('fp');
+        await wait3D(80);
+        await sleep70(300);
+        setCamMode('fp');
+        await sleep70(100);
+        const cp = three.cam.position;
+        const wpos = (o) => o.getWorldPosition(new THREE.Vector3());
+        const srcA = [],
+          srcB = [];
+        for (const it of state.items) {
+          const rec = three.furnMap && three.furnMap.get(it.uid);
+          if (rec)
+            rec.g.traverse((o) => {
+              if (o.isPointLight && o.userData.lampSrc) (it.lv === lvA ? srcA : srcB).push(o);
+            });
+        }
+        const lit = [];
+        three.scene.traverse((o) => {
+          if (o.isPointLight && o.userData.pool && o.intensity > 0) lit.push(wpos(o));
+        });
+        const hit = (o) => lit.some((v) => v.distanceTo(wpos(o)) < 1e-3);
+        const dA = srcA.length ? wpos(srcA[0]).distanceTo(cp) : 0;
+        const nearerB = srcB.filter((o) => wpos(o).distanceTo(cp) < dA).length;
+        T(
+          'pb-s28e-r1-pool-current-level-only',
+          srcA.length === 1 && srcB.length === 6 && nearerB === 6 && hit(srcA[0]) && !srcB.some(hit),
+          '一层吸顶灯 ' +
+            dA.toFixed(1) +
+            'ft、二层 6 盏里比它近的 ' +
+            nearerB +
+            ' 盏 · 池子亮着 ' +
+            lit.length +
+            ' 个：一层那盏在=' +
+            (srcA.length ? hit(srcA[0]) : '-') +
+            ' · 二层的在 ' +
+            srcB.filter(hit).length +
+            ' 盏'
+        );
+        state.items = keep70;
+        drawFurniture();
+      } catch (e) {
+        T('pb-s28e-r1-pool-current-level-only', false, 'EXC ' + e.message);
       }
       setView('2d');
       await tick();

@@ -218,7 +218,30 @@ async function runPT() {
       });
 
     const errs0 = window.__EPT.length;
+    /* S28e 复核第 1 轮 R1-03：光追打断了镜子的分批编译 / PMREM 预热时，那几个分支只记一笔 _mirPending —— 光追收尾要接着排烘焙
+       （以前没人再排：刚进室内就拍效果图，镜子从此不烘、一直照着窗外全景）。先摆成「被打断」的样子：待烘、没有排着的计时器、
+       没有在跑的分批编译；跑完下面这次光追之后看镜子有没有烘 */
+    let nMirPT = 0;
+    const impPT = installMirrorProbes;
+    clearTimeout(three._mirBakeT);
+    if (three._mirJob) {
+      three._mirJob.cancel = true;
+      three._mirJob = null;
+    }
+    three._mirPending = true;
+    installMirrorProbes = function () {
+      nMirPT++;
+      return impPT.apply(this, arguments);
+    };
     const off = await runOnce(false);
+    const mirDuringPT = nMirPT;
+    await wait(2000);
+    installMirrorProbes = impPT;
+    T(
+      'pt-s28e-r1-mirror-bake-after-photo',
+      !!off && mirDuringPT === 0 && nMirPT >= 1 && three._mirPending === false,
+      '光追期间烘 ' + mirDuringPT + ' 次 · 结束后 2s 内烘 ' + (nMirPT - mirDuringPT) + ' 次 · 待烘=' + three._mirPending
+    );
     T(
       'pt-render-finished',
       !!off && off.spp >= 8,
