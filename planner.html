@@ -10252,7 +10252,7 @@ function updateWallBarFromSel_(){
     if(r){
       $('#runDepth').value = Math.round(r.depth*30.48);
       $('#runTopH').value = Math.round(r.topH*30.48);
-      if(state.view!=='2d' && wallEdit.area==='deco') wMsg(deco3DSelHint({kind:'run', id:s.id}));   // QA Q11 / 复核第 2 轮：3D 里不写 2D 的拖动说明
+      if(state.view!=='2d' && wallEdit.area==='deco') wMsg(deco3DSelHint({kind:'run', id:s.id, upper:!!s.upper}));   // QA Q11 / 复核第 2 轮：3D 里不写 2D 的拖动说明（第 3 轮：点中的是吊柜照样写吊柜）
       else wMsg('台面 · 深 '+fmtLen(r.depth,{precise:true})+' · 台面高 '+fmtLen(r.topH,{precise:true})+
            ' · 拖=移动 · 输入框改尺寸 · 选模块后点台面放模块 · Delete=删除');
     }
@@ -11486,6 +11486,7 @@ function init3D(){
   canvas.addEventListener('webglcontextlost', e=>{ e.preventDefault(); }, false);
   canvas.addEventListener('webglcontextrestored', ()=>{
     if(!three) return;
+    three.envRT = null;   // 旧的那张随上下文没了（GL 对象已作废），不再释放它
     try{ buildEnvironment(); }catch(e){ console.warn(e); }
     const ms=(three.mirrors||[]).slice(); if(three.furnGroup) three.furnGroup.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn) ms.push(o); });   // 藏着的楼层里的也算
     for(const m of ms){
@@ -12946,6 +12947,7 @@ function installMirrorProbes(){
       catch(e){ rt.dispose(); throw e; }
       finally{ three.scene.remove(cam); }
       rt.texture.needsPMREMUpdate = false;   // S28e 复核第 2 轮：走普通纹理那条路转 PMREM（挂释放监听），见 mirEnvFree
+      rt.texture.userData.plan = PLAN_ID;   // S28e 复核第 3 轮 R3-02：哪份户型烘的（mirrorAdopt / mirDropForeign 只认这一份的）
       m.material.envMap = rt.texture;
       m.material.envMapIntensity = 1.0;
       m.material.needsUpdate = true;
@@ -12979,15 +12981,24 @@ function mirEnvFree(rt){
 }
 /* 换掉镜面 mesh 的时候（整棵换静态场景、落地镜换色重建），新镜面先挂上旧镜面烘好的那张（按位置 + 朝向一对一认领，2ft 以内、朝向差 < 26°）：
    贴图转给新镜面（旧的那面随旧树释放时不再释放它），重烘之前一帧也不退回窗外全景 —— S28e 复核第 2 轮 R2-02：以前新镜面没有反射，
-   室内每次确定材质 / 撤销 / 改墙之后镜子先照 0.4–0.5 s 窗外楼群；材质预览整棵换（R2-ADV-01）同样认领、预览不重烘。认不上的照旧空着、等重烘 */
+   室内每次确定材质 / 撤销 / 改墙之后镜子先照 0.4–0.5 s 窗外楼群；材质预览整棵换（R2-ADV-01）同样认领、预览不重烘。
+   认不上的空着、返回值比「旧镜面里挂着反射的」少 —— 调用方记一笔待烘（预览中不烘，收起时补；S28e 复核第 3 轮 R3-01）。
+   借来的那张（超出烘焙上限的镜子借最近那面的）：出借的那面这次没被换掉（落地镜、没换的那几面）或者它的贴图也转过来了，就接着借
+   （复核第 3 轮 R3-01 / R3-ADV-01：以前只认「本次转过手」的，借落地镜的户型镜子一换树就丢了反射、再没人烘）。
+   别的户型烘的不认（复核第 3 轮 R3-02：复制 / 切换到镜子位置相同的另一份户型，以前俯瞰里照着上一份户型的房间） */
+function mirForeign(t){ return !!t && !!t.userData && t.userData.plan!=null && t.userData.plan!==PLAN_ID; }
 function mirrorAdopt(olds, news){
   if(!olds || !news || !olds.length || !news.length) return 0;
+  const oldSet=new Set(olds), alive=new Set();   // 这次之后还有主人的贴图：转过手的 + 没被换掉的镜子手里的
+  const keeps=m=>{ const rt=m.userData && m.userData.mirrorEnv; if(rt && !oldSet.has(m) && !mirForeign(rt.texture)) alive.add(rt.texture); };
+  for(const m of three.mirrors||[]) keeps(m);
+  if(three.furnGroup) three.furnGroup.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn) keeps(o); });
   const NRM={S:[0,0,1], N:[0,0,-1], E:[1,0,0], W:[-1,0,0]};
   const nrm=m=>{ if(m.userData.mirrorFurn){ const d=m.getWorldDirection(new THREE.Vector3()); return [d.x, 0, d.z]; } return m.userData.mirrorN || NRM[m.userData.mirrorFace] || NRM.S; };   // 落地镜的朝向现算（与 installMirrorProbes 同一口径）
   const at=m=>m.getWorldPosition(new THREE.Vector3());
   const pairs=[], nAt=new Map(news.map(n=>[n, at(n)]));
   for(const o of olds){
-    if(!o.material || Array.isArray(o.material) || !o.material.envMap) continue;
+    if(!o.material || Array.isArray(o.material) || !o.material.envMap || mirForeign(o.material.envMap)) continue;
     const po=at(o), no=nrm(o);
     for(const n of news){
       if(!n.material || Array.isArray(n.material)) continue;
@@ -12998,11 +13009,23 @@ function mirrorAdopt(olds, news){
   pairs.sort((a,b)=>a.d-b.d);
   const usedO=new Set(), usedN=new Set(), give=[];
   for(const p of pairs){ if(usedO.has(p.o) || usedN.has(p.n)) continue; usedO.add(p.o); usedN.add(p.n); give.push(p); }
-  const alive=new Set();   // 先转主人（贴图跟着新镜面走），借用的只在它借的那张也转过来了的时候才接着借
-  for(const {o, n} of give) if(o.userData.mirrorEnv){ n.userData.mirrorEnv=o.userData.mirrorEnv; o.userData.mirrorEnv=null; alive.add(n.userData.mirrorEnv.texture); }
+  /* 先转主人（贴图跟着新镜面走），再让借用者接着借还有主人的那张 */
+  for(const {o, n} of give) if(o.userData.mirrorEnv && !mirForeign(o.userData.mirrorEnv.texture)){ n.userData.mirrorEnv=o.userData.mirrorEnv; o.userData.mirrorEnv=null; alive.add(n.userData.mirrorEnv.texture); }
   let k=0;
   for(const {o, n} of give){ const t=o.material.envMap; if(!alive.has(t)) continue; n.material.envMap=t; n.material.envMapIntensity=o.material.envMapIntensity; n.material.needsUpdate=true; k++; }
   return k;
+}
+function mirLitCount(ms){ let n=0; for(const m of ms||[]) if(m.material && !Array.isArray(m.material) && m.material.envMap && !mirForeign(m.material.envMap)) n++; return n; }
+/* 换了一份户型（复制 / 切换 / 从备份恢复 / 撤销新建）：家具镜子上留着的另一份户型烘的那张放掉、借着它的退回环境贴图 ——
+   同 uid、同签名的落地镜整件留着（sync3D 只挪位姿），贴图也跟着留下（S28e 复核第 3 轮 R3-02）。照旧等这份户型进室内再烘（mirrorBakeOK 同一口径） */
+function mirDropForeign(){
+  if(!three || !three.furnGroup) return;
+  three.furnGroup.traverse(o=>{
+    if(!o.isMesh || !o.userData.mirrorFurn) return;
+    const rt=o.userData.mirrorEnv;
+    if(rt && mirForeign(rt.texture)){ o.userData.mirrorEnv=null; mirEnvFree(rt); }
+    else if(o.material && !Array.isArray(o.material) && mirForeign(o.material.envMap)){ o.material.envMap=null; o.material.needsUpdate=true; }
+  });
 }
 
 /* 按需渲染：只有场景/相机真正变化时才画一帧（原先每帧无条件渲染，白占 GPU 与电量） */
@@ -13021,16 +13044,20 @@ function photoFrozen(what){
   return true;
 }
 function requestShadowUpdate(){ if(three){ three.renderer.shadowMap.needsUpdate=true; three.needsRender=true; } }
+/* 环境贴图 = PMREM 渲染目标（1536×2048 半浮点，约 25MB 显存）。S28e 复核第 3 轮 S28e-r3-01：以前只 dispose 它的纹理 ——
+   three r147 对渲染目标的纹理什么都不放（没挂释放监听），渲染目标本身没人释放：每切一次昼夜 / 窗外漏一张（起点就这样）。
+   现在留着渲染目标，新的挂上以后释放旧的（WebGLRenderTarget.dispose 连纹理和帧缓冲一起放） */
 function buildEnvironment(){
   const night = three.night;
   const tex = panorama(three.preset||'seattle-city', night);
   const pm=new THREE.PMREMGenerator(three.renderer); pm.compileEquirectangularShader();
-  if(three.env) three.env.dispose();
-  const env=pm.fromEquirectangular(tex).texture;
-  three.scene.environment=env; three.env=env;   // 环境反射两种视角都保留（玻璃/石材反射靠它）
+  const rt=pm.fromEquirectangular(tex), old=three.envRT;
+  three.envRT=rt; three.env=rt.texture;
+  three.scene.environment=rt.texture;   // 环境反射两种视角都保留（玻璃/石材反射靠它）
   three.panorama=tex;
   applyBackdrop();
   pm.dispose();
+  if(old && old!==rt){ try{ old.dispose(); }catch(e){ console.warn(e); } }
 }
 /* 照明方案：娃娃屋=均匀泛光（看清造型与贴图，不受灯具影响）；室内=真实灯光 */
 function applyLightMode(){
@@ -13122,7 +13149,8 @@ function setPreset(p){
 function buildStatic3D(){
   // 所有静态构件挂在一个可整体替换的 Group 上，墙体编辑后重建
   const b = buildStaticTree(), old = three.staticGroup;
-  mirrorAdopt(three.mirrors, b.mirrors);   // S28e 复核第 2 轮 R2-02：新镜面先挂上旧镜面烘好的那张，重烘之前不退回窗外全景（旧树释放前转过来）
+  if(three._staticPlan!==PLAN_ID){ mirDropForeign(); three._staticPlan=PLAN_ID; }   // S28e 复核第 3 轮 R3-02：换了户型，上一份烘的反射不留
+  mirrorAdopt(three.mirrors, b.mirrors);   // S28e 复核第 2 轮 R2-02：新镜面先挂上旧镜面烘好的那张，重烘之前不退回窗外全景（旧树释放前转过来；别的户型烘的不认）
   three.mirrors = b.mirrors;       // 每次重建静态构件都要重新收集镜面
   three.levelGroups = b.levelGroups;
   if(old){
@@ -13187,7 +13215,9 @@ function staticPreviewSwap(){
     /* 换了一整棵（整屋配色给没刷过的房间加了漆 / 踢脚线）：新镜面认领旧镜面烘好的那张，不重烘 —— 预览是暂时的（S28e 复核第 2 轮 R2-ADV-01：
        以前这里照常防抖补烘，进过室内之后俯瞰里每悬停一张配色卡就烘一次，冷缓存下还要另编立方体渲染目标那一套，一张卡 170–200ms 的长任务；
        R2-01：烘焙落在预览里就把预览的材质烘进镜子）。确定时走正常的静态重建、照常重烘；预览之前就欠着的那次等预览收起再烘（scheduleMirrorBake） */
-    const keepM=three.mirrors; three.mirrors=b.mirrors; mirrorAdopt(keepM, b.mirrors);
+    const keepM=three.mirrors; three.mirrors=b.mirrors;
+    /* 认不上的（复核第 3 轮 R3-01：以前借落地镜贴图的户型镜子就认不上）记一笔待烘：预览中照旧不烘，收起时 mpDropPreview → mirrorCtxCheck 补烘 */
+    if(mirrorAdopt(keepM, b.mirrors) < mirLitCount(keepM)) three._mirPending=true;
     disposeOwned(old); three.scene.remove(old);
     three.scene.add(b.root); three.staticGroup=b.root; three.levelGroups=b.levelGroups;
     applyLevelVisibility(); requestShadowUpdate();
@@ -24677,7 +24707,8 @@ function sync3D(){
       /* 换色等重建了落地镜：新镜面认领旧镜面烘好的那张（S28e 复核第 2 轮，mirrorAdopt）—— 位姿没变，下面的位姿指纹不变、不会重烘，
          以前新镜面就一直空着（照窗外全景）直到别的什么触发一次重烘 */
       const mo=[], mn=[]; prev.g.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn) mo.push(o); });
-      if(mo.length){ g.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn) mn.push(o); }); mirrorAdopt(mo, mn); }
+      if(mo.length){ g.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn) mn.push(o); });
+        if(mirrorAdopt(mo, mn) < mirLitCount(mo)){ three._mirPending=true; scheduleMirrorBake(); } }   // 复核第 3 轮：认不上的（位姿指纹没变）同样等重烘
       disposeOwned(prev.g); three.furnGroup.remove(prev.g);
     }
     map.set(it.uid, {g, sig});
@@ -25968,7 +25999,10 @@ function setView(v){
   $('#btnFP').classList.toggle('on', fp);
   $('#svg2d').style.display = v==='2d'?'block':'none';
   $('#c3d').style.display = in3?'block':'none';
-  if(v==='2d'){ if(_2dStale) build2D(); labelScaleUI(); }   // S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次；S28-51：藏着时跳过的材质预览重画补上
+  /* S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次；S28-51：藏着时跳过的材质预览重画补上。
+     S28e 复核第 3 轮 S28e-r3-02：编辑层也重画一次 —— 墙面色带只在 2D 里画（drawWallBands），3D 里套用整屋配色 / 确定墙色 / 撤销时重画的编辑层没有色带，
+     以前回到平面图色带还是旧的，鼠标移进平面图才补上（起点就这样） */
+  if(v==='2d'){ if(_2dStale) build2D(); else if(wallEdit.on) drawWallEdit(); labelScaleUI(); }
   $('#hint').innerHTML = v==='2d'
     ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
     : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
@@ -29392,17 +29426,27 @@ function decoLevelMissAt(ev){
 function decoTargetAt(p, y, n){
   if(decoLevelMiss(y)) return null;   // S28-46：别的楼层上的东西不认（也不能拿本层同一处的东西顶替）
   const ny = n ? n.y : 1, hz = n ? Math.hypot(n.x, n.z) : 0, up = ny>0.7, down = ny<-0.7;
-  const q = hz>0.3 ? [p[0]+n.x/hz*0.12, p[1]+n.z/hz*0.12] : p;            // 竖直面：往命中面朝向的那一侧挪 3.6cm
-  if(!(up && y<0.03)){
-    for(const f of effFixtures()){ const sp=FX_SPAN[f.t]||[0,3]; if(y<sp[0]-0.1 || y>sp[1]+0.25) continue; if(inFxFoot(f, q, 0.05)) return {kind:'fx', id:f.id}; }
-    if(y<3.2){ const rn=runAtPt(q, 0.05); if(rn) return {kind:'run', id:rn.id}; if(kitchenAt(q[0], q[1])) return {kind:'kitchen', id:'kitchen'}; }
+  const q = hz>0.3 ? [p[0]+n.x/hz*0.12, p[1]+n.z/hz*0.12] : p;            // 竖直面：往命中面朝向的那一侧挪 3.6cm（墙 / 房间按它认）
+  /* S28e 复核第 3 轮 R3-ADV-04：洁具 / 台面 / 吊柜先拿「命中面后面一点」（往里挪 0.9cm）认 —— 点到的那件东西。以前只拿挪到相机那一侧的 q 认：
+     吊柜正面在 d = UPPER_D、只容 0.1ft，地柜 / 洁具只容 0.05ft，挪完都出界，室内点吊柜 / 地柜正面、洁具侧面、洗手台镜子都落到后面那面墙或房间上
+     （起点就这样；俯瞰点顶面没有这个问题）。认不出再拿 q 认（照旧：贴墙那件东西上方一点的墙面算它） */
+  const pin = hz>0.3 ? [p[0]-n.x/hz*0.03, p[1]-n.z/hz*0.03] : p;
+  const objAt = pt=>{
+    for(const f of effFixtures()){ const sp=FX_SPAN[f.t]||[0,3]; if(y<sp[0]-0.1 || y>sp[1]+0.25) continue; if(inFxFoot(f, pt, 0.05)) return {kind:'fx', id:f.id}; }
+    if(y<3.2){ const rn=runAtPt(pt, 0.05); if(rn) return {kind:'run', id:rn.id}; if(kitchenAt(pt[0], pt[1])) return {kind:'kitchen', id:'kitchen'}; }
     for(const rr of effRuns()){ const UP=upperPieces(rr); if(!UP.pieces.length || y<UP.y0-0.1 || y>UP.y1+0.1) continue;   // S27e：吊柜
-      for(const pc of UP.pieces){ const dx=pc.b[0]-pc.a[0], dy=pc.b[1]-pc.a[1], L2=dx*dx+dy*dy, t=((q[0]-pc.a[0])*dx+(q[1]-pc.a[1])*dy)/L2, d=(q[0]-pc.a[0])*pc.n[0]+(q[1]-pc.a[1])*pc.n[1];
+      for(const pc of UP.pieces){ const dx=pc.b[0]-pc.a[0], dy=pc.b[1]-pc.a[1], L2=dx*dx+dy*dy, t=((pt[0]-pc.a[0])*dx+(pt[1]-pc.a[1])*dy)/L2, d=(pt[0]-pc.a[0])*pc.n[0]+(pt[1]-pc.a[1])*pc.n[1];
         if(t>=-0.02 && t<=1.02 && d>=-0.1 && d<=UPPER_D+0.1) return {kind:'run', id:rr.id, upper:true}; } }
     for(const pr of kitchenPseudoRuns()){ const UP=upperPieces(pr); if(y<UP.y0-0.1 || y>UP.y1+0.1) continue;   // UX N02：自带厨房的吊柜
-      for(const pc of UP.pieces){ const dx=pc.b[0]-pc.a[0], dy=pc.b[1]-pc.a[1], L2=dx*dx+dy*dy, t=((q[0]-pc.a[0])*dx+(q[1]-pc.a[1])*dy)/L2, d=(q[0]-pc.a[0])*pc.n[0]+(q[1]-pc.a[1])*pc.n[1];
+      for(const pc of UP.pieces){ const dx=pc.b[0]-pc.a[0], dy=pc.b[1]-pc.a[1], L2=dx*dx+dy*dy, t=((pt[0]-pc.a[0])*dx+(pt[1]-pc.a[1])*dy)/L2, d=(pt[0]-pc.a[0])*pc.n[0]+(pt[1]-pc.a[1])*pc.n[1];
         if(t>=-0.02 && t<=1.02 && d>=-0.1 && d<=UPPER_D+0.1) return {kind:'kitchen', id:'kitchen', upper:true}; } }
-  }
+    return null;
+  };
+  /* 命中的是墙皮（往里挪进了墙体）就不拿 pin 认：墙另一侧的东西不能顶替这面墙（个人户型里隔壁厨房的台面板伸进了墙体，
+     点这一侧的墙就认成了厨房）—— 照旧只拿 q 认 */
+  const inWall = pin!==p && effWalls().some(s=>{ if(s.t!=='w') return false; const dx=s.x2-s.x1, dy=s.y2-s.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return false;
+    const t=Math.max(0, Math.min(1, ((pin[0]-s.x1)*dx+(pin[1]-s.y1)*dy)/L2)); return Math.hypot(pin[0]-s.x1-dx*t, pin[1]-s.y1-dy*t) <= ((s.wd!=null?s.wd:6.5)/S)/2; });
+  if(!(up && y<0.03)){ const o = (inWall ? null : objAt(pin)) || (pin!==q ? objAt(q) : null); if(o) return o; }
   if(hz>0.7){
     for(const s of effWalls()){ if(s.t!=='g' && s.t!=='d') continue;
       const dx=s.x2-s.x1, dy=s.y2-s.y1, L2=dx*dx+dy*dy; if(L2<1e-9) continue;
@@ -29482,7 +29526,7 @@ function decoApplyPick3D(t){
     if(F) wallEdit.sel={kind:'face', id:F.r.id+'#'+F.a.join()+'|'+F.b.join(), room:F.r.id, a:F.a, b:F.b};
     else if(!pickRoomAt(t.at[0], t.at[1])) return;
   }
-  else wallEdit.sel={kind:t.kind, id:t.id};
+  else wallEdit.sel = t.upper ? {kind:t.kind, id:t.id, upper:true} : {kind:t.kind, id:t.id};   // S28e 复核第 3 轮 R3-ADV-03：点中的是吊柜要记下（之后的刷新照样写「吊柜」）
   drawWallEdit(); updateWallBarFromSel(); decoPanelUI(); pick3DHiSync();
   if(t.upper){ const row = t.kind==='run' ? $('#mrUpper') : null; if(row) mrowExpand(row, true); }   // QA Q08：点到吊柜 = 展开吊柜那一行
   if(t.kind==='fx' || t.kind==='run') wMsg(deco3DSelHint(t));   // QA Q11：3D 里不显示 2D 的拖动说明
