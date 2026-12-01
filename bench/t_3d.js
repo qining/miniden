@@ -7357,6 +7357,108 @@ async function run3DTest() {
         wallEdit.sel = null;
       }
 
+      /* r4a · R4-01：3D 装修里点中吊柜之后，吊柜没了 —— 右栏「高度」点「不装」、按 3、回 2D 再按 2、⌘⇧Z 重做到没有吊柜的那一步、
+         ⌘Z 撤掉加吊柜的那一步：左下角都不许再写「吊柜」（第 3 轮把 upper 记进了 wallEdit.sel，之后没人管它：吊柜去掉了照样写「吊柜 ｜ …」）。
+         口径：选中里的 upper 只记「点中的是吊柜」，写提示时按当前文档现判这段台面现在有没有吊柜 —— ⌘Z 撤掉「不装」、吊柜回来了，照样是「吊柜」；
+         重新点中（室内对准地柜正面 = 台面 / 橱柜，再对准吊柜正面）又写「吊柜」 */
+      {
+        const kd = (k, o) =>
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}))
+          );
+        const btnH = (v) => document.querySelector('#upH button[data-v="' + v + '"]');
+        const isRun = (s) => /^台面 \/ 橱柜 ｜/.test(s || '');
+        const isUp = (s) => /^吊柜 ｜/.test(s || '');
+        const cut = (s) => (s || '（空）').split(' ｜')[0];
+        enterArea('deco');
+        await toView('doll');
+        setCamMode('doll');
+        await wait(150);
+        const h = {};
+        const r = runNow();
+        if (r && btnH(0) && btnH(70)) {
+          decoApplyPick3D({ kind: 'run', id: r.id, upper: true });
+          await wait(50);
+          h.pick = msgW3();
+          btnH(0).click(); // 右栏「吊柜 · 高度」点「不装」
+          await wait(300);
+          h.off = msgW3();
+          kd('3');
+          await wait(400);
+          h.k3 = msgW3();
+          kd('1');
+          await wait(300);
+          kd('2');
+          await wait(400);
+          h.k12 = msgW3();
+          kd('z', { metaKey: true }); // ⌘Z 撤掉「不装」：吊柜回来，选中的还是吊柜
+          await wait(400);
+          h.undoOff = msgW3();
+          kd('z', { metaKey: true, shiftKey: true }); // ⌘⇧Z 重做到没有吊柜的那一步
+          await wait(400);
+          h.redoOff = msgW3();
+          btnH(70).click(); // 装回来 = 「加吊柜」这一步
+          await wait(300);
+          decoApplyPick3D({ kind: 'run', id: r.id, upper: true });
+          await wait(50);
+          h.pick2 = msgW3();
+          kd('z', { metaKey: true }); // ⌘Z 撤掉加吊柜的那一步
+          await wait(400);
+          h.undoAdd = msgW3();
+          kd('z', { metaKey: true, shiftKey: true }); // ⌘⇧Z：吊柜回来（r3d 还要用它）
+          await wait(400);
+          await fpAt(CX3, CY3);
+          await wait(200);
+          const r2 = runNow();
+          const fb = r2 && upperPieces(r2).pieces.length ? frontAim(r2, false) : null;
+          if (fb && fb.near) {
+            decoApplyPick3D(fb.t);
+            await wait(50);
+            h.base = msgW3();
+          }
+          const fu = r2 && upperPieces(r2).pieces.length ? frontAim(r2, true) : null;
+          if (fu && fu.near) {
+            decoApplyPick3D(fu.t);
+            await wait(50);
+            h.repick = msgW3();
+          }
+        }
+        T(
+          's28e-r4-upper-hint-follows-doc',
+          !!r &&
+            isUp(h.pick) &&
+            [h.off, h.k3, h.k12, h.redoOff, h.undoAdd].every(isRun) &&
+            isUp(h.undoOff) &&
+            isUp(h.pick2) &&
+            isRun(h.base) &&
+            isUp(h.repick),
+          r
+            ? '点中吊柜「' +
+                cut(h.pick) +
+                '」· 不装「' +
+                cut(h.off) +
+                '」· 按 3「' +
+                cut(h.k3) +
+                '」· 回 2D 再按 2「' +
+                cut(h.k12) +
+                '」· ⌘Z 吊柜回来「' +
+                cut(h.undoOff) +
+                '」· ⌘⇧Z 重做到没有吊柜「' +
+                cut(h.redoOff) +
+                '」· 装回来点中「' +
+                cut(h.pick2) +
+                '」· ⌘Z 撤掉加吊柜「' +
+                cut(h.undoAdd) +
+                '」· 重新点中地柜「' +
+                cut(h.base) +
+                '」/ 吊柜「' +
+                cut(h.repick) +
+                '」'
+            : '沿墙加不上带吊柜的台面'
+        );
+        wallEdit.sel = null;
+      }
+
       /* r3d · R3-ADV-04：室内点吊柜 / 地柜的正面、洁具的侧面（命中点落在它的占地里）—— 选中的就是它
          （以前竖直面的命中点先往相机那一侧挪 0.12ft 再判：吊柜正面在 d = UPPER_D、只容 0.1ft，地柜 / 洁具只容 0.05ft，
          挪完都出界，落到后面那面墙或房间上；只有俯瞰点顶面认得出。站着的眼高看不到吊柜顶面，室内基本选不中） */
@@ -7422,6 +7524,127 @@ async function run3DTest() {
         await toView('doll');
         setCamMode('doll');
         await wait(300);
+      }
+
+      /* r4b · S28e-r4-02：镜子多于 MIRROR_BAKE_MAX（6）面时，超出的那几面借最近那面烘好的贴图（按烘的那一刻的站位排）——
+         客厅里 6 面落地镜先烘，户型镜子（洗手台镜子，远）借落地镜的那张。人走到洗手台镜子跟前（≤ 1.5 m）：它要自己烘一张 ——
+         走动停下来（interact 的 220ms 计时器）/ 进室内、瞬移（setCamMode）就看一眼身边的借用镜，记一笔待烘（复用第 3 轮的待烘：防抖、预览 / 光追中不烘）。
+         以前签名里没有站位：站在洗手台镜子前，镜子里照的还是客厅（起点就这样）。到了跟前再挪半步不再烘（不会每走一步烘一次） */
+      {
+        const knapB = CATALOG.find((c) => c.id === 'knapper') || CATALOG.find((c) => c.model === 'knapper');
+        const kd = (k) =>
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        const ku = (k) =>
+          document.body.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true, cancelable: true }));
+        const NRMB = { S: [0, 0, 1], N: [0, 0, -1], E: [1, 0, 0], W: [-1, 0, 0] };
+        const nrmOf = (m) => m.userData.mirrorN || NRMB[m.userData.mirrorFace] || NRMB.S;
+        const mirAt = (p) => shownM().find((m) => wp(m).distanceTo(p) < 0.05) || null;
+        const ownsSelf = (m) => !!m && !!m.userData.mirrorEnv && m.material.envMap === m.userData.mirrorEnv.texture;
+        const lentFurn = (m) =>
+          !!m &&
+          !m.userData.mirrorEnv &&
+          cubeOn(m) &&
+          furnMirrorMeshes().some((f) => f.userData.mirrorEnv && f.userData.mirrorEnv.texture === m.material.envMap);
+        state.items = [];
+        drawFurniture();
+        await wait(300);
+        /* 洗手台镜子 = 户型里第一面「正前方 3ft 站得住」的镜子；站位 P = 离每面户型镜子都 ≥ 7ft 的地方（同 r3a） */
+        let tgt = null;
+        for (const m of shownM()) {
+          const p = wp(m),
+            n = nrmOf(m),
+            f = [p.x + n[0] * 3, p.z + n[2] * 3];
+          if (insideFloorPt(f[0], f[1])) {
+            tgt = { at: p, n, f };
+            break;
+          }
+        }
+        const stat0 = shownM().map(wp);
+        let P = null;
+        for (let r = 0; r <= 14 && !P; r += 2)
+          for (let a = 0; a < 8 && !P; a++) {
+            const x = CX3 + Math.cos((a * Math.PI) / 4) * r,
+              z = CY3 + Math.sin((a * Math.PI) / 4) * r;
+            if (insideFloorPt(x, z) && stat0.every((v) => Math.hypot(v.x - x, v.z - z) >= 7)) P = [x, z];
+          }
+        let nMir = 0,
+          pre = false,
+          dist = -1,
+          nWalk = -1,
+          own = false,
+          nStep = -1;
+        if (tgt && P && knapB) {
+          const near = [
+            [-1.5, -2],
+            [0, -2],
+            [1.5, -2],
+            [-1.5, 2],
+            [0, 2],
+            [1.5, 2],
+          ];
+          state.items = near.map(([dx, dz]) => ({ uid: uidSeq++, ref: knapB.id, x: P[0] + dx, y: P[1] + dz, rot: 0 }));
+          drawFurniture();
+          await fpAt(P[0], P[1]);
+          await wait(1500);
+          await mirIdle();
+          nMir = shownM().length + furnMirrorMeshes().length;
+          pre = nMir > MIRROR_BAKE_MAX && lentFurn(mirAt(tgt.at));
+          let nB = 0;
+          const impR = installMirrorProbes;
+          installMirrorProbes = function () {
+            nB++;
+            return impR.apply(this, arguments);
+          };
+          try {
+            /* 从洗手台镜子正前方 8ft 真按住 W 朝它走 18 帧（1/30s 一帧，≈ 5ft，停在正前方约 3ft）再松开 ——
+               走动的每一帧都经 interact()，停下来 220ms 后看一眼身边（bench 里没有渲染帧：帧由 fpStep 代走） */
+            three.cam.position.set(tgt.at.x + tgt.n[0] * 8, eyeY(), tgt.at.z + tgt.n[2] * 8);
+            three.fpYaw = Math.atan2(-tgt.n[0], -tgt.n[2]);
+            three.fpPitch = 0;
+            fpAim();
+            kd('w');
+            for (let i = 0; i < 18; i++) fpStep(1 / 30);
+            ku('w');
+            dist = three.cam.position.distanceTo(tgt.at) * 0.3048;
+            await wait(900);
+            await mirIdle();
+            nWalk = nB;
+            own = ownsSelf(mirAt(tgt.at));
+            /* 到了跟前再按 D 侧挪半步（2 帧 ≈ 0.56ft）：已经是贴图主人了，不再烘 */
+            kd('d');
+            for (let i = 0; i < 2; i++) fpStep(1 / 30);
+            ku('d');
+            await wait(1500);
+            await mirIdle();
+            nStep = nB - nWalk;
+          } finally {
+            installMirrorProbes = impR;
+          }
+        }
+        state.items = [];
+        drawFurniture();
+        await toView('doll');
+        setCamMode('doll');
+        await wait(300);
+        T(
+          's28e-r4-walk-to-lent-mirror-rebakes',
+          pre && dist > 0 && dist <= 1.5 && nWalk === 1 && own && nStep === 0,
+          (tgt ? '' : '户型里没有正前方站得住的镜子 · ') +
+            (P ? '' : '找不到离户型镜子 ≥ 7ft 的站位 · ') +
+            '镜子 ' +
+            nMir +
+            ' 面、洗手台镜子先借落地镜的=' +
+            pre +
+            ' · 走到它跟前（' +
+            dist.toFixed(2) +
+            ' m）烘 ' +
+            nWalk +
+            ' 次、它自己是贴图主人=' +
+            own +
+            ' · 再挪半步烘 ' +
+            nStep +
+            ' 次'
+        );
       }
 
       /* r1g · R1-04：丢了 WebGL 上下文再恢复，画面与丢之前逐像素一致（不比镜面：镜子退回环境贴图、进室内再烘）——
