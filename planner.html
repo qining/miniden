@@ -3889,9 +3889,21 @@ let state = {
 };
 let uidSeq = 1;
 const $ = s => document.querySelector(s);
+/* S28-50：itemSpec 是全 app 最热的查找（2D 拖动时每个 pointermove 调上千次：画家具、排序、碰撞、点位遮挡都要），
+   以前每次都现拼一遍目录（catalogAll：内置 + 包 + 自定义，建数组 + Set）再线性 find —— 150 件时一次 move 2000 多次。
+   现在按 id 建一张表；三个来源换了（包装载 / 卸载换的是 packEntries 整个数组，自定义目录 push / 整个换）就重建。
+   与 catalogAll().find 同一口径：同 id 先到的赢（catalogAll 已经把后来者跳过） */
+let _specIdx=null, _specKey=[null,-1,null,-1,-1];
+function specIndex(){
+  const cc=state.customCat, k=_specKey;
+  if(!_specIdx || k[0]!==packEntries || k[1]!==packEntries.length || k[2]!==cc || k[3]!==cc.length || k[4]!==CATALOG.length){
+    _specIdx=new Map(); for(const c of catalogAll()) if(c && !_specIdx.has(c.id)) _specIdx.set(c.id, c);
+    _specKey=[packEntries, packEntries.length, cc, cc.length, CATALOG.length];
+  }
+  return _specIdx;
+}
 function itemSpec(it){
-  if(it.ref){ const c = catalogAll().find(c=>c.id===it.ref);
-    return c; }
+  if(it.ref) return specIndex().get(it.ref);
   return it.custom;
 }
 function itemName(it){ const s=itemSpec(it); return s? s.name : '?'; }
@@ -5072,6 +5084,7 @@ function floorSpan(){
 function restoreState(s){
   let o; try{ o = JSON.parse(s); }catch(e){ return false; }
   if(!o || !o.d) return false;
+  let docJ0 = null; try{ docJ0 = JSON.stringify(DOC); }catch(e){ docJ0 = null; }   // S28-51：撤销之后文档真变了才重建静态场景
   const spanBefore = floorSpan(), wasImported = docImported(), elevBefore = curElev();
   const ccBefore = JSON.stringify(state.customCat);
   const selBefore = wallEdit.sel, planBefore = PLAN_ID;   // QA Q20：撤销外观改动后，还在的那个房间 / 窗 / 门照样选着
@@ -5137,7 +5150,8 @@ function restoreState(s){
   let moChanged = false;
   if(o.mo && typeof o.mo === 'object'){ const m0 = JSON.stringify(moneyPrefsNow()); applyMoneyPrefs(o.mo); moChanged = JSON.stringify(moneyPrefsNow()) !== m0; if(moChanged){ saveMoneyPref(); syncCurUI(); } }   // 复核 F-02
   applyPlanChrome();
-  save(); saveGeo(); if(regChanged || !planStale) saveRegistry(); geoDirty3D = true;   // R2-01：过期页里注册表没变就不写
+  let docChanged = switching || docJ0 === null; if(!docChanged){ try{ docChanged = JSON.stringify(DOC) !== docJ0; }catch(e){ docChanged = true; } }
+  save(); saveGeo(); if(regChanged || !planStale) saveRegistry(); if(docChanged) geoDirty3D = true;   // R2-01：过期页里注册表没变就不写；S28-51：只动了家具不标脏
   build2D(); if(wallEdit.on){ drawWallEdit(); updateWallBarFromSel(); }   // S22a 审查 #7：工具条按钮（在这段开窗 / 加窗尺寸）跟着选中状态回去
   if(wasImported !== docImported()) fit2DToContent();     // 导入↔内置 切换：重新取景
   else { const a=floorSpan(); if(a>0 && spanBefore>0 && Math.abs(a-spanBefore)/spanBefore > 0.25) fit2DToContent(); }
@@ -5152,7 +5166,15 @@ function restoreState(s){
   planSelectUI();
   if(moChanged || JSON.stringify(state.customCat) !== ccBefore) buildCatalog();   // 自定义目录（或币种：卡片上的价格）变了才重建（275 件重建不便宜）
   if(curElev() !== elevBefore) shiftCamElev(curElev() - elevBefore);   // S17：撤销跨了楼层 → 相机跟到那一层
-  if(state.view !== '2d') setView(state.view);            // 3D 在场 → 让 geoDirty3D 生效
+  /* S28-51：3D 在场时不再走 setView —— 它经 setCamMode 把相机甩回缺省机位（俯瞰转过的视角、室内走过的几步都没了），
+     还不管改了什么都整个重建、闪「正在更新 3D 场景」。现在相机不动；文档真变了才补建静态场景（与 geoChanged 同一条 schedule3DRebuild），
+     只动了家具 = 上面 refresh() 里的增量 sync3D。setView 顺带刷新的那几样 3D 界面在这里单独补；换回了另一份户型 = 另一套房子，照旧按它取景 */
+  if(state.view !== '2d'){
+    if(typeof editModeViewUI==='function') editModeViewUI();
+    if(typeof decoPanelUI==='function') decoPanelUI();
+    if(wallEdit.on) wMsg('');                        // 画布左下角那一格在 3D 里归 #hint（restoreState 上面按 2D 写过编辑提示；与 setView 同一顺序）
+    if(three){ if(switching) setCamMode(three.camMode); if(geoDirty3D) schedule3DRebuild(); }
+  }
   updateUndoUI(); return true;
 }
 function undoStep(){
@@ -5795,7 +5817,10 @@ function labelScaleUI(){
     const fs=Math.max(+t.dataset.fs||0, ff);
     t.classList.toggle('fitHide', !((+t.dataset.em||0)*fs <= (+t.dataset.w||0)*0.94 && fs*1.15 <= (+t.dataset.d||0)));
   }
-  fitBlockLabels();
+  /* S28-50：拖家具的途中不排块名字（台面 / 设备块与家具无关，拖动改变不了它们放不放得下；每个 pointermove 量一遍 = 每次多两次强制布局，
+     50 件拖 90 下 LayoutCount 183 → 363）。松手时那次 drawFurniture 会再走到这里、排一次 */
+  let dragging=false; try{ dragging = !!(drag && drag.moved); }catch(e){ dragging=false; }
+  if(!dragging) fitBlockLabels();
 }
 /* S28d 复核第 3 轮 R3-02：台面 / 设备块 / 中岛的名字（.dimlabel.bl）与家具名同一套 .fitHide：
    字号固定 ≥ 10px 以后，缩小时字比块大，会溢出、和隔壁块的名字 / 房间尺寸字叠在一起。
@@ -6592,7 +6617,10 @@ if(CALIB) document.body.classList.add('calib');   // 锁死旧版侧栏宽度，
 const IMGONLY = location.hash==='#calibimg';   // 只渲染底图（用于两层绝对位置对比）
 const UIHSHOT = /^#ui:/.test(location.hash);   // 黄金截图态：目录缩略图要同步渲完（见 observeThumbs）
 const CAL = () => planOf('calib') || {img:null, w:0, h:0}; // 干净图纸叠底（随文档走；generic 无 → 不画）
+/* S28-51：材质预览时平面图藏着（在 3D 里）就不重画，只记一笔；回到平面图（setView('2d')）或别的路径整张重画时还清 */
+var _2dStale=false;
 function build2D(){
+  _2dStale=false;
   _faceRunCache=null;   // S26b：墙段几何可能变了
   svg.innerHTML='';
   svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
@@ -9030,6 +9058,7 @@ function outletPlaceMsg(o){
    栅格按「当前几何的内容」缓存（键 = 墙 / 柱 / 地板轮廓坐标拼起来的串），不靠「几何版本号」——
    版本号要在每一条替换文档的路径上记得自增，那正是前几轮反复漏掉的那类事。 */
 let _roomGrid=null, _roomGridKey='';
+const _roomGrids=new Map();   // 键 → 栅格（最近 6 份）
 function roomRegionInput(){
   const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:(s.wd!=null?s.wd:6.5)/S/2}));
   for(const s of INNER()) segs.push({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:0.06});
@@ -9043,7 +9072,11 @@ function roomGrid(){
   const inp=roomRegionInput();
   const key=JSON.stringify([inp.segs.map(s=>[s.x1,s.y1,s.x2,s.y2,s.half]), inp.polys, inp.bounds]);
   if(key===_roomGridKey && _roomGrid) return _roomGrid;
+  /* S28-51：多记几份（按墙的键）：整栋套整屋配色时逐层切过去认房间，切回来不用重建栅格、按栅格记下的识别结果也还在 */
+  const hit=_roomGrids.get(key);
+  if(hit){ _roomGrids.delete(key); _roomGrids.set(key, hit); _roomGrid=hit; _roomGridKey=key; return hit; }
   _roomGrid=GEO_PTS.buildGrid(inp); _roomGridKey=key;
+  _roomGrids.set(key, _roomGrid); while(_roomGrids.size>6) _roomGrids.delete(_roomGrids.keys().next().value);
   return _roomGrid;
 }
 function effRooms(){ return DOC.rooms || []; }
@@ -9053,7 +9086,7 @@ function effDividers(){ return (DOC && DOC.dividers) || []; }
 /* 只有名字、和别的房间共用一整块的房间（示例户型的「厨房」）→ 占着这一块的那个房间；有自己的范围 / 识别得出自己那一块 / 没围合 = null */
 function roomSharedWith(r){
   if(!r || r.poly || !r.pos || CALIB) return null;
-  let res; try{ res=roomRegionAt(r.pos[0], r.pos[1]); }catch(e){ return null; }
+  let res; try{ res=regionAtCached(r.pos[0], r.pos[1]); }catch(e){ return null; }
   if(!res.region || res.leaked) return null;
   const o=roomForRegion(res.region);
   return o && o!==r ? o : null;
@@ -9075,6 +9108,16 @@ function ptInPoly(p, poly){ return GEO_PTS.pointInPoly(p, poly); }
 function roomRegionAt(x, y){
   const g=roomGrid(); if(!g) return {region:null, leaked:false};
   return GEO_PTS.regionAt(g, x, y);
+}
+/* S28-51：同一个点、同一套墙（roomGrid 没换 = 同一个栅格对象）的识别结果是一样的 —— 按栅格记下来。
+   整屋配色每次悬停都要给没有范围的房间认一遍「它是哪一块 / 是不是和别的房间共用一块」（示例户型每次 6 次泛洪）；
+   打开整屋配色时先算好（schemePrewarm），悬停时直接用 */
+function regionAtCached(x, y){
+  const g=roomGrid(); if(!g) return {region:null, leaked:false};
+  if(!g._memo) g._memo=new Map();
+  const k=x+','+y; let r=g._memo.get(k);
+  if(!r){ r=roomRegionAt(x, y); g._memo.set(k, r); }
+  return r;
 }
 /* 轮㊱：房间轮廓（S16）是点选那一刻按墙算出来的，存在文档里；它有六个消费端——2D 地板底纹、面积、采购清单的地板用量、
    3D 地板、墙色（roomPaintRuns）、这间房有哪几扇窗（窗帘）。以前墙挪了它不动，六处一起按旧墙算（隔墙往外挪 30cm：
@@ -11395,6 +11438,7 @@ function init3D(){
   three = {renderer, scene, cam, controls, canvas, furnGroup:new THREE.Group(), needsRender:true, dpr:Math.min(devicePixelRatio||1,2),
            sun, amb, hemi, sunHome:sun.position.clone(), photo:null,
            preset:envPresetKey(DOC.env&&DOC.env.preset), night:!!(DOC.env&&DOC.env.mode==='night')};
+  three.pool = makeLightPool(scene);   // S28e：固定个数的光源池，必须赶在第一次 render（编 program）之前进场景
   $('#dnDay').classList.toggle('on', !three.night);
   $('#dnNight').classList.toggle('on', !!three.night);
   ENV_BTNS.forEach(([id,p])=>$(id).classList.toggle('on', p===three.preset));
@@ -11415,14 +11459,115 @@ function init3D(){
     three.hiTimer=setTimeout(()=>{ three.lowRes=false;
       renderer.setPixelRatio(three.dpr); requestRender(); }, 220);
   };
+  three.interact = interact;   // S28-19：WASD / 滚轮走动 / 双击走过去也走低分辨率这条路（以前只挂在画布的指针 / 滚轮事件上）
   for(const ev of ['pointerdown','pointermove','wheel'])
     canvas.addEventListener(ev, e=>{ if(e.type!=='pointermove' || e.buttons) interact(); }, {passive:true});
+  /* S28-19：走动的步长按两帧之间的真实时长算（ft/s），不再每帧固定 0.14ft —— 帧率掉一半人就走慢一半（Retina + 十几盏灯时实测慢 2.4–4 倍）。
+     dt 夹到 0.1s：切走标签页 / 一次长任务之后不会一步瞬移出去 */
+  let lastT = performance.now();
   (function loop(){ requestAnimationFrame(loop);
-    fpStep();
+    const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now-lastT)/1000)); lastT = now;
+    fpStep(dt);
     if(three.camMode!=='fp') controls.update();          // FP 由 fpAim 直接控相机
     if(three.photo) return;                              // 照片模式自己控制渲染
-    if(three.needsRender){ three.needsRender=false; if(three.pickHi) three.pickHi.visible=!three.photo; renderer.render(scene,cam); }
+    if(three.needsRender){ three.needsRender=false; if(three.pickHi) three.pickHi.visible=!three.photo;
+      if(three.camMode==='fp') poolFollowCam();          // S28e：室内走动时光源池跟着相机换最近的几盏（带滞回）
+      renderer.render(scene,cam); }
   })();
+  /* S28-17：主 3D 视图丢了 WebGL 上下文（驱动重置 / 显存紧张）。three r147 自己会恢复上下文，但恢复后不主动重画：
+     画布黑到下一次输入，镜子的立方体贴图也没了。恢复时补一帧、补阴影、镜子按当前视角重烘（俯瞰不烘，留到进室内） */
+  canvas.addEventListener('webglcontextlost', e=>{ e.preventDefault(); }, false);
+  canvas.addEventListener('webglcontextrestored', ()=>{ if(!three) return; three._mirPending = true; requestShadowUpdate(); requestRender(); scheduleMirrorBake(250); }, false);
+}
+/* S28e（S28-18 ④ · S28-19）：光源池。灯的个数是着色器里的 define —— 以前每盏灯具自带一个实时光源：3D 开着时加 / 删一盏灯，
+   所有材质都要重编一遍（Metal 冷缓存下一次冻 2–4 s）；室内十几盏灯一起参与每个像素的光照，Retina 屏上只剩 15–25 fps。
+   现在灯具模型里的灯只当「光源描述」（visible=false：不进栅格化；光追照样读它们，见 ptLights），场景里固定放
+   LIGHT_POOL.pt 个点光（前 LIGHT_POOL.sh 个带阴影）+ LIGHT_POOL.sp 个聚光：俯瞰 / 室内、0 盏 / 100 盏都是这几个 → program 不因灯数而变。
+   室内把离相机最近的几盏搬进池子（带滞回，见 poolPick）；俯瞰全灭（俯瞰本来就是均匀泛光，以前灯具 ×0.06）。 */
+var LIGHT_POOL = {pt:6, sh:1, sp:2};
+function makeLightPool(scene){
+  const g=new THREE.Group(); g.name='lightPool'; g.userData.pool=1;
+  const pts=[], sps=[];
+  for(let i=0;i<LIGHT_POOL.pt;i++){
+    const L=new THREE.PointLight(0xffffff, 0, 1, 2); L.userData.pool=1; L.position.set(0,-1000,0);
+    if(i<LIGHT_POOL.sh){ L.castShadow=true; L.shadow.autoUpdate=false; }   // 没分到灯时不画它的阴影贴图（6 个面）
+    g.add(L); pts.push(L);
+  }
+  for(let i=0;i<LIGHT_POOL.sp;i++){
+    const L=new THREE.SpotLight(0xffffff, 0, 1, 1, 0.9, 2); L.userData.pool=1; L.position.set(0,-1000,0); L.target.position.set(0,-1001,0);
+    g.add(L); g.add(L.target); sps.push(L);
+  }
+  scene.add(g);
+  return {g, pts, sps, curP:new Set(), curS:new Set(), shSrc:null, at:null};
+}
+/* 灯具模型里的灯 = 光源描述：不进栅格化（three 只收看得见的灯），强度仍由 applyLightMode 按开关 / 视角写（光追读的就是它） */
+function markLampSources(g){
+  g.traverse(o=>{ if(o.isLight){ o.visible=false; o.userData.lampSrc=1; } });
+}
+function lampLit(o){
+  if(!(o.intensity>0)) return false;
+  for(let q=o.parent; q; q=q.parent) if(!q.visible) return false;   // 藏起来的楼层里的灯不算
+  return true;
+}
+/* 离相机最近的 K 个；手里已经有的，只要不比第 K 近的远出 max(1ft, 10%)，就留着不换（走着走着灯来回跳就是没有这一步） */
+function poolPick(cands, K, cur){
+  cands.sort((a,b)=>a.d-b.d);
+  if(cands.length<=K) return cands;
+  const dK=cands[K-1].d, lim=dK+Math.max(1, 0.1*dK);
+  const out = cur ? cands.filter(c=>cur.has(c.o) && c.d<=lim).slice(0, K) : [];
+  for(const c of cands){ if(out.length>=K) break; if(!out.includes(c)) out.push(c); }
+  return out;
+}
+/* force = 换视角 / 瞬移（不走滞回，直接取最近的）。俯瞰：池子全灭 */
+function updateLightPool(force){
+  if(!three || !three.pool) return;
+  const P=three.pool, fp=three.camMode==='fp' && is3D();
+  let pickP=[], pickS=[];
+  if(fp){
+    three.furnGroup.updateMatrixWorld(true);
+    const cp=three.cam.position, src=[];
+    three.furnGroup.traverse(o=>{ if(o.isLight && o.userData.lampSrc && lampLit(o)){ const w=o.getWorldPosition(new THREE.Vector3()); src.push({o, w, d:w.distanceTo(cp)}); } });
+    pickP = poolPick(src.filter(c=>c.o.isPointLight), P.pts.length, force ? null : P.curP);
+    pickS = poolPick(src.filter(c=>c.o.isSpotLight), P.sps.length, force ? null : P.curS);
+  }
+  // 带阴影的那几格给离得最近、本来就该投影的那几盏（以前是「前 6 盏灯具」；落地灯 / 镜前灯本来就不投影）；同样带滞回
+  const nSh=Math.min(LIGHT_POOL.sh, P.pts.length), elig=pickP.filter(c=>c.o.userData.shadowOK).sort((a,b)=>a.d-b.d);
+  const shPick=[];
+  if(nSh>0 && elig.length){
+    const keep = !force && P.shSrc && elig.find(c=>c.o===P.shSrc);
+    shPick.push(keep && keep.d<=elig[0].d+Math.max(1, 0.1*elig[0].d) ? keep : elig[0]);
+  }
+  const rest=pickP.filter(c=>!shPick.includes(c));
+  const setP=(L, c)=>{
+    if(!c){ L.intensity=0; L.position.set(0,-1000,0); return; }
+    const o=c.o; L.color.copy(o.color); L.intensity=o.intensity; L.distance=o.distance; L.decay=o.decay; L.position.copy(c.w);
+  };
+  let shChanged=false;
+  for(let i=0;i<P.pts.length;i++){
+    const L=P.pts[i], c = i<nSh ? shPick[i] : rest[i-nSh];
+    if(i<nSh){
+      const was=L.position.clone(), on=!!c && !!(c.o.intensity>0);
+      setP(L, c);
+      if(L.shadow.autoUpdate!==on || (on && was.distanceToSquared(L.position)>1e-8)) shChanged=true;
+      L.shadow.autoUpdate=on;
+    } else setP(L, c);
+  }
+  for(let i=0;i<P.sps.length;i++){
+    const L=P.sps[i], c=pickS[i];
+    if(!c){ L.intensity=0; L.position.set(0,-1000,0); L.target.position.set(0,-1001,0); }
+    else { const o=c.o; L.color.copy(o.color); L.intensity=o.intensity; L.distance=o.distance; L.decay=o.decay; L.angle=o.angle; L.penumbra=o.penumbra;
+      L.position.copy(c.w); if(o.target) o.target.getWorldPosition(L.target.position); else L.target.position.set(c.w.x, c.w.y-1, c.w.z); }
+    L.target.updateMatrixWorld();
+  }
+  P.curP=new Set(pickP.map(c=>c.o)); P.curS=new Set(pickS.map(c=>c.o)); P.shSrc=shPick[0] ? shPick[0].o : null;
+  P.at = fp ? three.cam.position.clone() : null;
+  if(shChanged) requestShadowUpdate();
+  requestRender();
+}
+/* 渲染循环里：室内相机走出半英尺就重排一次池子（WASD / 双击走过去 / 滚轮都会走到这里） */
+function poolFollowCam(){
+  const P=three.pool; if(!P) return;
+  if(!P.at || P.at.distanceToSquared(three.cam.position) > 0.25) updateLightPool();
 }
 /* 由颜色贴图生成法线贴图（Sobel），给木纹/织物真实的微起伏与掠射高光 */
 /* 确定性随机数：程序化贴图必须可复现——否则每次刷新木纹/天际线都变，
@@ -12557,14 +12702,100 @@ function furnMirrorMeshes(){
   three.furnGroup.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn && shown(o)) out.push(o); });
   return out;
 }
-/* 家具镜子增删 / 挪动 / 转向 → 防抖重烘（拖动途中不烘，停手 400ms 后烘一次） */
-function scheduleMirrorBake(){
+/* 家具镜子增删 / 挪动 / 转向 → 防抖重烘（拖动途中不烘，停手 400ms 后烘一次）。
+   S28-18 ②：只在室内视角烘。镜子烘焙是用立方体相机把整个场景再画 6 遍进一张线性输出、不做色调映射的贴图 ——
+   每种材质都要另编一套 program，以前排在静态重建后面（setTimeout 0），首次进俯瞰就多冻 3–4 s。俯瞰离镜子远、
+   镜子里那点反射看不出差别，所以俯瞰不烘（记一笔 _mirPending）；进室内先出首帧，空闲时分批把那套 program 编好（mirrorPrecompile），再烘 */
+function scheduleMirrorBake(delay){
   if(!three) return;
   clearTimeout(three._mirBakeT);
+  if(three._mirJob){ three._mirJob.cancel=true; three._mirJob=null; }
   three._mirBakeT=setTimeout(()=>{
+    if(!three) return;
     if(three.photo){ scheduleMirrorBake(); return; }              // 光追累积中不动场景：等它结束再烘
-    if(three._furnMirBaked===three._furnMirSig && three._mirCtxBaked===mirrorCtxSig()) return;   // 静态重建那条路已经按当前位姿 / 可见性烘过了
-    try{ installMirrorProbes(); }catch(e){ console.warn(e); } }, 400);
+    if(three.camMode!=='fp' || !is3D()){ three._mirPending=true; return; }   // 俯瞰不烘：回到室内再补
+    if(!three._mirPending && three._furnMirBaked===three._furnMirSig && three._mirCtxBaked===mirrorCtxSig()) return;   // 已经按当前位姿 / 可见性 / 灯光烘过了
+    const bake=()=>{ try{ installMirrorProbes(); }catch(e){ console.warn(e); } gpuIdleThen(mirrorWarmMain); };
+    if(!((three.mirrors && three.mirrors.length) || furnMirrorMeshes().length)){ try{ installMirrorProbes(); }catch(e){ console.warn(e); } }   // 没有镜子：只记下签名
+    else mirrorPrecompile(()=>pmremWarm(bake)); }, delay==null ? 400 : delay);
+}
+/* 立方体贴图转 PMREM 要两个着色器（立方体 → cubeUV、模糊；模糊的 define 跟着贴图尺寸走）。第一次转是在镜面第一次被画到的那一帧里
+   （以前在俯瞰首帧里）——烘之前在空闲时拿一张同尺寸（128）的空立方体贴图各编一个，一批一个。
+   这个生成器留着不释放：释放会连材质一起释放，program 的引用数归零就被删掉，真转的时候又要重编 */
+let _pmWarm=null, _pmWarmDone=false;
+function pmremWarm(done){
+  if(_pmWarmDone || !three){ done(); return; }
+  const R=three.renderer;
+  const s1=()=>{
+    if(!three || three.camMode!=='fp' || three.photo){ three && (three._mirPending=true); return; }
+    try{ if(!_pmWarm) _pmWarm=new THREE.PMREMGenerator(R); _pmWarm.compileCubemapShader(); }catch(e){ console.warn(e); }
+    setTimeout(s2, 16);
+  };
+  const s2=()=>{
+    if(!three || three.camMode!=='fp' || three.photo){ three && (three._mirPending=true); return; }
+    const rt=new THREE.WebGLCubeRenderTarget(128, {generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, magFilter:THREE.LinearFilter});
+    try{ _pmWarm.fromCubemap(rt.texture).dispose(); _pmWarmDone=true; }catch(e){ console.warn(e); }
+    finally{ rt.dispose(); }
+    setTimeout(done, 16);
+  };
+  setTimeout(s1, 16);
+}
+/* 烘焙只是把 6 个面的绘制命令排进 GPU 队列（主线程上 5ms），真正的 GPU 时间会算到下一个要同步等 GPU 的调用头上
+   （编 program 时查链接状态就是）—— 先用栅栏等 GPU 把这批画完（不阻塞地轮询，最多 1.5s；SwiftShader 的栅栏不一定 signal），再接着编 */
+function gpuIdleThen(fn){
+  if(!three){ return; }
+  const gl=three.renderer.getContext();
+  let f=null; try{ f=gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null; gl.flush(); }catch(e){ f=null; }
+  let n=0;
+  const poll=()=>{
+    let ok=!f;
+    if(f){ try{ const r=gl.clientWaitSync(f, n===0 ? gl.SYNC_FLUSH_COMMANDS_BIT : 0, 0); ok = r===gl.ALREADY_SIGNALED || r===gl.CONDITION_SATISFIED || r===gl.WAIT_FAILED; }catch(e){ ok=true; } }
+    if(ok || ++n>50){ if(f){ try{ gl.deleteSync(f); }catch(e){} } setTimeout(fn, 16); return; }
+    setTimeout(poll, 30);
+  };
+  setTimeout(poll, 30);
+}
+/* 烘好之后：镜面材质换成了立方体贴图，第一次画它时要编一个 program（cubeUV 的 define 跟着贴图尺寸走）——空闲时一面一批编好 */
+function mirrorWarmMain(){
+  if(!three) return;
+  const list=(three.mirrors||[]).concat(furnMirrorMeshes()).filter(m=>m.material && m.material.envMap);
+  if(!list.length) return;
+  const R=three.renderer; let cur=null; const proxy=Object.create(three.scene); proxy.traverse=function(cb){ if(cur) cb(cur); };
+  let i=0;
+  const step=()=>{
+    if(!three || i>=list.length || three.photo) return;
+    cur=list[i++]; try{ R.compile(proxy, three.cam); }catch(e){ console.warn(e); } finally{ cur=null; }
+    if(i<list.length) setTimeout(step, 16);
+  };
+  setTimeout(step, 16);
+}
+/* 分批编好「烘镜子那一套」program：立方体贴图是渲染目标（线性输出）+ 不做色调映射（CubeCamera.update 的口径）。
+   three r147 没有异步编译，renderer.compile 一次编完整个场景（Metal 冷缓存下几秒）；这里每批只编一两件东西的 program
+   （≈ 一个 program 的时长，不冻页面），批与批之间让出主线程。切走 / 光追开始 = 停下，回来再接着编（编过的有缓存） */
+let _mirRT8 = null;
+function mirrorPrecompile(done){
+  const R=three.renderer, scene=three.scene;
+  const skip=new Set((three.mirrors||[]).concat(furnMirrorMeshes()));   // 烘的时候镜子自己是藏起来的
+  const objs=[];
+  scene.traverseVisible(o=>{ if(o.material && !skip.has(o) && (o.isMesh || o.isLine || o.isPoints)) objs.push(o); });
+  if(!_mirRT8) _mirRT8=new THREE.WebGLCubeRenderTarget(8);
+  const cam=new THREE.PerspectiveCamera(90, 1, 0.2, 220);
+  /* renderer.compile 会遍历整个场景：给它一个只走一件东西的「场景」（原型就是真场景：灯、环境贴图、雾都一样 → program 的键一样） */
+  let cur=null; const proxy=Object.create(scene); proxy.traverse=function(cb){ if(cur) cb(cur); };
+  const job={cancel:false}; three._mirJob=job;
+  let i=0;
+  const step=()=>{
+    if(job.cancel || !three || three._mirJob!==job) return;
+    if(three.camMode!=='fp' || !is3D() || three.photo){ three._mirJob=null; three._mirPending=true; return; }
+    const t0=performance.now(), prevRT=R.getRenderTarget(), prevTM=R.toneMapping;
+    R.setRenderTarget(_mirRT8, 0); R.toneMapping=THREE.NoToneMapping;
+    try{ while(i<objs.length){ cur=objs[i++]; R.compile(proxy, cam); if(performance.now()-t0>24) break; } }
+    catch(e){ console.warn(e); i=objs.length; }
+    finally{ cur=null; R.setRenderTarget(prevRT); R.toneMapping=prevTM; }
+    if(i<objs.length) setTimeout(step, 16);
+    else { three._mirJob=null; done(); }
+  };
+  step();
 }
 /* 轮㉞：镜子里看见的是「烘的那一刻」的房间 —— 哪几层显示着、娃娃屋还是室内（背景 / 灯光两套）、昼夜、开没开灯。
    这些一变就要重烘：以前只在静态重建 / 家具镜子挪动时烘，停在一层看娃娃屋时烘的二层镜子里一面墙都没有（二层藏着），
@@ -12575,8 +12806,8 @@ function mirrorCtxSig(){
   return [three.camMode, !!three.night, three.lightsOn!==false, three.preset||'', lv].join('|');
 }
 function mirrorCtxCheck(){
-  if(!three || three._mirCtxBaked==null || three._mirCtxBaked===mirrorCtxSig()) return;   // 还没烘过（首次由静态重建烘）/ 没变
-  if((three.mirrors && three.mirrors.length) || furnMirrorMeshes().length) scheduleMirrorBake();
+  if(!three || (!three._mirPending && three._mirCtxBaked===mirrorCtxSig())) return;   // 没变
+  if((three.mirrors && three.mirrors.length) || furnMirrorMeshes().length) scheduleMirrorBake();   // 俯瞰里只记一笔，回室内再烘
 }
 /* 镜子的实景反射：给每面镜子在镜面前方烘一张立方体贴图当 envMap。
    平面镜用立方体贴图会有视差误差，但比"反射窗外城市全景"正确得多，
@@ -12592,6 +12823,7 @@ function installMirrorProbes(){
   const all = (three.mirrors || []).filter(shown).concat(furn);
   three._furnMirBaked = three._furnMirSig;
   three._mirCtxBaked = mirrorCtxSig();
+  three._mirPending = false; three._mirBakedOnce = true;
   if(!all.length) return;
   // 家具镜子的朝向 = 镜面 mesh 的局部 +z 转到世界系（含整件的 rot 与镜板后倾），每次烘都现算（可能刚被挪 / 转过）
   for(const m of furn){ const d=m.getWorldDirection(new THREE.Vector3()); m.userData.mirrorN=[d.x, 0, d.z]; }
@@ -12690,6 +12922,7 @@ function applyLightMode(){
     if(o.isMesh && o.material && o.material.userData && o.material.userData.emisBase!=null)
       o.material.emissiveIntensity = on ? o.material.userData.emisBase : 0.0;
   });
+  updateLightPool();   // S28e：池子里的灯跟着开关 / 视角走（俯瞰全灭）
   requestShadowUpdate();
   mirrorCtxCheck();   // 轮㉞：镜子里的房间是按烘那一刻的灯光烘的
 }
@@ -12707,7 +12940,9 @@ function applyBackdrop(){
   const fp = three.camMode==='fp';
   if(fp && three.panorama){
     three.scene.background = three.panorama;
-    three.scene.fog = new THREE.Fog(three.night?0x0b1018:0xb9cfe2, 130, 430);
+    /* S28-18 ①：室内不再开雾。雾的近界 130ft，室内几何根本进不了雾区（全景背景本来就不受雾影响）：开 / 不开雾 4 个方向逐像素比，
+       Metal 与 SwiftShader 都是 0 差异；可它让每种材质在室内都多编一份 program —— 第一次切室内冻 4–5 s 主要就是它 */
+    three.scene.fog = null;
     requestRender();
   } else {
     three.scene.background = new THREE.Color(three.night?0x0a0c11:0x141821);
@@ -12728,8 +12963,8 @@ function setDayNight(night){
   $('#dnDay').classList.toggle('on', !night);
   $('#dnNight').classList.toggle('on', night);
 }
-/* 环境预设（持久化到 DOC.env.preset）：全景 + 环境色温一起换（雾色不随预设：
-   雾的近/远界是 130/430ft，室内几何根本进不了雾区，背景全景也不受雾影响） */
+/* 环境预设（持久化到 DOC.env.preset）：全景 + 环境色温一起换（S28-18 ① 起室内不开雾：
+   雾的近/远界原是 130/430ft，室内几何根本进不了雾区，背景全景也不受雾影响） */
 function setPreset(p){
   if(!three) return;
   if(three.photo){ photoBusy('窗外景'); return; }
@@ -12749,28 +12984,87 @@ function buildStatic3D(){
     disposeOwned(three.staticGroup);
     three.scene.remove(three.staticGroup);
   }
-  const root = new THREE.Group();
-  three.scene.add(root); three.staticGroup = root;
-  three.mirrors = [];              // 每次重建静态构件都要重新收集镜面
-  three.levelGroups = new Map();
-  /* S17（ADR-0007）：单层文档照原样建（root 就是那一个组，行为与以前一致）；
-     多层文档每层一个组放在自己的标高上，在 withLevel() 里临时切到那一层建（try/finally 切回来）。
-     上一层楼板在下一层楼梯处开洞；每层各自按材质合并（合并按组内坐标，层的高度偏移不丢）。 */
-  if(!hasLevelsNow()) buildLevelStatic(root, null, [], true);
-  else {
-    const lvs=LV.sortedLevels(DOC);
-    for(const lv of lvs){
-      const g=new THREE.Group(); g.position.y=lv.elev; g.userData.level=lv.id;
-      root.add(g); three.levelGroups.set(lv.id, g);
-      const holes=stairHolesFor(lv.id);
-      withLevel(lv.id, ()=>buildLevelStatic(g, lv, holes, lv.id===lvs[0].id));
-    }
-  }
+  const b = buildStaticTree();
+  three.scene.add(b.root); three.staticGroup = b.root;
+  three.mirrors = b.mirrors;       // 每次重建静态构件都要重新收集镜面
+  three.levelGroups = b.levelGroups;
   applyLevelVisibility();
   requestShadowUpdate();
   applyBackdrop();   // 雾与背景由视角模式统一决定
-  // 反射要等家具也进场了才有意义，推迟到本轮同步任务跑完
-  setTimeout(()=>{ try{ installMirrorProbes(); }catch(e){ console.warn(e); } }, 0);
+  /* 新的镜面还没有反射：S28-18 ② 起只在室内烘（俯瞰记一笔，进室内后空闲时烘）；反射要等家具也进场了才有意义，推迟到本轮同步任务之后 */
+  three._mirPending = true;
+  if(three.camMode==='fp' && is3D()) scheduleMirrorBake(three._mirBakedOnce ? 0 : 250);
+}
+/* 把静态场景建成一棵还没挂进场景的树：{root, mirrors, levelGroups}（S28-51 的材质预览要先建出来、再和现有的那棵逐节点对）。
+   S17（ADR-0007）：单层文档照原样建（root 就是那一个组，行为与以前一致）；
+   多层文档每层一个组放在自己的标高上，在 withLevel() 里临时切到那一层建（try/finally 切回来）。
+   上一层楼板在下一层楼梯处开洞；每层各自按材质合并（合并按组内坐标，层的高度偏移不丢）。 */
+function buildStaticTree(){
+  const keepM=three.mirrors, keepL=three.levelGroups;
+  three.mirrors = []; three.levelGroups = new Map();   // 建的过程往这两个里收（镜面、楼层组）
+  const root = new THREE.Group();
+  try{
+    if(!hasLevelsNow()) buildLevelStatic(root, null, [], true);
+    else {
+      const lvs=LV.sortedLevels(DOC);
+      for(const lv of lvs){
+        const g=new THREE.Group(); g.position.y=lv.elev; g.userData.level=lv.id;
+        root.add(g); three.levelGroups.set(lv.id, g);
+        const holes=stairHolesFor(lv.id);
+        withLevel(lv.id, ()=>buildLevelStatic(g, lv, holes, lv.id===lvs[0].id));
+      }
+    }
+    return {root, mirrors:three.mirrors, levelGroups:three.levelGroups};
+  } finally { three.mirrors=keepM; three.levelGroups=keepL; }
+}
+/* S28-51：只换材质的预览。照常把静态场景再建一棵（同一个函数，结果一定对），但不换上去：新旧两棵逐节点对 ——
+   结构一样（类型 / 变换 / 投影标志 / 几何的属性与顶点数都一样）就只把新材质搬到旧 mesh 上，顶点数据变了（铺法改了 UV）就地拷进旧几何；
+   对不上（多了 / 少了 mesh）才整棵换掉。旧 mesh、旧几何都不动 = 不重新上传 GPU、不重算阴影、镜子不重烘（预览只是暂时的，确定时走正常重建）。
+   镜面本身不换材质（它的材质上挂着烘好的立方体贴图）。返回 'swap' | 'full' */
+function staticPreviewSwap(){
+  const old=three.staticGroup, b=buildStaticTree();
+  const A=[], B=[];
+  old.traverse(o=>{ if(o!==old) A.push(o); }); b.root.traverse(o=>{ if(o!==b.root) B.push(o); });
+  const udKey=o=>{ const u=o.userData||{}; let k=''; for(const n of Object.keys(u).sort()) if(n!=='mirrorEnv' && n!=='mirrorN') k+=n+'='+(typeof u[n]==='object' ? JSON.stringify(u[n]) : u[n])+';'; return k; };
+  const attrSame=(ga, gb)=>{
+    if(!ga || !gb) return ga===gb;
+    const ka=Object.keys(ga.attributes).sort().join(), kb=Object.keys(gb.attributes).sort().join(); if(ka!==kb) return false;
+    for(const k of Object.keys(ga.attributes)){ const a=ga.attributes[k], c=gb.attributes[k]; if(a.itemSize!==c.itemSize || a.count!==c.count || a.array.length!==c.array.length) return false; }
+    if(!!ga.index!==!!gb.index) return false; if(ga.index && ga.index.array.length!==gb.index.array.length) return false;
+    if(ga.groups.length!==gb.groups.length) return false;
+    return true; };
+  let same = A.length===B.length;
+  for(let i=0; same && i<A.length; i++){
+    const o=A[i], n=B[i];
+    same = o.type===n.type && o.children.length===n.children.length && (o.visible===n.visible || o.userData.level!=null /* 楼层组的显隐归 applyLevelVisibility 管（新建的树还没套） */) && o.castShadow===n.castShadow && o.receiveShadow===n.receiveShadow
+      && o.renderOrder===n.renderOrder && o.position.equals(n.position) && o.quaternion.equals(n.quaternion) && o.scale.equals(n.scale)
+      && udKey(o)===udKey(n) && attrSame(o.geometry, n.geometry) && Array.isArray(o.material)===Array.isArray(n.material);
+  }
+  if(!same){
+    disposeOwned(old); three.scene.remove(old);
+    three.scene.add(b.root); three.staticGroup=b.root; three.mirrors=b.mirrors; three.levelGroups=b.levelGroups;
+    applyLevelVisibility(); requestShadowUpdate();
+    three._mirPending=true; if(three.camMode==='fp') scheduleMirrorBake(400);   // 换了一整棵：新镜面没有反射，室内照常（防抖）补烘
+    geoDirty3D=false; requestRender();
+    return 'full';
+  }
+  const mirrors=new Set(three.mirrors||[]); let moved=false;
+  for(let i=0;i<A.length;i++){
+    const o=A[i], n=B[i];
+    if(n.material && !mirrors.has(o) && o.material!==n.material) o.material=n.material;
+    const ga=o.geometry, gb=n.geometry; if(!ga || !gb || ga===gb) continue;
+    let mv=false;
+    for(const k of Object.keys(ga.attributes)){
+      const a=ga.attributes[k].array, c=gb.attributes[k].array; let diff=false;
+      for(let j=0;j<a.length;j++) if(a[j]!==c[j]){ diff=true; break; }
+      if(diff){ a.set(c); ga.attributes[k].needsUpdate=true; if(k==='position') mv=true; }
+    }
+    if(ga.index){ const a=ga.index.array, c=gb.index.array; let diff=false; for(let j=0;j<a.length;j++) if(a[j]!==c[j]){ diff=true; break; } if(diff){ a.set(c); ga.index.needsUpdate=true; } }
+    if(mv){ ga.computeBoundingSphere(); if(ga.boundingBox) ga.computeBoundingBox(); moved=true; }
+  }
+  if(moved) requestShadowUpdate();
+  geoDirty3D=false; requestRender();
+  return 'swap';
 }
 /* S21 + S26b：墙面的 3D —— roomPaintRuns 的每一段 × 每个高度区间 = 一块竖直的面；按「这面墙最后是什么」分组成几个 mesh：
    涂料（颜色按 sRGB 解：用户挑的是色卡）· 墙纸（贴图）· 墙砖（贴图，只铺在高度区间里；砖以上露出墙面那一层）。
@@ -12935,6 +13229,23 @@ function addMuntins(scene, s, y0, y1, kind, mat){
 function frameMatFor(col){ const m=new THREE.MeshStandardMaterial({color:new THREE.Color(col), roughness:.4, metalness:.5}); m.userData.noTex=true; return m; }
 /* 一层的静态构件（墙 / 门窗 / 地板 / 天花 / 洁具 / 台面 / 点位 / 楼梯 …）建进 scene 这个组。
    holes = 上一层楼板要开的洞（下一层楼梯的占地凸包）；lowest = 最底那层（地面，不建楼板厚度）。 */
+/* 白漆门的漆面贴图：S28-17 起模块级缓存一张（以前每次静态重建都新建一张 256² 的 CanvasTexture + 一次 GPU 法线读回）。
+   随机数状态照旧推进到「刚画完这张」的位置（后面的贴图各自播种，这一步只是保险：与每次都现画时逐位一致） */
+let _doorPaint=null, _doorPaintRS=0;
+function doorPaintTex(){
+  if(_doorPaint){ _rs=_doorPaintRS; return _doorPaint; }
+  srand(1008);                       // 白漆门：细腻漆面质感（非纯平）
+  const N=256,c=document.createElement('canvas'); c.width=N;c.height=N;
+  const g=c.getContext('2d'); g.fillStyle='#ffffff'; g.fillRect(0,0,N,N);
+  for(let i=0;i<5200;i++){ const v=rnd01()<0.5?236:255;
+    g.fillStyle=`rgba(${v},${v},${v},.5)`; g.fillRect(rnd01()*N,rnd01()*N,1,1); }
+  for(let i=0;i<26;i++){ g.strokeStyle=`rgba(214,210,204,${0.05+rnd01()*0.06})`;
+    g.lineWidth=0.6+rnd01(); const y=rnd01()*N;
+    g.beginPath(); g.moveTo(0,y); g.bezierCurveTo(N*.3,y+2,N*.7,y-2,N,y); g.stroke(); }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.repeat.set(1.6,3.2); t.encoding=THREE.sRGBEncoding;
+  _doorPaint=t; _doorPaintRS=_rs; return t;
+}
 function buildLevelStatic(scene, lv, holes, lowest){
   const matWall = new THREE.MeshPhysicalMaterial({color:0xd8d5d0, roughness:1.0,
     specularIntensity:.05, envMapIntensity:.10});   // 哑光乳胶漆：几乎不反光
@@ -13385,18 +13696,7 @@ function buildLevelStatic(scene, lv, holes, lowest){
     }
   }
   // 门扇 3D：北美常见白色平板门（含杆式把手/合页/门套线）；入户门深木色
-  const doorPaint = (()=>{
-    srand(1008);                       // 白漆门：细腻漆面质感（非纯平）
-    const N=256,c=document.createElement('canvas'); c.width=N;c.height=N;
-    const g=c.getContext('2d'); g.fillStyle='#ffffff'; g.fillRect(0,0,N,N);
-    for(let i=0;i<5200;i++){ const v=rnd01()<0.5?236:255;
-      g.fillStyle=`rgba(${v},${v},${v},.5)`; g.fillRect(rnd01()*N,rnd01()*N,1,1); }
-    for(let i=0;i<26;i++){ g.strokeStyle=`rgba(214,210,204,${0.05+rnd01()*0.06})`;
-      g.lineWidth=0.6+rnd01(); const y=rnd01()*N;
-      g.beginPath(); g.moveTo(0,y); g.bezierCurveTo(N*.3,y+2,N*.7,y-2,N,y); g.stroke(); }
-    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    t.repeat.set(1.6,3.2); t.encoding=THREE.sRGBEncoding; return t;
-  })();
+  const doorPaint = doorPaintTex();
   const matDoorW = new THREE.MeshPhysicalMaterial({map:doorPaint, normalMap:normalFromTexture(doorPaint,0.35),
     color:0xe8e5e0, roughness:.62, clearcoat:.22, clearcoatRoughness:.42, specularIntensity:.35, envMapIntensity:.22});
   const woodDoorTex = woodSpecies('walnut');
@@ -14111,8 +14411,10 @@ function ptLights(){
   const out = [];
   const p = new THREE.Vector3(), tp = new THREE.Vector3();
   three.scene.traverse(o=>{
-    if(!o.isLight || !o.visible || !(o.intensity > 0)) return;
-    let q=o, vis=true; while(q){ if(!q.visible){vis=false;break;} q=q.parent; }
+    /* S28e：灯具模型里的灯不进栅格化（visible=false，见光源池），光追照样全部要；池子里的灯只是最近几盏的副本，不重复算 */
+    if(!o.isLight || o.userData.pool || !(o.intensity > 0)) return;
+    if(!o.visible && !o.userData.lampSrc) return;
+    let q=o.userData.lampSrc ? o.parent : o, vis=true; while(q){ if(!q.visible){vis=false;break;} q=q.parent; }
     if(!vis) return;
     o.updateMatrixWorld(true);
     p.setFromMatrixPosition(o.matrixWorld);
@@ -15802,6 +16104,7 @@ function rboxGeo(w,h,d,r,seg){
     {depth:Math.max(0.004,d-2*r), bevelEnabled:true, bevelSize:r, bevelThickness:r,
      bevelSegments:(seg||3), curveSegments:8, steps:1});
   geo.center(); geo.computeVertexNormals();
+  geo.userData.shared = true;   // S28-17：缓存里的几何被多件家具共用，丢弃某一件时不许释放（disposeOwned 认这个标记）
   _rboxCache[key]=geo; return geo;
 }
 /* =====================================================================
@@ -23443,13 +23746,16 @@ function mergeByMaterial(root, minMeshes){
   }
   return root;
 }
-/* 只释放本组自有的几何；材质与贴图是共享的，释放会导致反复重传 GPU */
+/* 释放丢弃的子树里的几何；材质与贴图是共享的，释放会导致反复重传 GPU。
+   S28-17：以前只释放打了 mergedOwned / owned 标记的几何 —— 合并时单成员的分桶、透明件、建模函数自己建的几何都留在显存里
+   （示例户型每次静态重建漏 12 个，3D 里增删 / 改色家具 20 次几何数 163 → 237）。现在反过来：默认全释放，
+   只有被多处共用的缓存几何（圆角盒 rboxGeo）打 userData.shared 跳过 */
 function disposeOwned(root){
   root.traverse(o=>{
     // 镜子烘的立方体贴图是 GPU 显存、不跟几何走：镜子 mesh 被丢弃时一起释放（原先每次静态重建都漏一张）
     if(o.isMesh && o.userData.mirrorEnv){ o.userData.mirrorEnv.dispose(); o.userData.mirrorEnv=null; }
-    if(o.isMesh && o.geometry && o.userData.mergedOwned) o.geometry.dispose();
-    else if(o.isMesh && o.geometry && o.geometry.userData && o.geometry.userData.owned) o.geometry.dispose();
+    const g=o.geometry;
+    if(g && (o.isMesh || o.isLine || o.isPoints) && !(g.userData && g.userData.shared)) g.dispose();
   });
 }
 function modelCtx(g, spec, col, col2, matlib, it){
@@ -23703,8 +24009,8 @@ function furn3D(it, spec){
       // 家用灯具是漫射光源，不是舞台聚光：主体一律用点光（全向泛光），
       // 只有嵌入式筒灯额外叠一盏"宽角+高半影"的下照光模拟灯杯，且仍保留大量泛光。
       const L=new THREE.PointLight(lc, lm*0.72/(4*Math.PI), dist, 2);
-      L.position.set(0,y,0); L.castShadow=!!spec.shadow;
-      L.userData.baseI=L.intensity; g.add(L);
+      L.position.set(0,y,0);
+      L.userData.baseI=L.intensity; L.userData.shadowOK=1; g.add(L);   // S28e：投不投影由光源池定（离相机最近、本来就该投影的那几盏）
       if(ang){
         const wide=Math.min(1.30, ang);                    // ≥75°，接近家用筒灯的宽配光
         const cd=lm*0.28/(2*Math.PI*(1-Math.cos(wide)));
@@ -24184,7 +24490,6 @@ function sync3D(){
   if(!three) return;
   if(!three.furnMap) three.furnMap=new Map();
   const map=three.furnMap, alive=new Set();
-  let lightBudget=6;                       // 只给前几盏灯开阴影，避免帧率崩塌
   let changed=0;
   for(const it of state.items){
     const base=itemSpec(it);
@@ -24196,8 +24501,7 @@ function sync3D(){
       rec.g.position.set(it.x, levelElev(itemLevel(it))+itemZ(it), it.y); rec.g.rotation.y = -(it.rot||0)*Math.PI/180;
       alive.add(it.uid); continue;
     }
-    let spec=base, shadow=false;
-    if(isLight(base) && lightBudget>0){ shadow=true; spec=Object.assign({},base,{shadow:true}); lightBudget--; }
+    const spec=base, shadow=false;   // S28e：灯具不再按「前 6 盏」开阴影 —— 谁投影由光源池按离相机远近定
     alive.add(it.uid);
     // S17：签名带上它那一层的层高（吸顶灯 / 筒灯 / 吊灯按层高建模；改层高后必须重建，不能只挪位姿）
     const lvIt = hasLevelsNow() ? levelById(itemLevel(it)) : null, ceilIt = lvIt ? LV.levelCeil(DOC, lvIt) : CEIL_H;
@@ -24215,6 +24519,7 @@ function sync3D(){
       const c0=CEIL_H, lvI=levelById(itemLevel(it)); CEIL_H = lvI ? LV.levelCeil(DOC, lvI) : c0;
       try{ g=furn3D(it,spec); } finally{ CEIL_H=c0; }
     } else g=furn3D(it,spec);
+    markLampSources(g);   // S28e：灯只当光源描述（光源池 / 光追读它）
     g.position.y = levelElev(itemLevel(it)) + (isLight(base)?0:itemZ(it));   // S19：离地
     three.furnGroup.add(g);
     map.set(it.uid, {g, sig});
@@ -24226,6 +24531,7 @@ function sync3D(){
   }
   applyLevelVisibility();                              // S17：别的楼层的家具跟着楼层显隐
   if(changed) applyLightMode();                        // 只有增删/换件才需要重算照明
+  else updateLightPool();                              // S28e：只挪了家具：灯跟着挪，池子跟着重排
   requestShadowUpdate();
   if(changed) sceneBudgetCheck();                      // 场景预算：只在几何真变了时量（纯移动不量）
   // S19b：家具镜子的位姿指纹变了（增删 / 挪 / 转 / 换层 / 离地）→ 防抖重烘反射
@@ -24728,6 +25034,7 @@ $('#totals').setAttribute('role','button'); $('#totals').tabIndex=0;
 function openListFromChip(){ if(CALIB) return; const p=panelState(); if(p.prHid){ $('#propsTab') && $('#propsTab').click(); } showPropsTab('list'); const f=$('#plFoot'); if(f){ f.classList.remove('flash'); void f.offsetWidth; f.classList.add('flash'); } }
 $('#totals').addEventListener('click', openListFromChip);
 $('#totals').addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); openListFromChip(); } });
+var _totKey = '';
 function updateTotals(){
   const cur = curNow();
   let sum=0, buy=0, fixed=0, approx=0, unknown=0, na=0, variant=0, ghost=0;
@@ -24748,12 +25055,19 @@ function updateTotals(){
   if(fixed)   tail.push(`${fixed} 件房子自带的灯不计价`);
   if(ghost)   tail.push(`${ghost} 件目录里没有（不计价）`);
   /* F4（X32）：芯片 = 「清单 N 件 · 合计约 US$x ›」，可点 → 清单标签；尾巴说明移到悬停提示与清单底部（不再把芯片撑宽、盖住提示行） */
-  $('#totals').innerHTML = `清单 ${buy} 件 · 合计约 <b>${approx?'≈':''}${fmtMoney(sum, cur)}</b>` + (CALIB ? '' : ' ›');
-  $('#totals').title = (tail.length ? tail.join('、')+' · ' : '') + '点开清单';
-  { const ps=$('#plSum'); if(ps) ps.innerHTML = '合计约 <b>'+(approx?'≈':'')+fmtMoney(sum, cur)+'</b>';
-    const pn=$('#plSumNote'); if(pn) pn.textContent = (tail.length ? tail.join('、')+'。' : '')+'币种和汇率在 ⚙ 设置里换。';
-    plFootSync(buy);
-    const st=$('#stage'), tt=$('#totals'); if(st && tt) st.style.setProperty('--totW', (tt.offsetWidth||200)+'px'); }
+  const totHTML = `清单 ${buy} 件 · 合计约 <b>${approx?'≈':''}${fmtMoney(sum, cur)}</b>` + (CALIB ? '' : ' ›');
+  const totTitle = (tail.length ? tail.join('、')+' · ' : '') + '点开清单';
+  /* S28-50：拖家具时每个 pointermove 都会走到这里，而合计没变：内容一字不差就不重写、也不读 offsetWidth（每次读都是一次强制布局） */
+  const totKey = totHTML+'\n'+totTitle+'\n'+buy;
+  if(totKey !== _totKey || $('#totals').innerHTML === ''){
+    _totKey = totKey;
+    $('#totals').innerHTML = totHTML;
+    $('#totals').title = totTitle;
+    { const ps=$('#plSum'); if(ps) ps.innerHTML = '合计约 <b>'+(approx?'≈':'')+fmtMoney(sum, cur)+'</b>';
+      const pn=$('#plSumNote'); if(pn) pn.textContent = (tail.length ? tail.join('、')+'。' : '')+'币种和汇率在 ⚙ 设置里换。';
+      const st=$('#stage'), tt=$('#totals'); if(st && tt) st.style.setProperty('--totW', (tt.offsetWidth||200)+'px'); }
+  }
+  plFootSync(buy);
   /* S24c：方案面板开着 → 当前那一行跟着变（拖动时每帧都走这里：只改这一行）；换了币种 / 汇率 → 每一行都要重算 */
   if($('#layPanel').style.display!=='none'){
     if(_layStatsKey !== cur+'|'+fxRate()) layoutBarUI();
@@ -25496,7 +25810,7 @@ function setView(v){
   $('#btnFP').classList.toggle('on', fp);
   $('#svg2d').style.display = v==='2d'?'block':'none';
   $('#c3d').style.display = in3?'block':'none';
-  if(v==='2d') labelScaleUI();   // S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次
+  if(v==='2d'){ if(_2dStale) build2D(); labelScaleUI(); }   // S28-36：2D 藏着时量不到屏幕尺寸，回来时补一次；S28-51：藏着时跳过的材质预览重画补上
   $('#hint').innerHTML = v==='2d'
     ? '<span class="h1">拖 = 移动 · R = 转 15° · '+modKey()+'D = 复制 · Delete = 删除 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
     : (fp ? '<span class="h1">拖 = 转头 · 双击地面 = 走过去 · WASD = 走 · 2 = 回俯瞰</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>'
@@ -25525,6 +25839,7 @@ function setView(v){
         geoDirty3D=false; sync3D();
         if(fp && pendingFP){ const q=pendingFP; pendingFP=null; fpJumpTo(q[0], q[1]); }
         else setCamMode(fp ? 'fp' : 'doll');
+        if(wallEdit.on && wallEdit.area==='deco') scheduleSchemeWarm();   // S28e：首次进 3D 时 editModeViewUI 还没有 three
         if(ptLookOutPending){ ptLookOutPending=false; if(fp) fpFaceLongest(); }
       }catch(e){ console.error(e); $('#loadTxt').textContent='3D 场景生成失败：'+e.message; }
       setTimeout(hide3DLoading, 80);
@@ -25722,6 +26037,7 @@ function editModeViewUI(){
   if(on && in3 && wallEdit.area==='deco'){ try{ if(STORE.get('md_pick3dTip')!=='1'){ STORE.set('md_pick3dTip','1'); setTimeout(()=>toast('现在在 3D 里也能直接点地面、墙、天花来换材质', 4200), 0); } }catch(e){} }
   { const dl=$('#decoLbl'); if(dl) dl.textContent = in3 ? '在 3D 里单击地面 / 墙 / 洁具 / 门窗 = 选中 · 拖 = 转视角' : '点地板选房间 · 点门窗选门窗 · 改完 3D 里当场看'; }   // S27a
   if(typeof pick3DHiSync==='function' && three) pick3DHiSync();   // S27a：进出 3D / 装修时描边跟着清
+  if(on && in3 && wallEdit.area==='deco' && three) scheduleSchemeWarm();   // S28e：空闲时把整屋配色要用的 program 先编好
 }
 $('#mnStay').onclick=()=>{ $('#mnStay').blur(); _modeNoteStay=true; editModeViewUI(); };
 $('#mnGo2d').onclick=()=>{ $('#mnGo2d').blur(); setView('2d'); };
@@ -26370,9 +26686,12 @@ function matUsed(kind){
   return [...m.entries()].filter(([k,n])=>k && n>0).sort((a,b)=>b[1]-a[1]).slice(0,8);
 }
 /* 预览：只改内存里的文档、重画 2D / 3D，不存档、不进撤销 */
+/* S28-51：预览走快路径 —— 平面图藏着（3D 里）不重画、只记一笔；3D 在场时当场把新材质换到现有的 mesh 上（staticPreviewSwap：
+   几何不重建、镜子不重烘、不等 schedule3DRebuild 那 40ms）。以前每次悬停都整张重画 2D（藏着也画）+ 整个静态场景重建 + 重烘镜子 */
 function matPreviewRedraw(){
-  build2D(); if(wallEdit.on) drawWallEdit();
-  geoDirty3D=true; if(typeof is3D==='function' && is3D()) schedule3DRebuild();
+  if(state.view==='2d'){ build2D(); if(wallEdit.on) drawWallEdit(); } else _2dStale=true;
+  if(typeof is3D==='function' && is3D() && three && three.staticGroup && !three.photo && !_3dGeoTimer && !geoDirty3D){ staticPreviewSwap(); }
+  else { geoDirty3D=true; if(typeof is3D==='function' && is3D()) schedule3DRebuild(); }
   if(typeof pick3DHiSync==='function' && three) pick3DHiSync();   // S27a：预览中选中高亮换蓝
 }
 /* ---------- 槽位 ---------- */
@@ -26447,6 +26766,7 @@ function mpOpen(slot, rowEl){
   if(!slot) return;
   if(MP.slot) mpUnpreview();
   mpStamp(slot);
+  if(slot.key==='scheme') schemePrewarm();   // S28-51：房间范围先认好，悬停时不再泛洪
   const same = MP.slot && MP.slot.key===slot.key && MP.row===rowEl && MP.slot._tid===slot._tid;
   MP.slot=slot; MP.row=rowEl||null;
   if(!same){ MP.orig=slot.get(); MP.tab=slot.tabs[0][0]; MP.q=''; MP.tone.clear(); $('#mpSearch').value=''; MP.faceSlot=null; }
@@ -27855,6 +28175,50 @@ var SCHEMES=[
 ];
 var SCHEME_UI={sel:null, scope:'all', mode:'over'};
 function schemeById(id){ return SCHEMES.find(x=>x.id===id) || null; }
+/* S28e（research/18 §3.6）：3D 开着、在装修里时，空闲时把 6 套整屋配色各自要用到的 program 先编好 ——
+   以前第一次悬停一张配色卡要当场编 2–4 个新 program（墙砖带清漆、墙裙贴图、双面的踢脚线……Metal 冷缓存下冻 0.5–0.9 s）。
+   做法：在文档的一份副本上把方案套上（schemeSnap / schemeRestore 拿副本，schemePut 原样放回原来那批对象，与 docSansPreview 同一个口径），
+   照常建一棵静态树（不挂进场景），用 renderer.compile 一件一批地编；之后悬停用的是同一批 program。每份户型（+ 楼层）只做一次 */
+let _schemeWarm = {key:'', job:null, timer:0};
+function scheduleSchemeWarm(){
+  if(!three || CALIB) return;
+  const key=PLAN_ID+'|'+(DOC.level||'');
+  if(_schemeWarm.key===key || _schemeWarm.job) return;
+  clearTimeout(_schemeWarm.timer);
+  _schemeWarm.timer=setTimeout(()=>schemeWarmRun(key), 800);
+}
+function schemeWarmRun(key){
+  if(!three || !is3D() || three.photo || !wallEdit.on || wallEdit.area!=='deco' || (MP.prevSnap!==null)) return;
+  const R=three.renderer, job={cancel:false}; _schemeWarm.job=job;
+  const objs=[]; let si=0, oi=0, cur=null;
+  const proxy=Object.create(three.scene); proxy.traverse=function(cb){ if(cur) cb(cur); };
+  const seen=new Set();
+  const buildOne=(sc)=>{
+    const live=schemeHold(), snap=schemeSnap();
+    let tree=null;
+    try{ schemeRestore(snap); applyScheme(sc, 'all', 'over', false); tree=buildStaticTree(); }
+    catch(e){ tree=null; }
+    finally{ schemePut(live); _faceRunCache=null; }
+    if(tree) tree.root.traverse(o=>{ if(o.material && (o.isMesh||o.isLine||o.isPoints)){ const k=o.material.type+'|'+o.material.uuid; if(!seen.has(k)){ seen.add(k); objs.push(o); } } });
+  };
+  const step=()=>{
+    if(job.cancel || !three || !is3D() || three.photo){ _schemeWarm.job=null; return; }
+    const t0=performance.now();
+    try{
+      if(oi>=objs.length && si<SCHEMES.length){ buildOne(SCHEMES[si++]); }
+      while(oi<objs.length){ cur=objs[oi++]; R.compile(proxy, three.cam); cur=null; if(performance.now()-t0>24) break; }
+    }catch(e){ console.warn(e); }
+    cur=null;
+    if(oi<objs.length || si<SCHEMES.length) setTimeout(step, 16);
+    else { _schemeWarm.job=null; _schemeWarm.key=key; }
+  };
+  step();
+}
+/* S28-51：打开整屋配色时把「没识别范围的房间各是哪一块」先认好（regionAtCached 按栅格记住，墙一变自动作废）；多层整栋 = 每层各认一遍 */
+function schemePrewarm(){
+  const one=()=>{ for(const r of effRooms()) if(!r.poly && r.pos){ try{ regionAtCached(r.pos[0], r.pos[1]); }catch(e){} } };
+  try{ if(hasLevelsNow()) for(const l of LV.sortedLevels(DOC)) withLevel(l.id, one); else one(); }catch(e){}
+}
 function isBedroom(r){ return /卧|bed/i.test(String(r.label||'')); }
 function isWetRoom(r){ return /卫|浴|bath|toilet|洗手间/i.test(String(r.label||'')); }   // UX O01：卫生间用方案的砖地面 + 墙砖，不铺木地板
 /* 套用（dry=true 只数会改几项、不写）。返回 {rooms, doors, runs, items, accent}。
@@ -27883,7 +28247,7 @@ function applySchemeBody(sc, scope, mode, dry, tmp){
   // 全屋：整层地面；房间还没识别范围的，按标签点识别（墙面 / 踢脚线要用到范围）
   if(scope!=='room'){
     set(DOC, 'floorMat', sc.floor);
-    { let got=0; for(const r of effRooms()) if(!r.poly && r.pos){ try{ const res=roomRegionAt(r.pos[0], r.pos[1]); if(res.region && !res.leaked && roomForRegion(res.region)===r){ r.poly=res.region.poly.map(p=>[FT4(p[0]), FT4(p[1])]); got++; if(dry) tmp.push(r); } }catch(e){} }
+    { let got=0; for(const r of effRooms()) if(!r.poly && r.pos){ try{ const res=regionAtCached(r.pos[0], r.pos[1]); if(res.region && !res.leaked && roomForRegion(res.region)===r){ r.poly=res.region.poly.map(p=>[FT4(p[0]), FT4(p[1])]); got++; if(dry) tmp.push(r); } }catch(e){} }
       if(got) _faceRunCache=null; }   // QA：开放空间（客厅 + 厨房一块）只归第一个房间，不然用量算两遍
     const want = sc.lay ? {mat:sc.floor, lay:sc.lay} : null;   // 带铺法的方案：每个房间写一份（整层地面只有材质）
     for(const r of effRooms()){ if(!r.poly) continue;
@@ -28591,6 +28955,8 @@ function setCamMode(m){
     $('#hint').innerHTML='<span class="h1">左键拖 = 绕着看 · 右键拖 / WASD = 平移 · 拖家具 = 移动 · Shift+点 = 多选</span><span class="hsep"> · </span><span class="hk"><button type="button" class="keysLink">? 快捷键</button><a class="hintX" title="收起 / 展开这行提示（按 ? 照样能打开快捷键表）">×</a></span>';
   }
   applyBackdrop(); applyLightMode(); applyLevelVisibility();
+  updateLightPool(true);   // S28e：换视角 = 重新取最近的几盏（不走滞回）；俯瞰全灭
+  if(m==='fp' && is3D()) scheduleMirrorBake(250);   // S28-18 ②：镜子只在室内烘 —— 进来先出首帧，空闲时再分批编好 program、烘
   controls.update(); requestRender();
 }
 /* S28-06：俯瞰机位 = 当前层地板的包围盒 + 层高：从南边斜上方（约 49°）看，二分找最近的距离，使地板四角、墙顶四角都落在画布里
@@ -28667,6 +29033,7 @@ function walkTo(x,z){
   // 用定时器而非 rAF 驱动：页面无合成帧时 rAF 会被饿死，动画卡在原地
   anim.iv=setInterval(()=>{
     if(anim.cancel){ clearInterval(anim.iv); return; }
+    if(three.interact) three.interact();   // S28-19：走过去的途中同样降分辨率
     const t=Math.min(1,(performance.now()-t0)/dur);
     cam.position.lerpVectors(from, to, ease(t));
     cam.position.y=eyeY();
@@ -28769,7 +29136,9 @@ function groundAt(ev, y){
       else { it.x = (ev.shiftKey && tx===d3.x0) ? d3.x0 : Math.round(tx*100)/100; it.y = (ev.shiftKey && ty===d3.y0) ? d3.y0 : Math.round(ty*100)/100; }
       for(const o of d3.others){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); }
     }
-    drawFurniture();                               // 内部会 sync3D（增量，约 4ms）
+    /* S28-50：拖动中只挪 3D（增量 sync3D，150 件也就 2ms）。以前每个 pointermove 都 drawFurniture：藏着的 2D 平面图整层重画 +
+       碰撞 + 清单 + 合计（150 件一次 21.8ms，占了九成）。2D、清单、检视面板松手时补画一次 */
+    sync3D();
     ev.stopPropagation();
   }, true);
   const endDrag=ev=>{
@@ -28780,7 +29149,7 @@ function groundAt(ev, y){
       if(d3.shift){ selToggle(d3.uid); drawFurniture(); updateProps(); }
       else if(d3.inGroup){ selOnly(d3.uid); drawFurniture(); updateProps(); }
     }
-    if(d3.moved) save();
+    if(d3.moved){ drawFurniture(); save(); }       // 拖动中跳过的 2D / 清单 / 面板补上
     d3=null;
     try{ canvas.releasePointerCapture(ev.pointerId); }catch(_){}
   };
@@ -29133,6 +29502,7 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
     if(!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) return;
     if(three.camMode==='fp'){
       if(photoFrozen('走动')) return;
+      if(three.interact) three.interact();   // S28-19：滚轮走动也降分辨率（这里截住了事件，画布上那个降分辨率的监听收不到）
       three.cam.position.addScaledVector(fpForward(), e.ctrlKey ? -pinchDy(dy)*0.02 : -dy*0.0055);
       three.cam.position.y=eyeY();
       fpAim();
@@ -29157,14 +29527,18 @@ window.addEventListener('keydown', e=>{
 });
 window.addEventListener('keyup', e=>{ fpKeys[FP_CODE[e.code] || e.key.toLowerCase()]=false; fpKeys.shift=e.shiftKey; });
 window.addEventListener('blur', ()=>{ for(const k of Object.keys(fpKeys)) fpKeys[k]=false; });   // 切走窗口时松开的键收不到 keyup：别一直走
-function fpStep(){
+/* S28-19：走动速度按秒算（ft/s）—— 以前每帧固定 0.14 / 0.34ft，60fps 时就是这两个数（8.4 / 20.4 ft/s），帧率一掉人就走慢 */
+const FP_WALK = 8.4, FP_RUN = 20.4;
+function fpStep(dt){
   if(!three || three.camMode!=='fp') return;
   const any=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(k=>fpKeys[k]);
   if(!any) return;
+  if(!(dt>0)) return;
   const {cam}=three;
   const fwd=fpForward();
   const right=new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0,1,0)).normalize();
-  const sp=(fpKeys['shift']?0.34:0.14);
+  const sp=(fpKeys['shift']?FP_RUN:FP_WALK)*dt;
+  if(three.interact) three.interact();   // 走动期间降到 1× 像素比（静止 220ms 后恢复满分辨率）
   const mv=new THREE.Vector3();
   if(fpKeys['w']||fpKeys['arrowup'])    mv.addScaledVector(fwd, sp);
   if(fpKeys['s']||fpKeys['arrowdown'])  mv.addScaledVector(fwd,-sp);
