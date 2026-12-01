@@ -24751,6 +24751,67 @@ async function runPBTest() {
       } catch (e) {
         T('pb-s28e-r1-pool-current-level-only', false, 'EXC ' + e.message);
       }
+      /* 70.3 S28e 复核第 2 轮 R2-ADV-03：两层户型进过室内（烘过一次）以后，只是在 俯瞰 ↔ 室内 之间来回切 —— 俯瞰里不重烘、回到室内也不重烘。
+         俯瞰藏着当前层以上、室内全显：以前签名里整串比楼层显隐，每切一次俯瞰都算「变了」（俯瞰烘一次、回室内再烘一次，
+         还把室内烘的那张换成藏着二层、按俯瞰照明烘的） */
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        await tick();
+        const lvs3 = LV.sortedLevels(DOC),
+          lvA3 = lvs3[0].id;
+        if (curLevelId() !== lvA3) Q('#lvBtns button[data-lv="' + lvA3 + '"]').click();
+        await tick();
+        const fp70c = floorPts();
+        const X = Math.min(...fp70c.map((p) => p[0])),
+          Y = Math.min(...fp70c.map((p) => p[1]));
+        const keep70c = state.items.slice();
+        state.items = [{ uid: uidSeq++, ref: 'knapper', x: X + 4, y: Y + 3, rot: 0, lv: lvA3 }];
+        drawFurniture();
+        three.fpPos = new THREE.Vector3(X + 4, eyeY(), Y + 9);
+        three.fpDir = new THREE.Vector3(0, 0, -1);
+        setView('fp');
+        await wait3D(80);
+        await sleep70(300);
+        setCamMode('fp');
+        await sleep70(1500);
+        const once3 = three._mirBakedOnce === PLAN_ID && !three._mirPending && furnMirrorMeshes().length === 1;
+        const vis3 = [];
+        let nDoll = 0,
+          nFp = 0;
+        const imp3 = installMirrorProbes;
+        installMirrorProbes = function () {
+          if (three.camMode === 'fp') nFp++;
+          else nDoll++;
+          return imp3.apply(this, arguments);
+        };
+        try {
+          for (const v of ['doll', 'fp', 'doll', 'fp']) {
+            setView(v);
+            await wait3D(80);
+            await sleep70(900);
+            vis3.push([...three.levelGroups.values()].map((g) => (g.visible ? '+' : '-')).join(''));
+          }
+        } finally {
+          installMirrorProbes = imp3;
+        }
+        T(
+          'pb-s28e-r2-view-switch-no-rebake',
+          once3 && vis3.join() === '+-,++,+-,++' && nDoll === 0 && nFp === 0,
+          '室内烘过一次=' +
+            once3 +
+            ' · 俯瞰 / 室内 / 俯瞰 / 室内 楼层显隐 ' +
+            vis3.join(' ') +
+            ' · 之后俯瞰里烘 ' +
+            nDoll +
+            ' 次、室内烘 ' +
+            nFp +
+            ' 次'
+        );
+        state.items = keep70c;
+        drawFurniture();
+      } catch (e) {
+        T('pb-s28e-r2-view-switch-no-rebake', false, 'EXC ' + e.message);
+      }
       setView('2d');
       await tick();
       if (wallEdit.on) setWallEdit(false);

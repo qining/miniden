@@ -6580,6 +6580,460 @@ async function run3DTest() {
         );
       }
 
+      /* ===== e11 · S28e 复核第 2 轮（三位审查者的发现，先在修复之前的 178ae4c 上红）===== */
+      const shownM = () => (three.mirrors || []).filter((m) => effVis(m));
+      /* 一面镜子烘的立方体贴图 6 个面的平均亮度（读渲染目标本身，不经屏幕） */
+      const cubeMeans = (m) => {
+        const rt = m && m.userData.mirrorEnv;
+        if (!rt) return null;
+        const N = rt.width,
+          buf = new Uint8Array(N * N * 4),
+          out = [];
+        for (let f = 0; f < 6; f++) {
+          three.renderer.readRenderTargetPixels(rt, 0, 0, N, N, buf, f);
+          let s = 0;
+          for (let i = 0; i < buf.length; i += 4) s += buf[i] + buf[i + 1] + buf[i + 2];
+          out.push(s / (N * N * 3));
+        }
+        return out;
+      };
+      /* 现在挂着的那张 vs 当场重烘的那张：各面平均亮度的最大差（镜子都比，取最大） */
+      const staleVsFresh = () => {
+        const A = shownM().map(cubeMeans);
+        installMirrorProbes();
+        const B = shownM().map(cubeMeans);
+        let g = 0;
+        for (let i = 0; i < Math.max(A.length, B.length); i++) {
+          if (!A[i] || !B[i]) return Infinity;
+          for (let f = 0; f < 6; f++) g = Math.max(g, Math.abs(A[i][f] - B[i][f]));
+        }
+        return A.length ? g : Infinity;
+      };
+
+      /* r2a · R2-01 / R2-02：室内确定一个墙色、紧接着悬停另一个色（预览中），之后移开（预览还原）——
+         镜子里必须是确定的那个色：预览期间一次都不烘（以前烘焙落在预览里，把预览的色烘进镜子，还原之后没人再烘），
+         确定之后先排的那次立即烘（0ms，以前被同一轮里 mirrorCtxCheck 的缺省 400ms 推后 = 正好撞进预览）；
+         另一种顺序：确定之后、重建之前就开始悬停（重建落在预览里）—— 等预览收起再烘。
+         再确定一次：重建出来的新镜面当场就挂着旧镜面烘好的那张（不退回窗外全景），100ms 内已经重烘 */
+      {
+        state.items = [];
+        drawFurniture();
+        await fpAt(CX3, CY3 + 1);
+        await wait(1500);
+        const m0 = shownM()[0];
+        let rmW = null,
+          hadPoly = false,
+          wc0 = null,
+          slotW = null;
+        let d1 = -1,
+          g1 = Infinity,
+          d2 = -1,
+          g2 = Infinity,
+          adopt = null,
+          n100 = -1,
+          nMirC = 0,
+          sens = 0;
+        const L = '#f7f6f2',
+          D = '#2b2b2d';
+        const log = [];
+        const impW = installMirrorProbes,
+          bsW = buildStatic3D;
+        try {
+          if (m0) {
+            const mp = wp(m0);
+            rmW =
+              effRooms()
+                .filter((r) => r.pos)
+                .sort(
+                  (a, b) => Math.hypot(a.pos[0] - mp.x, a.pos[1] - mp.z) - Math.hypot(b.pos[0] - mp.x, b.pos[1] - mp.z)
+                )[0] || null;
+          }
+          if (rmW) {
+            hadPoly = !!rmW.poly;
+            wc0 = rmW.wallColor || null;
+            if (!hadPoly) claimRoomRegions([rmW.id]);
+            rmW.wallColor = L;
+            geoChanged();
+            await wait(1500);
+            const cL = shownM().map(cubeMeans);
+            rmW.wallColor = D;
+            geoChanged();
+            await wait(1500);
+            const cD = shownM().map(cubeMeans);
+            /* 前提：这面墙的颜色在镜子里看得出来（否则下面的比较什么都不证明） */
+            for (let i = 0; i < Math.min(cL.length, cD.length); i++)
+              if (cL[i] && cD[i]) for (let f = 0; f < 6; f++) sens = Math.max(sens, Math.abs(cL[i][f] - cD[i][f]));
+            enterArea('deco');
+            await wait(150);
+            wallEdit.sel = { kind: 'room', id: rmW.id };
+            updateWallBarFromSel();
+            await wait(50);
+            /* 从右栏「墙面」那一行打开（与真点一样：没有行的选择器在确定之后会被 matSync 收起） */
+            const rowW = document.querySelector('#mrWall');
+            if (rowW) rowW.click();
+            await wait(100);
+            slotW = MP.slot && MP.slot.key === 'roomWall' ? MP.slot : null;
+            installMirrorProbes = function () {
+              log.push(previewLive());
+              return impW.apply(this, arguments);
+            };
+            // ① 先悬停 L、点下去（确定 L），60ms 后悬停 D 停 1.5s，移开，再等 1.5s
+            log.length = 0;
+            mpPreview(L);
+            await wait(30);
+            mpPick(L);
+            await wait(60);
+            mpPreview(D);
+            await wait(1500);
+            mpUnpreview();
+            await wait(1500);
+            d1 = log.filter((x) => x).length;
+            g1 = staleVsFresh();
+            // ② 确定 D，同一拍（重建之前）就悬停 L，停 1.5s，移开，再等 1.5s
+            log.length = 0;
+            mpPick(D);
+            mpPreview(L);
+            await wait(1500);
+            mpUnpreview();
+            await wait(1500);
+            d2 = log.filter((x) => x).length;
+            g2 = staleVsFresh();
+            // ③ 再确定一次 L：重建出来的新镜面当场挂着的是什么、100ms 内烘了没有
+            await wait(600);
+            buildStatic3D = function () {
+              const r = bsW.apply(this, arguments);
+              adopt = shownM().map((m) => !!(m.material.envMap && m.material.envMap.isCubeTexture));
+              return r;
+            };
+            nMirC = log.length;
+            setRoomWallColor(rmW, L);
+            await wait(100);
+            n100 = log.length - nMirC;
+          }
+        } finally {
+          installMirrorProbes = impW;
+          buildStatic3D = bsW;
+          try {
+            mpUnpreview();
+            mpClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+          wallEdit.sel = null;
+          enterArea('furn');
+          if (rmW) {
+            if (wc0) rmW.wallColor = wc0;
+            else delete rmW.wallColor;
+            if (!hadPoly) delete rmW.poly;
+            geoChanged();
+          }
+          await wait(600);
+        }
+        T(
+          's28e-r2-preview-never-bakes-mirror',
+          !!rmW && !!slotW && sens > 8 && d1 === 0 && g1 < 1 && d2 === 0 && g2 < 1,
+          (rmW ? '镜子所在的房间「' + roomFallbackName(rmW) + '」' : '找不到镜子 / 房间') +
+            (slotW ? '' : ' · 墙面选择器没打开') +
+            ' · 白墙 / 黑墙在镜子里差 ' +
+            sens.toFixed(1) +
+            ' · ① 确定白后 60ms 悬停黑：预览中烘了 ' +
+            d1 +
+            ' 次、还原后与当场重烘差 ' +
+            g1.toFixed(1) +
+            ' · ② 确定黑、重建之前就悬停白：预览中烘了 ' +
+            d2 +
+            ' 次、还原后差 ' +
+            g2.toFixed(1)
+        );
+        T(
+          's28e-r2-fp-rebuild-mirror-no-flash',
+          !!adopt && adopt.length > 0 && adopt.every((x) => x) && n100 >= 1,
+          '重建当场新镜面挂着房间反射 ' +
+            (adopt ? adopt.filter((x) => x).length + ' / ' + adopt.length : '（没重建）') +
+            ' · 确定后 100ms 内烘了 ' +
+            n100 +
+            ' 次'
+        );
+      }
+
+      /* r2b · R2-ADV-01：进过室内以后回俯瞰装修，逐张悬停整屋配色卡、每张停 0.6s（比补烘的防抖 400ms 长）——
+         一次都不烘镜子（预览是暂时的；以前「整棵换」那条路照常防抖补烘：每张卡烘一次，冷缓存下另编立方体渲染目标那一套，170–200ms 的长任务），
+         每张新编 program ≤ 1 */
+      {
+        state.items = [];
+        drawFurniture();
+        await fpAt(CX3, CY3 + 1);
+        await wait(1500);
+        const onceS = three._mirBakedOnce === PLAN_ID;
+        await toView('doll');
+        setCamMode('doll');
+        enterArea('deco');
+        await wait(150);
+        for (let k = 0; k < 120 && !(_schemeWarm.key && !_schemeWarm.job); k++) await wait(100);
+        await wait(600);
+        let nS = 0;
+        const dS = [];
+        const impS = installMirrorProbes;
+        installMirrorProbes = function () {
+          nS++;
+          return impS.apply(this, arguments);
+        };
+        try {
+          mpOpen(MAT_SLOTS.scheme());
+          await wait(150);
+          rend();
+          for (const sc of SCHEMES) {
+            const p0 = progs();
+            mpPreview(sc.id);
+            await wait(600);
+            rend();
+            dS.push([sc.id, progs() - p0]);
+          }
+        } finally {
+          installMirrorProbes = impS;
+          try {
+            mpUnpreview();
+            mpClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+        enterArea('furn');
+        await wait(600);
+        T(
+          's28e-r2-doll-scheme-hover-no-bake',
+          onceS &&
+            (three.mirrors || []).length > 0 &&
+            dS.length === SCHEMES.length &&
+            nS === 0 &&
+            dS.every((x) => x[1] <= 1),
+          '进过室内=' +
+            onceS +
+            ' · 俯瞰里逐张悬停 ' +
+            dS.length +
+            ' 张配色卡（每张 0.6s）烘镜子 ' +
+            nS +
+            ' 次 · 每张新编 program：' +
+            dS.map((x) => x[0] + ' +' + x[1]).join(' · ')
+        );
+      }
+
+      /* r2c · S28e-r2-01：镜子每烘一次不再漏一张 PMREM（three 把立方体贴图转成的 384×512 半浮点渲染目标）；删掉落地镜时，
+         它的立方体贴图和转出来的那张一起释放（各 −1）。每次烘完都编一次镜面材质（mirrorWarmMain 的做法：PMREM 就在这一步转） */
+      {
+        const knapL = CATALOG.find((c) => c.id === 'knapper') || CATALOG.find((c) => c.model === 'knapper');
+        state.items = [{ uid: uidSeq++, ref: knapL.id, x: CX3 + 2, y: CY3 + 2, rot: 0 }];
+        drawFurniture();
+        await fpAt(CX3, CY3 + 6);
+        await wait(1500);
+        const mirAll = () => shownM().concat(furnMirrorMeshes());
+        const compileMirrors = () => {
+          let cur = null;
+          const proxy = Object.create(three.scene);
+          proxy.traverse = function (cb) {
+            if (cur) cb(cur);
+          };
+          for (const m of mirAll()) {
+            cur = m;
+            three.renderer.compile(proxy, three.cam);
+          }
+          cur = null;
+        };
+        const tex = [];
+        for (let k = 0; k < 5; k++) {
+          installMirrorProbes();
+          compileMirrors();
+          tex.push(three.renderer.info.memory.textures);
+        }
+        /* 落地镜换色：家具签名变了、位姿没变 → 整件重建。新镜面认领旧镜面烘好的那张（以前位姿指纹没变、不排烘焙，新镜面一直照窗外全景） */
+        const itK = state.items[0];
+        const mirK = () => {
+          let m = null;
+          const rec = three.furnMap && three.furnMap.get(itK.uid);
+          if (rec)
+            rec.g.traverse((o) => {
+              if (o.isMesh && o.userData.mirrorFurn) m = o;
+            });
+          return m;
+        };
+        const mk0 = mirK();
+        itK.color = itK.color === '#c0392b' ? '#2e86c1' : '#c0392b';
+        drawFurniture();
+        const mk1 = mirK();
+        const keptNow = !!mk1 && mk1 !== mk0 && !!(mk1.material.envMap && mk1.material.envMap.isCubeTexture);
+        await wait(900);
+        const mk2 = mirK();
+        const keptLater =
+          !!mk2 && !!(mk2.material.envMap && mk2.material.envMap.isCubeTexture) && !!mk2.userData.mirrorEnv;
+        T(
+          's28e-r2-mirror-recolor-keeps-reflection',
+          !!mk0 && keptNow && keptLater && mk0.userData.mirrorEnv === null,
+          '落地镜换色重建：新镜面当场有房间反射=' +
+            keptNow +
+            ' · 0.9s 后=' +
+            keptLater +
+            ' · 旧镜面的贴图转走了=' +
+            (!!mk0 && mk0.userData.mirrorEnv === null)
+        );
+        const ownK = furnMirrorMeshes().filter((m) => m.userData.mirrorEnv).length;
+        const t1 = three.renderer.info.memory.textures;
+        state.items = [];
+        drawFurniture();
+        const t2 = three.renderer.info.memory.textures;
+        await wait(600);
+        T(
+          's28e-r2-mirror-bake-no-pmrem-leak',
+          tex[4] === tex[1] && ownK >= 1 && t1 - t2 >= 2 * ownK,
+          '烘 5 次（每次烘完编一次镜面）贴图计数 ' +
+            tex.join(' → ') +
+            ' · 删掉落地镜（自己烘的 ' +
+            ownK +
+            ' 张）贴图 ' +
+            t1 +
+            ' → ' +
+            t2
+        );
+      }
+
+      /* r2d · S28e-r2-02 / R2-ADV-02：3D 装修里选中了房间 / 洁具 —— 撤销一步、带着选中切视图之后，左下角照样是选中说明（以前清空了）；
+         洁具改五金之后不冒出 2D 的「拖=移动 · 方向键=微调」（QA Q11） */
+      {
+        state.items = [];
+        drawFurniture();
+        await toView('doll');
+        setCamMode('doll');
+        enterArea('deco');
+        await wait(150);
+        const msgH = () => (document.querySelector('#wMsg') || {}).textContent || '';
+        let rmH = effRooms().find((r) => r.poly && !roomSharedWith(r));
+        let claimedH = null;
+        if (!rmH) {
+          const c = effRooms().find((r) => r.pos && !r.poly);
+          if (c && claimRoomRegions([c.id]).length) {
+            rmH = c;
+            claimedH = c;
+          }
+        }
+        const hs = [];
+        let selKeep = false;
+        if (rmH) {
+          wallEdit.sel = { kind: 'room', id: rmH.id };
+          drawWallEdit();
+          updateWallBarFromSel();
+          await wait(50);
+          hs.push(msgH());
+          const wcH = rmH.wallColor || '';
+          setRoomWallColor(rmH, wcH === '#9fb4c8' ? '#c98c6c' : '#9fb4c8');
+          await wait(300);
+          undoStep();
+          await wait(400);
+          hs.push(msgH());
+          selKeep = !!wallEdit.sel && wallEdit.sel.id === rmH.id;
+          setView('2d');
+          await wait(200);
+          setView('doll');
+          await wait(400);
+          hs.push(msgH());
+          setView('fp');
+          await wait(400);
+          hs.push(msgH());
+          await toView('doll');
+          setCamMode('doll');
+        }
+        const fxH = effFixtures().find((f) => FX_DEFS[f.t]);
+        const fs = [];
+        if (fxH) {
+          decoApplyPick3D({ kind: 'fx', id: fxH.id });
+          await wait(50);
+          fs.push(msgH());
+          const e = entById(fxH.id) || fxH;
+          setEntProp(e, { hw: e.hw === 'black' ? 'chrome' : 'black' }, 'fxHw:' + fxH.id);
+          await wait(300);
+          fs.push(msgH());
+          undoStep();
+          await wait(400);
+          fs.push(msgH());
+        }
+        wallEdit.sel = null;
+        if (claimedH) {
+          delete claimedH.poly;
+          geoChanged();
+        }
+        enterArea('furn');
+        await wait(300);
+        T(
+          's28e-r2-3d-hint-with-selection',
+          !!rmH &&
+            hs.length === 4 &&
+            hs.every((h) => /房间/.test(h) && !/拖/.test(h)) &&
+            selKeep &&
+            !!fxH &&
+            fs.length === 3 &&
+            fs.every((h) => /右边换外观/.test(h) && !/拖=/.test(h)),
+          '选中房间：进装修「' +
+            (hs[0] || '') +
+            '」· 撤销后「' +
+            (hs[1] || '') +
+            '」· 回 2D 再进俯瞰「' +
+            (hs[2] || '') +
+            '」· 按 3「' +
+            (hs[3] || '') +
+            '」· 选中洁具：点中「' +
+            (fs[0] || '') +
+            '」· 改五金后「' +
+            (fs[1] || '') +
+            '」· 撤销后「' +
+            (fs[2] || '') +
+            '」'
+        );
+      }
+
+      /* r2e · S28e-r2-04：「场景 ▾ → 关」关掉建模落地灯 / 台灯自己 new 的光源（以前没记 baseI，关灯只熄了灯罩：光源池照样点亮它、光追照样算） */
+      {
+        state.items = [{ uid: uidSeq++, ref: lampF.id, x: CX3 + 1.5, y: CY3 + 1, rot: 0 }];
+        drawFurniture();
+        await fpAt(CX3, CY3 + 1);
+        const srcL = lampSrcs().filter((o) => o.isPointLight || o.isSpotLight).length;
+        const litOn = litP().length,
+          ptOn = ptLights().length;
+        let litOff = -1,
+          ptOff = -1,
+          srcOff = -1;
+        try {
+          setLights(false);
+          await wait(100);
+          litOff = litP().length;
+          ptOff = ptLights().length;
+          srcOff = lampSrcs().filter((o) => o.intensity > 0).length;
+        } finally {
+          setLights(true);
+          await wait(100);
+        }
+        const litBack = litP().length;
+        T(
+          's28e-r2-lights-off-modeled-lamps',
+          srcL >= 1 && litOn >= 1 && litOff === 0 && srcOff === 0 && ptOn - ptOff === srcL && litBack === litOn,
+          lampF.id +
+            '（光源 ' +
+            srcL +
+            ' 个）· 开灯池子亮 ' +
+            litOn +
+            ' 个 → 关灯 ' +
+            litOff +
+            ' 个（还亮着的光源 ' +
+            srcOff +
+            ' 个）· 光追的灯 ' +
+            ptOn +
+            ' → ' +
+            ptOff +
+            ' · 再开灯 ' +
+            litBack +
+            ' 个'
+        );
+        state.items = [];
+        drawFurniture();
+      }
+
       /* r1g · R1-04：丢了 WebGL 上下文再恢复，画面与丢之前逐像素一致（不比镜面：镜子退回环境贴图、进室内再烘）——
          以前环境贴图（PMREM 渲染目标）的内容随上下文没了、没重建：整个画面暗一截，俯瞰里烘过的镜子纯黑。放在最后：恢复后 program 全部重编 */
       {
