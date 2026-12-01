@@ -10252,7 +10252,7 @@ function updateWallBarFromSel_(){
     if(r){
       $('#runDepth').value = Math.round(r.depth*30.48);
       $('#runTopH').value = Math.round(r.topH*30.48);
-      if(state.view!=='2d' && wallEdit.area==='deco') wMsg(deco3DSelHint({kind:'run', id:s.id, upper:!!s.upper}));   // QA Q11 / 复核第 2 轮：3D 里不写 2D 的拖动说明（第 3 轮：点中的是吊柜照样写吊柜）
+      if(state.view!=='2d' && wallEdit.area==='deco') wMsg(deco3DSelHint({kind:'run', id:s.id, upper:!!s.upper}));   // QA Q11 / 复核第 2 轮：3D 里不写 2D 的拖动说明（第 3 轮：点中的是吊柜照样写吊柜；第 4 轮：吊柜还在才写，deco3DSelHint 现判）
       else wMsg('台面 · 深 '+fmtLen(r.depth,{precise:true})+' · 台面高 '+fmtLen(r.topH,{precise:true})+
            ' · 拖=移动 · 输入框改尺寸 · 选模块后点台面放模块 · Delete=删除');
     }
@@ -11461,7 +11461,8 @@ function init3D(){
     if(three.lowRes!==true){ three.lowRes=true; renderer.setPixelRatio(Math.min(1.0, three.dpr)); requestRender(); }
     clearTimeout(three.hiTimer);
     three.hiTimer=setTimeout(()=>{ three.lowRes=false;
-      renderer.setPixelRatio(three.dpr); requestRender(); }, 220);
+      renderer.setPixelRatio(three.dpr); requestRender();
+      mirrorNearCheck(); }, 220);   // S28e 复核第 4 轮：室内走停下来（WASD / 双击走过去 / 滚轮）→ 身边的借用镜自己烘一张
   };
   three.interact = interact;   // S28-19：WASD / 滚轮走动 / 双击走过去也走低分辨率这条路（以前只挂在画布的指针 / 滚轮事件上）
   for(const ev of ['pointerdown','pointermove','wheel'])
@@ -12907,6 +12908,20 @@ function mirrorCtxSig(){
 function mirrorCtxCheck(){
   if(!three || (!three._mirPending && three._mirCtxBaked===mirrorCtxSig())) return;   // 没变
   if((three.mirrors && three.mirrors.length) || furnMirrorMeshes().length) scheduleMirrorBake();   // 俯瞰里只记一笔，回室内再烘
+}
+/* S28e 复核第 4 轮 S28e-r4-02：镜子多于 MIRROR_BAKE_MAX 面时，超出的那几面借最近那面烘好的贴图 —— 「最近」按烘的那一刻的站位排，签名里没有站位：
+   人走到一面借用镜跟前，它照的还是别处（站在洗手台镜子前，镜子里是客厅；起点就这样）。室内站定的位置变了就看一眼（走动停下来 220ms：WASD / 双击走过去 /
+   滚轮都经 interact()；进室内 / 瞬移经 setCamMode）：离相机 ≤ 1.5 m 的镜子不是贴图主人、而按现在的站位它排得进最近的 MIRROR_BAKE_MAX 面
+   → 记一笔待烘（第 3 轮的待烘：防抖 400ms，预览 / 光追中不烘）。排不进（身边更近的镜子已经有那么多面）就不排：重烘也轮不到它，不然每走一步烘一次。
+   距离与烘焙排序同一口径（镜面中心到相机的直线距离） */
+function mirrorNearCheck(){
+  if(!three || three.camMode!=='fp' || !is3D()) return;
+  const shown=o=>{ for(let p=o;p;p=p.parent) if(!p.visible) return false; return true; };
+  const all=(three.mirrors||[]).filter(shown).concat(furnMirrorMeshes());
+  if(all.length<=MIRROR_BAKE_MAX) return;
+  const cp=three.cam.position, d=new Map(all.map(m=>[m, m.getWorldPosition(new THREE.Vector3()).distanceTo(cp)]));
+  all.sort((a,b)=>d.get(a)-d.get(b));
+  if(all.slice(0, MIRROR_BAKE_MAX).some(m=>!m.userData.mirrorEnv && d.get(m)<=1.5/0.3048)){ three._mirPending=true; scheduleMirrorBake(); }
 }
 /* 镜子的实景反射：给每面镜子在镜面前方烘一张立方体贴图当 envMap。
    平面镜用立方体贴图会有视差误差，但比"反射窗外城市全景"正确得多，
@@ -29162,7 +29177,7 @@ function setCamMode(m){
   }
   applyBackdrop(); applyLightMode(); applyLevelVisibility();
   updateLightPool(true);   // S28e：换视角 = 重新取最近的几盏（不走滞回）；俯瞰全灭
-  if(m==='fp' && is3D()) scheduleMirrorBake(250);   // S28-18 ②：镜子只在室内烘 —— 进来先出首帧，空闲时再分批编好 program、烘
+  if(m==='fp' && is3D()){ mirrorNearCheck(); scheduleMirrorBake(250); }   // S28-18 ②：镜子只在室内烘 —— 进来先出首帧，空闲时再分批编好 program、烘（复核第 4 轮：进室内 / 瞬移落在借用镜跟前 = 待烘）
   controls.update(); requestRender();
 }
 /* S28-06：俯瞰机位 = 当前层地板的包围盒 + 层高：从南边斜上方（约 49°）看，二分找最近的距离，使地板四角、墙顶四角都落在画布里
@@ -29526,14 +29541,19 @@ function decoApplyPick3D(t){
     if(F) wallEdit.sel={kind:'face', id:F.r.id+'#'+F.a.join()+'|'+F.b.join(), room:F.r.id, a:F.a, b:F.b};
     else if(!pickRoomAt(t.at[0], t.at[1])) return;
   }
-  else wallEdit.sel = t.upper ? {kind:t.kind, id:t.id, upper:true} : {kind:t.kind, id:t.id};   // S28e 复核第 3 轮 R3-ADV-03：点中的是吊柜要记下（之后的刷新照样写「吊柜」）
+  else wallEdit.sel = t.upper ? {kind:t.kind, id:t.id, upper:true} : {kind:t.kind, id:t.id};   // S28e 复核第 3 轮 R3-ADV-03：点中的是吊柜要记下（之后的刷新照样写「吊柜」；第 4 轮：只记「点中的是吊柜」，吊柜还在不在由 deco3DSelHint 现判）
   drawWallEdit(); updateWallBarFromSel(); decoPanelUI(); pick3DHiSync();
   if(t.upper){ const row = t.kind==='run' ? $('#mrUpper') : null; if(row) mrowExpand(row, true); }   // QA Q08：点到吊柜 = 展开吊柜那一行
   if(t.kind==='fx' || t.kind==='run') wMsg(deco3DSelHint(t));   // QA Q11：3D 里不显示 2D 的拖动说明
 }
 /* 3D 装修里选中洁具 / 台面时左下角那一句：点选（decoApplyPick3D）与之后的刷新（updateWallBarFromSel_：改五金、撤销、切视图）同一个口径
-   （S28e 复核第 2 轮 R2-ADV-02：以前只有点选那一下是 3D 的说法，改个五金就换回 2D 的「拖=移动 · 方向键=微调」） */
-function deco3DSelHint(t){ const L=pick3DLabel(t); return (L && L.l1 ? L.l1 : '')+' ｜ 右边换外观 · 要挪动 / 改尺寸回 2D 平面'; }
+   （S28e 复核第 2 轮 R2-ADV-02：以前只有点选那一下是 3D 的说法，改个五金就换回 2D 的「拖=移动 · 方向键=微调」）。
+   「吊柜」按当前文档现判（S28e 复核第 4 轮 R4-01）：选中里的 upper 只记着「点中的是吊柜」，这段台面现在没有吊柜（右栏点了「不装」、撤销 / 重做到
+   没有吊柜的那一步、换了文档）就按台面写 —— 以前照抄 upper，吊柜没了左下角还写「吊柜 ｜ …」（按 3 / 回 2D 再按 2 也一样）；吊柜回来了照样写「吊柜」 */
+function deco3DSelHint(t){
+  if(t && t.kind==='run' && t.upper){ const r=effRuns().find(q=>q.id===t.id); if(!r || !upperPieces(r).pieces.length) t={kind:'run', id:t.id}; }
+  const L=pick3DLabel(t); return (L && L.l1 ? L.l1 : '')+' ｜ 右边换外观 · 要挪动 / 改尺寸回 2D 平面';
+}
 /* 叠加几何：面 = 面片 + 边线；物件 = 盒子边线 + 地上的占地面片。深度照常（被挡住的不画），polygonOffset 防 z-fighting */
 function pick3DShapes(t){
   const out=[], e0=curElev(), o=HL3.off;
