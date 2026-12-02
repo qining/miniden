@@ -4295,6 +4295,234 @@ export const FLOWS = [
   },
 
   {
+    name: 's29d-3d-see',
+    title:
+      'S29d：3D 看得清 —— 俯瞰里真点一件家具，画布上它的投影框里出现描边；真 Shift+点第二件两件都有，真 Esc 描边消失；「场景 ▾」真点「矮墙」墙压到 90 cm、真实刷新后档位还在，「自动剖切」只压朝着镜头的那几段',
+    async run(t) {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const { PNG } = await import('pngjs');
+      /* Esc 不带 nativeVirtualKeyCode（AGENTS §11：带了它、页面又没 preventDefault 的那一下会把无头页面切成 hidden，rAF 停、画布不再出帧） */
+      const esc = async () => {
+        await t.cdp('Input.dispatchKeyEvent', {
+          type: 'rawKeyDown',
+          key: 'Escape',
+          code: 'Escape',
+          windowsVirtualKeyCode: 27,
+        });
+        await t.cdp('Input.dispatchKeyEvent', {
+          type: 'keyUp',
+          key: 'Escape',
+          code: 'Escape',
+          windowsVirtualKeyCode: 27,
+        });
+      };
+      /* 画布那一块的截图（CSS 像素，DPR 1） */
+      const grab = async () => {
+        const r = await t.eval(
+          `(()=>{const b=three.canvas.getBoundingClientRect();return {x:Math.round(b.left),y:Math.round(b.top),w:Math.round(b.width),h:Math.round(b.height)};})()`
+        );
+        const s = await t.cdp('Page.captureScreenshot', {
+          format: 'png',
+          clip: { x: r.x, y: r.y, width: r.w, height: r.h, scale: 1 },
+        });
+        return PNG.sync.read(Buffer.from(s.data, 'base64'));
+      };
+      /* 两张截图差值 > 30 的像素：总数、各框里的个数、落在任一框里的个数（框 = 画布内的 CSS 像素） */
+      const diff = (A, B, boxes) => {
+        const per = boxes.map(() => 0);
+        let n = 0,
+          nin = 0;
+        if (A.width !== B.width || A.height !== B.height) return { n: -1, nin: 0, per };
+        for (let i = 0; i < A.data.length; i += 4) {
+          const d = Math.max(
+            Math.abs(A.data[i] - B.data[i]),
+            Math.abs(A.data[i + 1] - B.data[i + 1]),
+            Math.abs(A.data[i + 2] - B.data[i + 2])
+          );
+          if (d <= 30) continue;
+          n++;
+          const k = i / 4,
+            x = k % A.width,
+            y = Math.floor(k / A.width);
+          let any = false;
+          boxes.forEach((b, j) => {
+            if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) {
+              per[j]++;
+              any = true;
+            }
+          });
+          if (any) nin++;
+        }
+        return { n, nin, per };
+      };
+      /* 一件家具的投影包围框（画布内 CSS 像素），四周放宽 8px */
+      const bbox = async (uid) =>
+        await t.eval(
+          `(()=>{const g=three.furnMap.get(${uid}).g;g.updateMatrixWorld(true);three.cam.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(g);` +
+            `const r=three.canvas.getBoundingClientRect();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;` +
+            `for(const x of [bb.min.x,bb.max.x])for(const y of [bb.min.y,bb.max.y])for(const z of [bb.min.z,bb.max.z]){const v=new THREE.Vector3(x,y,z).project(three.cam);` +
+            `const X=(v.x*0.5+0.5)*r.width,Y=(-v.y*0.5+0.5)*r.height;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y);}` +
+            `return {x0:x0-8,y0:y0-8,x1:x1+8,y1:y1+8};})()`
+        );
+      /* 屏幕上稳稳点得中这件的那一点：在它的投影框里铺 9×9 个整数像素点，挑 pickFurniture 在这一点和上下左右 3px 都认得出它、
+         离框中心最近的那个（两件家具在屏幕上挨着 / 叠着时，边上的点差半个像素就点到另一件） */
+      const spot = async (uid) =>
+        JSON.parse(
+          await t.eval(
+            `(()=>{three.cam.updateMatrixWorld(true);three.furnGroup.updateMatrixWorld(true);const r=three.canvas.getBoundingClientRect();` +
+              `const g=three.furnMap.get(${uid}).g;const bb=new THREE.Box3().setFromObject(g);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;` +
+              `for(const x of [bb.min.x,bb.max.x])for(const y of [bb.min.y,bb.max.y])for(const z of [bb.min.z,bb.max.z]){const v=new THREE.Vector3(x,y,z).project(three.cam);` +
+              `const X=r.left+(v.x*0.5+0.5)*r.width,Y=r.top+(-v.y*0.5+0.5)*r.height;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y);}` +
+              `const cx=(x0+x1)/2,cy=(y0+y1)/2,ok=(x,y)=>{const h=pickFurniture({clientX:x,clientY:y});return !!h&&h.uid===${uid};};let best=null,bd=1e9;` +
+              `for(let i=1;i<10;i++)for(let j=1;j<10;j++){const x=Math.round(x0+(x1-x0)*i/10),y=Math.round(y0+(y1-y0)*j/10);` +
+              `if(x<r.left+4||x>r.right-4||y<r.top+4||y>r.bottom-4)continue;if(!(ok(x,y)&&ok(x+3,y)&&ok(x-3,y)&&ok(x,y+3)&&ok(x,y-3)))continue;` +
+              `const d=Math.hypot(x-cx,y-cy);if(d<bd){bd=d;best={x,y};}}return JSON.stringify(best);})()`
+          )
+        );
+      /* 墙有多高：每段实墙中线上 3 个点从天花板上方往下打，第一个看得见的命中离地多高（与 bench 同一个独立量） */
+      const wallTops = async () =>
+        JSON.parse(
+          await t.eval(
+            `(()=>{three.scene.updateMatrixWorld(true);const e=curElev(),out=[];const shown=o=>{for(let q=o;q;q=q.parent)if(!q.visible)return false;return true;};` +
+              `for(const s of effWalls()){if(s.t!=='w'||Math.hypot(s.x2-s.x1,s.y2-s.y1)<=0.6)continue;for(const f of [0.25,0.5,0.75]){` +
+              `const x=s.x1+(s.x2-s.x1)*f,z=s.y1+(s.y2-s.y1)*f;const rc=new THREE.Raycaster(new THREE.Vector3(x,e+CEIL_H+3,z),new THREE.Vector3(0,-1,0));` +
+              `const h=rc.intersectObjects([three.staticGroup],true).filter(q=>q.object.isMesh&&shown(q.object))[0];out.push(h?+(h.point.y-e).toFixed(3):null);}}` +
+              `return JSON.stringify({ys:out,ceil:CEIL_H});})()`
+          )
+        );
+      const CUT = 90 / 30.48;
+      const lowAll = (w) => w.ys.length > 0 && w.ys.every((y) => y != null && y <= CUT + 0.01 && y >= CUT - 0.07);
+      const fullAll = (w) => w.ys.length > 0 && w.ys.every((y) => y != null && y > w.ceil - 0.3);
+      const onBtn = async () =>
+        await t.eval(
+          `(()=>{const r=[...document.querySelectorAll('#scenePanel .setRow')].find(x=>x.querySelector('label')&&x.querySelector('label').textContent.trim()==='墙');` +
+            `const b=r&&r.querySelector('button.on');return b?b.textContent.trim():null;})()`
+        );
+
+      await t.step('目录里真点两件家具（沙发 + 单人扶手椅），进 3D 俯瞰');
+      await t.click('#btn2d');
+      await t.waitFor(`state.view==='2d'`, 12000, '在 2D');
+      for (const q of ['沙发', '扶手椅']) {
+        const n0 = await t.eval(`state.items.length`);
+        await t.type('#catSearch', q);
+        await t.waitFor(`document.querySelectorAll('.catCard').length>=1`, 8000, '搜到「' + q + '」');
+        await t.click('.catCard');
+        await t.waitFor(`state.items.length>${n0}`, 12000, '目录里点了「' + q + '」');
+      }
+      await t.eval(
+        `(()=>{const s=document.querySelector('#catSearch');s.value='';s.dispatchEvent(new Event('input',{bubbles:true}));return 1;})()`
+      );
+      const uids = await t.eval(`state.items.slice(-2).map(i=>i.uid)`);
+      await t.click('#btnDoll');
+      await t.waitFor(
+        `state.view==='doll' && three && three.furnMap && three.furnMap.size>=2`,
+        30000,
+        '3D 俯瞰 + 家具就绪'
+      );
+      await sleep(1200);
+      await esc();
+      await sleep(600);
+      const sel0 = await t.eval(`selUids().length`);
+      const A = await grab();
+      const pa = await spot(uids[0]),
+        pb = await spot(uids[1]);
+      t.assert(
+        's29d-targets-found',
+        sel0 === 0 && !!pa && !!pb,
+        `起点选中 ${sel0} 件 · 两件都点得到：${!!pa} / ${!!pb}`
+      );
+      if (!pa || !pb) return;
+
+      await t.step('真点第一件：画布上它的投影框里出现描边');
+      await t.click({ x: pa.x, y: pa.y });
+      await sleep(700);
+      const B = await grab();
+      const sel1 = await t.eval(`selUids()`);
+      const ba = await bbox(uids[0]);
+      const d1 = diff(A, B, [ba]);
+      t.assert(
+        's29d-click-outline-in-bbox',
+        sel1.length === 1 && sel1[0] === uids[0] && d1.n > 0 && d1.nin / d1.n >= 0.9,
+        `选中 ${JSON.stringify(sel1)} · 画布差值 > 30 的像素 ${d1.n}，落在这件的投影框（放宽 8px）里 ${d1.nin}` +
+          (d1.n > 0 ? `（${((100 * d1.nin) / d1.n).toFixed(1)}%）` : '')
+      );
+
+      await t.step('真 Shift+点第二件：两件都有描边');
+      await t.mouse('mouseMoved', pb.x, pb.y, { modifiers: 8 });
+      await t.mouse('mousePressed', pb.x, pb.y, { button: 'left', buttons: 1, clickCount: 1, modifiers: 8 });
+      await t.mouse('mouseReleased', pb.x, pb.y, { button: 'left', buttons: 0, clickCount: 1, modifiers: 8 });
+      await sleep(700);
+      const C = await grab();
+      const sel2 = await t.eval(`selUids()`);
+      const bb = await bbox(uids[1]),
+        ba2 = await bbox(uids[0]);
+      const d2 = diff(A, C, [ba2, bb]);
+      t.assert(
+        's29d-shift-click-two-outlines',
+        sel2.length === 2 && d2.per[0] > 0 && d2.per[1] > 0 && d2.nin / Math.max(1, d2.n) >= 0.9,
+        `选中 ${JSON.stringify(sel2)} · 两件框里的差值像素 ${d2.per.join(' / ')}，框外 ${d2.n - d2.nin}`
+      );
+
+      await t.step('真 Esc：全不选，描边消失');
+      await esc();
+      await sleep(700);
+      const D = await grab();
+      const d3 = diff(A, D, []);
+      const sel3 = await t.eval(`selUids().length`);
+      t.assert(
+        's29d-esc-clears-outline',
+        sel3 === 0 && d3.n >= 0 && d3.n <= 20,
+        `Esc 后选中 ${sel3} 件 · 与选中之前差 ${d3.n} 像素`
+      );
+
+      await t.step('「场景 ▾」真点「矮墙」：每段墙压到 90 cm（画面跟着变）');
+      const w0 = await wallTops();
+      await t.click('#wcLow');
+      await sleep(700);
+      const w1 = await wallTops();
+      const E = await grab();
+      const d4 = diff(D, E, []);
+      t.assert(
+        's29d-low-walls-real-click',
+        fullAll(w0) && lowAll(w1) && d4.n > 0 && (await onBtn()) === '矮墙',
+        `真点之前墙中线最低 ${Math.min(...w0.ys).toFixed(2)}ft（层高 ${w0.ceil}）→ 之后 ${Math.min(...w1.ys).toFixed(3)}–${Math.max(...w1.ys).toFixed(3)}ft · 画面变了 ${d4.n} 像素`
+      );
+
+      await t.step('真实刷新：档位还在（偏好），回俯瞰照样是矮墙');
+      await t.reload();
+      await t.click('#btnDoll');
+      await t.waitFor(`state.view==='doll' && three && three.staticGroup && !geoDirty3D`, 30000, '刷新后回到 3D 俯瞰');
+      await sleep(900);
+      const w2 = await wallTops();
+      const pref = await t.eval(`(()=>{try{return STORE.get('md_wallCut')}catch(e){return 'EXC'}})()`);
+      const inDoc = await t.eval(`/wallCut|矮墙|剖切/.test(JSON.stringify(DOC))`);
+      t.assert(
+        's29d-low-walls-survive-reload',
+        lowAll(w2) && pref === 'low' && (await onBtn()) === '矮墙' && inDoc === false,
+        `刷新后墙中线 ${Math.min(...w2.ys).toFixed(3)}–${Math.max(...w2.ys).toFixed(3)}ft · 偏好=${pref} · 亮着「${await onBtn()}」· 文档里带着它=${inDoc}`
+      );
+
+      await t.step('真点「自动剖切」：只压朝着镜头、在目标点前面的那几段；真点「全高」都回去');
+      await t.click('#wcAuto');
+      await sleep(600);
+      const w3 = await wallTops();
+      const nLo = w3.ys.filter((y) => y != null && y <= CUT + 0.01).length,
+        nHi = w3.ys.filter((y) => y != null && y > w3.ceil - 0.3).length;
+      await t.click('#wcFull');
+      await sleep(600);
+      const w4 = await wallTops();
+      t.assert(
+        's29d-auto-then-full-real-click',
+        nLo > 0 && nHi > 0 && fullAll(w4),
+        `自动剖切：压到 90 cm 的采样点 ${nLo} 个、全高 ${nHi} 个 · 全高：最低 ${Math.min(...w4.ys).toFixed(2)}ft`
+      );
+      await t.eval(`closeMenus()`);
+      await t.click('#btn2d');
+      await t.waitFor(`state.view==='2d'`, 12000, '回 2D');
+    },
+  },
+
+  {
     name: 'persistence-reload',
     title: '真实刷新后家具还在（bench 做不到这一段）',
     run: async (t) => {

@@ -5788,6 +5788,71 @@ async function runPBTest() {
           '）'
       );
 
+      /* 23.8a S29d 多层户型的剖切口径：只剖当前层 —— 在二层的俯瞰里选「矮墙」：二层的墙压到 90 cm，一层的墙照旧全高
+         （它的室内被二层楼板盖着，剖了也看不见）；切到一层：一层的墙压低。墙顶从各层自己的组里竖直往下打（一层的墙被二层楼板挡着，只打一层那一组） */
+      {
+        const CUT8 = 90 / 30.48;
+        const lvTop = (lvId) => {
+          const g = three.levelGroups.get(lvId),
+            e = levelElev(lvId);
+          three.staticGroup.updateMatrixWorld(true);
+          const segs = withLevel(lvId, () =>
+            effWalls().filter((s) => s.t === 'w' && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.6)
+          );
+          const rc = new THREE.Raycaster(),
+            ys = [];
+          const shownP = (o) => {
+            for (let q = o; q && q !== g; q = q.parent) if (!q.visible) return false;
+            return true;
+          };
+          for (const sg of segs) {
+            rc.set(new THREE.Vector3((sg.x1 + sg.x2) / 2, e + 40, (sg.y1 + sg.y2) / 2), new THREE.Vector3(0, -1, 0));
+            const h = rc.intersectObjects([g], true).filter((q) => q.object.isMesh && shownP(q.object))[0];
+            ys.push(h ? h.point.y - e : null);
+          }
+          return ys;
+        };
+        const fmt8 = (a) =>
+          a.length
+            ? Math.min(...a.map((y) => (y == null ? -1 : y))).toFixed(2) +
+              '–' +
+              Math.max(...a.map((y) => (y == null ? -1 : y))).toFixed(2)
+            : '无';
+        Q('#lvBtns button[data-lv="' + lv2 + '"]').click();
+        await wait3D(80);
+        setCamMode('doll');
+        await tick();
+        const hasBtn = !!Q('#wcLow');
+        if (hasBtn) Q('#wcLow').click();
+        await tick();
+        const up2 = lvTop(lv2),
+          dn1 = lvTop('lv1');
+        Q('#lvBtns button[data-lv="lv1"]').click();
+        await wait3D(80);
+        const dn1b = lvTop('lv1');
+        if (hasBtn) Q('#wcFull').click();
+        await tick();
+        const ok2 = up2.length > 0 && up2.every((y) => y != null && y <= CUT8 + 0.01 && y >= CUT8 - 0.07);
+        const ok1 = dn1.length > 0 && dn1.every((y) => y != null && y > CEIL_H - 0.3);
+        const ok1b = dn1b.length > 0 && dn1b.every((y) => y != null && y <= CUT8 + 0.01 && y >= CUT8 - 0.07);
+        T(
+          'pb-s29d-cut-current-level-only',
+          hasBtn && ok2 && ok1 && ok1b,
+          (hasBtn ? '' : '场景 ▾ 里没有「矮墙」 · ') +
+            '二层在看：二层墙顶 ' +
+            fmt8(up2) +
+            'ft · 一层墙顶 ' +
+            fmt8(dn1) +
+            'ft · 切到一层：一层墙顶 ' +
+            fmt8(dn1b) +
+            'ft（90 cm = ' +
+            CUT8.toFixed(3) +
+            '，层高 ' +
+            CEIL_H +
+            '）'
+        );
+      }
+
       /* 23.8b 在 3D 里点「＋ 加一层」：新楼层（连同带上来的外壳）当场出现在 3D 里 —— 切层不重建 3D，但加层改了内容的并集
          （审查实测：以前要等下一次改几何才出现，相机还被抬到一层空气里）；撤销后回到两层 */
       Q('#lvAddUp').click();
@@ -21017,9 +21082,10 @@ async function runPBTest() {
         setView('2d');
         await tick();
         const cols = new Set(rows.map((r) => r.sl));
+        /* S29d：多了「墙」一行（全高 / 矮墙 / 自动剖切，只在俯瞰显示）—— 俯瞰里 4 行 */
         T(
           'pb-s28d-r2-scene-rows-grid',
-          rows.length === 3 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
+          rows.length === 4 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
           rows.map((r) => r.n + ' 控件左缘 ' + r.sl + ' / 标签右缘 ' + r.lr + ' · ' + r.lines + ' 行').join(' · ')
         );
       } catch (e) {
