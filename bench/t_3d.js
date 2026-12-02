@@ -8895,6 +8895,454 @@ async function run3DTest() {
             );
             selOnly(null);
             drawFurniture();
+
+            /* ===== 复核第 2 轮（ADV-01 = 真实点击 R2-01 · ADV-02 · ADV-03）===== */
+            /* r2d（ADV-01）：俯瞰里选着一件、在地板空处双击进室内 —— 选择留着（双击的第一下是「点空地」，复核第 1 轮起它把选择清掉了；
+               起点 3d41af2 留着）；回俯瞰描边还在（选中 / 没选中两帧差值像素落在这件的投影框里）。
+               对照：没选东西时双击空地照样进室内、照样什么都没选；先点空地（全不选）、停一下再双击 —— 那是两次手势，不把选择还回来 */
+            if (se && saE) {
+              const C0 = three.cam.position.clone(),
+                T0 = three.controls.target.clone();
+              const back = async () => {
+                await viewD('doll');
+                setCamMode('doll');
+                await wait(200);
+                three.cam.position.copy(C0);
+                three.controls.target.copy(T0);
+                three.controls.update();
+                await wait(100);
+              };
+              const dbl = async (p) => {
+                PE('pointerdown', p[0], p[1]);
+                await wait(30);
+                PE('pointerup', p[0], p[1], { buttons: 0 });
+                await wait(60);
+                PE('pointerdown', p[0], p[1]);
+                await wait(30);
+                PE('pointerup', p[0], p[1], { buttons: 0 });
+                cv.dispatchEvent(
+                  new MouseEvent('dblclick', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: p[0],
+                    clientY: p[1],
+                    button: 0,
+                    detail: 2,
+                  })
+                );
+                await wait(300);
+              };
+              await clickD(saE);
+              const d0 = selUids().slice();
+              await dbl(se);
+              const dMode = three.camMode,
+                dSel = selUids().slice(),
+                dTitle = ((document.querySelector('#pTitle') || {}).textContent || '').trim();
+              await back();
+              const dBack = selUids().slice();
+              const GS = grabD();
+              selOnly(null);
+              drawFurniture();
+              const GN = grabD();
+              const dOut = diffD(GN, GS, [bboxPxD(a7.uid, 8)]);
+              /* 对照 1：没选东西时双击空地 */
+              await dbl(se);
+              const cMode = three.camMode,
+                cSel = selUids().slice();
+              await back();
+              /* 对照 2：选着 → 点空地（全不选）→ 停 600ms → 双击空地：选择不回来 */
+              await clickD(saE);
+              await clickD(se);
+              await wait(600);
+              await dbl(se);
+              const c2Mode = three.camMode,
+                c2Sel = selUids().slice();
+              await back();
+              selOnly(null);
+              drawFurniture();
+              const oneD = (a) => a.length === 1 && a[0] === a7.uid;
+              T(
+                's29d-r2-dblclick-keeps-selection',
+                oneD(d0) &&
+                  dMode === 'fp' &&
+                  oneD(dSel) &&
+                  !/还没选中/.test(dTitle) &&
+                  oneD(dBack) &&
+                  dOut.n > 0 &&
+                  dOut.nin / dOut.n >= 0.95 &&
+                  cMode === 'fp' &&
+                  cSel.length === 0 &&
+                  c2Mode === 'fp' &&
+                  c2Sel.length === 0,
+                '选着 ' +
+                  JSON.stringify(d0) +
+                  ' 双击空地 → ' +
+                  dMode +
+                  '、选中 ' +
+                  JSON.stringify(dSel) +
+                  '、检视面板「' +
+                  dTitle.slice(0, 24) +
+                  '」· 回俯瞰选中 ' +
+                  JSON.stringify(dBack) +
+                  '、描边差值像素 ' +
+                  dOut.n +
+                  '（框里 ' +
+                  dOut.nin +
+                  '）· 对照：没选东西时双击 → ' +
+                  cMode +
+                  ' ' +
+                  JSON.stringify(cSel) +
+                  ' · 先点空地停 600ms 再双击 → ' +
+                  c2Mode +
+                  ' ' +
+                  JSON.stringify(c2Sel)
+              );
+            } else T('s29d-r2-dblclick-keeps-selection', false, '找不到空地 / 点不中这件');
+
+            /* r2e（ADV-02）：选着一件、按住 Shift 拖另一件（没选中的）：一拖起来选择就换成被拖的那件，描边也跟着换 ——
+               以前拖动中描边一直挂在上一件上（选择改了、没人同步描边），松手才换 */
+            if (b7) {
+              selOnly(null);
+              drawFurniture();
+              sync3D();
+              await wait(100);
+              const sa3 = spotD(a7),
+                sb3 = spotD(b7),
+                bx0 = b7.x,
+                by0 = b7.y;
+              let mid = null,
+                s0 = [];
+              if (sa3 && sb3) {
+                await clickD(sa3);
+                s0 = selUids().slice();
+                PE('pointerdown', sb3[0], sb3[1], { shiftKey: true });
+                await wait(30);
+                for (let k = 1; k <= 3; k++) {
+                  PE('pointermove', sb3[0] + k * 8, sb3[1] + k * 3, { shiftKey: true });
+                  await wait(20);
+                }
+                mid = {
+                  sel: selUids().slice(),
+                  hi: three.selHi ? three.selHi.children.map((c) => c.userData.uid) : [],
+                  vis: !!(three.selHi && three.selHi.visible),
+                  drag: !!three.dragging3D,
+                };
+                PE('pointerup', sb3[0] + 24, sb3[1] + 9, { shiftKey: true, buttons: 0 });
+                await wait(120);
+              }
+              b7.x = bx0;
+              b7.y = by0;
+              selOnly(null);
+              drawFurniture();
+              sync3D();
+              await wait(100);
+              T(
+                's29d-r2-shift-drag-outline-follows',
+                !!mid &&
+                  s0.length === 1 &&
+                  s0[0] === a7.uid &&
+                  mid.drag &&
+                  JSON.stringify(mid.sel) === JSON.stringify([b7.uid]) &&
+                  JSON.stringify(mid.hi) === JSON.stringify([b7.uid]) &&
+                  mid.vis,
+                mid
+                  ? '选着 ' +
+                      JSON.stringify(s0) +
+                      '，Shift+拖 ' +
+                      b7.uid +
+                      ' 拖到一半：选中 ' +
+                      JSON.stringify(mid.sel) +
+                      ' · 描边挂在 ' +
+                      JSON.stringify(mid.hi) +
+                      (mid.vis ? '' : '（描边组藏着）') +
+                      (mid.drag ? '' : ' · 没拖起来')
+                  : '点不中两件'
+              );
+            }
+
+            /* r2f（ADV-03）：光追进行中点「文件 ▾ → 导出图片」：导出的就是画布上那张光追预览（与起点一样），
+               画布也不被一帧栅格画面盖掉（以前导出一律先画一帧栅格再 toDataURL：导出图是没光追的画面，画布被盖住直到光追下次刷新） */
+            {
+              selOnly(null);
+              drawFurniture();
+              ptRender(60, { size: [64, 64], bounces: 1, denoise: false });
+              const sppOf = () => {
+                const m = /（(\d+)\/\d+ spp/.exec((document.querySelector('#photoTxt') || {}).textContent || '');
+                return m ? +m[1] : 0;
+              };
+              for (let k = 0; k < 200 && !(three.photo && sppOf() >= 1); k++) await wait(50);
+              const busyF = !!three.photo,
+                sppF = sppOf();
+              const before = three.renderer.domElement.toDataURL('image/png');
+              let hrefF = null;
+              const acF = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function () {
+                if (/^data:image\/png/.test(this.href || '')) hrefF = this.href;
+              };
+              try {
+                document.querySelector('#btnExport').click();
+              } finally {
+                HTMLAnchorElement.prototype.click = acF;
+              }
+              const after = three.renderer.domElement.toDataURL('image/png');
+              if (three.photo) three.photo.cancel();
+              for (let k = 0; k < 150 && three.photo; k++) await wait(100);
+              T(
+                's29d-r2-export-during-photo',
+                busyF && sppF >= 1 && !!hrefF && hrefF === before && after === before && !three.photo,
+                '光追 ' +
+                  (busyF ? '进行中（' + sppF + ' spp）' : '没在跑') +
+                  ' · 导出图' +
+                  (!hrefF
+                    ? '没拿到'
+                    : hrefF === before
+                      ? '= 当时画布上的光追预览'
+                      : '≠ 当时的画布（' + hrefF.length + ' / ' + before.length + ' 字节）') +
+                  ' · 导出之后画布' +
+                  (after === before ? '没被改' : '被改了')
+              );
+            }
+          }
+
+          /* r2a–r2c（复核第 2 轮 R2-01 / R2-02 · ADV-04）：每间房刷上墙色（claimRoomRegions 认出范围），镜头放回缺省机位。
+             ① 全高档（缺省，人人都在用）：墙身一种材质只画一次、每间房每种漆一个 mesh（与起点 3d41af2 一样按材质并好）——
+                以前带剖切记号的按「段 + 处理」分开并，全高档里也是一段一个 draw call（示例户型 + 整屋配色 450 → 603）；
+             ② 自动剖切：镜头绕 8 个方位，墙–门 / 墙–窗 / 墙–墙共线接缝两边一段压低、一段全高时（状态是量出来的：中线上往下打第一个命中），
+                接缝 ±0.07 / 0.15 / 0.25ft、90 cm 以上 6 个高度、两面各打一条水平射线：打到的漆后面要有墙（不悬空）；
+                打到的是没刷漆的墙、而全高档同一条射线打到漆 = 该有漆却没有（以前漆的单元边界粘着上一段多走 ~0.1ft，
+                全高那段伸进压低那段的墙头上也没有漆）。没有第三段墙挨着接缝的才算（墙角处射线会打到另一面墙的侧面） */
+          {
+            const keepRooms = JSON.parse(JSON.stringify(DOC.rooms || []));
+            const C0 = three.cam.position.clone(),
+              T0 = three.controls.target.clone();
+            const keepItemsS = state.items.slice();
+            try {
+              state.items = [];
+              selOnly(null);
+              drawFurniture();
+              claimRoomRegions();
+              let nPainted = 0;
+              for (const r of effRooms())
+                if (r.poly) {
+                  r.wallColor = '#30a050';
+                  nPainted++;
+                }
+              geoChanged();
+              for (let k = 0; k < 60 && (geoDirty3D || !three.staticGroup); k++) await wait(100);
+              await wait(300);
+              await pickModeD('全高');
+              three.cam.position.copy(C0);
+              three.controls.target.copy(T0);
+              three.controls.update();
+              await wait(60);
+              const wmS = wallMatD();
+              three.scene.updateMatrixWorld(true);
+              const byMat = new Map();
+              three.staticGroup.traverse((o) => {
+                if (o.isMesh && shownD(o)) byMat.set(o.material, (byMat.get(o.material) || 0) + 1);
+              });
+              let nPaintMat = 0,
+                paintMulti = 0;
+              for (const [m, n] of byMat)
+                if (m.userData && m.userData.roomPaint != null) {
+                  nPaintMat++;
+                  if (n > 1) paintMulti++;
+                }
+              const nWallMesh = byMat.get(wmS) || 0;
+              rendD();
+              const callsFull = three.renderer.info.render.calls;
+              await pickModeD('矮墙');
+              rendD();
+              const callsLow = three.renderer.info.render.calls;
+              await pickModeD('全高');
+              T(
+                's29d-r2-full-height-merged',
+                nPainted > 0 && nWallMesh === 1 && nPaintMat > 0 && paintMulti === 0 && callsFull < callsLow,
+                nPainted +
+                  ' 间房刷了墙色 · 全高档看得见的墙身 mesh ' +
+                  nWallMesh +
+                  ' 个（墙材质只画一次）· 漆的材质 ' +
+                  nPaintMat +
+                  ' 种、有 ' +
+                  paintMulti +
+                  ' 种拆成了不止一个 mesh · draw call 全高 ' +
+                  callsFull +
+                  ' / 矮墙 ' +
+                  callsLow
+              );
+
+              /* ② 自动剖切下接缝两边的墙漆 */
+              const isPaintS = (o) => !!(o.material && o.material.userData && o.material.userData.roomPaint != null);
+              const halfOf = (s) => (s.wd != null ? s.wd : 6.5) / S / 2;
+              /* effWalls() 每次返回新对象：同一份数组里认「是不是同一段」 */
+              const allS = effWalls(),
+                segsS = allS.filter(
+                  (s) => (s.t === 'w' || s.t === 'd' || s.t === 'g') && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.3
+                );
+              const seams = [];
+              for (let i = 0; i < segsS.length; i++)
+                for (let j = i + 1; j < segsS.length; j++) {
+                  const a = segsS[i],
+                    b = segsS[j];
+                  const La = Math.hypot(a.x2 - a.x1, a.y2 - a.y1),
+                    Lb = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+                  const ua = [(a.x2 - a.x1) / La, (a.y2 - a.y1) / La],
+                    ub = [(b.x2 - b.x1) / Lb, (b.y2 - b.y1) / Lb];
+                  if (Math.abs(ua[0] * ub[1] - ua[1] * ub[0]) > 0.02) continue;
+                  let P = null;
+                  for (const p of [
+                    [a.x1, a.y1],
+                    [a.x2, a.y2],
+                  ])
+                    for (const q of [
+                      [b.x1, b.y1],
+                      [b.x2, b.y2],
+                    ])
+                      if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.03) P = p;
+                  if (!P) continue;
+                  const sa = Math.sign(((a.x1 + a.x2) / 2 - P[0]) * ua[0] + ((a.y1 + a.y2) / 2 - P[1]) * ua[1]),
+                    sb = Math.sign(((b.x1 + b.x2) / 2 - P[0]) * ua[0] + ((b.y1 + b.y2) / 2 - P[1]) * ua[1]);
+                  if (sa === sb) continue;
+                  const half = Math.max(halfOf(a), halfOf(b));
+                  /* 第三段（任何一段墙 / 门窗 / 开口）挨着接缝：跳过 */
+                  const crowd = allS.some((s) => {
+                    if (s === a || s === b) return false;
+                    const dx = s.x2 - s.x1,
+                      dy = s.y2 - s.y1,
+                      L2 = dx * dx + dy * dy || 1e-12,
+                      t = Math.max(0, Math.min(1, ((P[0] - s.x1) * dx + (P[1] - s.y1) * dy) / L2));
+                    return Math.hypot(P[0] - (s.x1 + dx * t), P[1] - (s.y1 + dy * t)) < halfOf(s) + half + 0.35;
+                  });
+                  if (crowd) continue;
+                  seams.push({ a, b, P, u: ua, n: [-ua[1], ua[0]], half, sa });
+                }
+              const OFF = [-0.25, -0.15, -0.07, 0.07, 0.15, 0.25],
+                HS = [CUTD + 0.35, 4.5, 5.5, 6.5, 7.3, CEIL_H - 0.4];
+              const rayS = (sm, side, s, h) => {
+                three.scene.updateMatrixWorld(true);
+                const o = new THREE.Vector3(
+                    sm.P[0] + sm.u[0] * s + sm.n[0] * side * (sm.half + 0.25),
+                    curElev() + h,
+                    sm.P[1] + sm.u[1] * s + sm.n[1] * side * (sm.half + 0.25)
+                  ),
+                  d = new THREE.Vector3(-sm.n[0] * side, 0, -sm.n[1] * side);
+                const hs = new THREE.Raycaster(o, d, 0, 2 * sm.half + 0.5)
+                  .intersectObjects([three.staticGroup], true)
+                  .filter((q) => q.object.isMesh && shownD(q.object));
+                if (!hs.length) return '.';
+                if (isPaintS(hs[0].object)) return hs.some((q) => q.object.material === wmS) ? 'P' : '~';
+                return hs[0].object.material === wmS ? 'W' : 'X';
+              };
+              const stateS = (s) => {
+                const h = hitsAtD(s, 0.5)[0],
+                  y = h ? h.point.y - curElev() : null;
+                return y != null && y > CEIL_H - 0.3 ? 'full' : y == null || y <= CUTD + 0.01 ? 'cut' : '?';
+              };
+              /* 全高档的参照（与镜头无关） */
+              const ref = seams.map((sm) => [1, -1].map((side) => OFF.map((s) => HS.map((h) => rayS(sm, side, s, h)))));
+              await pickModeD('自动剖切');
+              const dx0 = C0.x - T0.x,
+                dz0 = C0.z - T0.z,
+                R0 = Math.hypot(dx0, dz0),
+                th0 = Math.atan2(dz0, dx0);
+              const badS = [];
+              let nSeamS = 0,
+                nRayS = 0,
+                nPS = 0;
+              const seenS = new Set();
+              for (let k = 0; k < 8; k++) {
+                const th = th0 + (k * Math.PI) / 4;
+                three.cam.position.set(T0.x + R0 * Math.cos(th), C0.y, T0.z + R0 * Math.sin(th));
+                three.controls.target.copy(T0);
+                three.controls.update();
+                await wait(40);
+                seams.forEach((sm, si) => {
+                  const st = [stateS(sm.a), stateS(sm.b)];
+                  if (!((st[0] === 'full' && st[1] === 'cut') || (st[0] === 'cut' && st[1] === 'full'))) return;
+                  nSeamS++;
+                  seenS.add(si);
+                  [1, -1].forEach((side, ki) =>
+                    OFF.forEach((s, oi) =>
+                      HS.forEach((h, hi) => {
+                        const A = rayS(sm, side, s, h),
+                          F = ref[si][ki][oi][hi];
+                        nRayS++;
+                        if (A === 'P') nPS++;
+                        const tag =
+                          (sm.a._id || sm.a.t) +
+                          '/' +
+                          (sm.b._id || sm.b.t) +
+                          '@' +
+                          Math.round((th * 180) / Math.PI) +
+                          '° ' +
+                          (side > 0 ? '+' : '−') +
+                          ' s' +
+                          (s * sm.sa).toFixed(2) +
+                          ' h' +
+                          h.toFixed(1);
+                        if (A === '~') badS.push(tag + ' 漆悬空');
+                        else if (A === 'W' && F === 'P') badS.push(tag + ' 墙没漆');
+                      })
+                    )
+                  );
+                });
+              }
+              await pickModeD('全高');
+              T(
+                's29d-r2-seam-paint-follows-cut',
+                nPainted > 0 && nSeamS > 0 && nPS > 0 && badS.length === 0,
+                '共线接缝 ' +
+                  seams.length +
+                  ' 处（两边一段低一段高的 ' +
+                  seenS.size +
+                  ' 处、' +
+                  nSeamS +
+                  ' 次）· 射线 ' +
+                  nRayS +
+                  ' 条、打到漆 ' +
+                  nPS +
+                  ' 条 · 不对 ' +
+                  badS.length +
+                  ' 条' +
+                  (badS.length ? '（' + badS.slice(0, 4).join('，') + '）' : '')
+              );
+              /* ③ 材质预览的快路径（S28-51）照旧认得出「结构没变」：只换一间房的墙色，新旧两棵树逐节点对得上 → 'swap'（不整棵换）。
+                 放在最后：快路径会把静态场景的材质换成新树里的，上面认好的墙材质就不是同一个对象了 ——
+                 全高档、矮墙档（分开的那一份正画着）各试一次。两套漆的桶编号不带颜色，不然换个颜色 userData 就对不上（修的时候自己踩过） */
+              const rmP = effRooms().find((r) => r.poly && r.wallColor);
+              const kindP = [];
+              if (rmP) {
+                const c0 = rmP.wallColor;
+                for (const md of ['全高', '矮墙']) {
+                  await pickModeD(md);
+                  rmP.wallColor = '#a03030';
+                  kindP.push(staticPreviewSwap());
+                  rmP.wallColor = c0;
+                  kindP.push(staticPreviewSwap());
+                }
+                await pickModeD('全高');
+              }
+              T(
+                's29d-r2-preview-swap-fast-path',
+                !!rmP && kindP.length === 4 && kindP.every((k) => k === 'swap'),
+                (rmP ? '只换「' + roomFallbackName(rmP) + '」的墙色' : '没有刷了墙色的房间') +
+                  '：全高档预览 / 还原 → ' +
+                  kindP.slice(0, 2).join(' / ') +
+                  ' · 矮墙档 → ' +
+                  kindP.slice(2).join(' / ')
+              );
+            } finally {
+              await pickModeD('全高');
+              DOC.rooms = keepRooms;
+              geoChanged();
+              for (let k = 0; k < 60 && geoDirty3D; k++) await wait(100);
+              three.cam.position.copy(C0);
+              three.controls.target.copy(T0);
+              three.controls.update();
+              state.items = keepItemsS;
+              drawFurniture();
+              await wait(200);
+            }
           }
 
           /* r1b–r1d：自己画一间房（空白户型，画在 x = 200 开外：个人户型入口里空白户型的 3D 会带上内置户型的阳台玻璃栏杆，同 S28-46 那一节）。
@@ -9107,6 +9555,68 @@ async function run3DTest() {
                   lbB.d.nin +
                   '）'
               );
+
+              /* r2c（复核第 2 轮 R2-03 = 真实点击 R2-02）：灯的描边框包住看得见的灯体。吸顶灯（cl-flush）的灯罩、筒灯（dl-4）的灯杯 / 筒体
+                 有一大半在天花面以上（俯瞰不画天花，看得见），以前框只按目录高度区间（天花下 9cm）画，灯罩从框的上沿冒出去。
+                 量的是画出来的框（描边 mesh 的包围盒，经过它这一帧的 matrixWorld）与这件所有 mesh 的包围盒 */
+              const lampCov = [];
+              for (const id of ['cl-flush', 'dl-4']) {
+                if (!CATALOG.some((c) => c.id === id)) continue;
+                const it = { uid: uidSeq++, ref: id, x: O + 6, y: 5, rot: 0 };
+                state.items = [it];
+                selOnly(it.uid);
+                drawFurniture();
+                sync3D();
+                await wait(150);
+                const g = three.furnMap.get(it.uid).g;
+                g.updateMatrixWorld(true);
+                const bbL = new THREE.Box3().setFromObject(g),
+                  c = bbL.getCenter(new THREE.Vector3());
+                three.controls.target.copy(c);
+                three.cam.position.set(c.x + 3, c.y + 7, c.z + 6);
+                three.controls.update();
+                await wait(60);
+                const L1 = grabD();
+                const hi = three.selHi && three.selHi.children.find((m) => m.userData.uid === it.uid);
+                let bbH = null;
+                if (hi) {
+                  hi.geometry.computeBoundingBox();
+                  bbH = hi.geometry.boundingBox.clone().applyMatrix4(hi.matrixWorld);
+                }
+                selOnly(null);
+                drawFurniture();
+                const L0 = grabD();
+                const d = diffD(L0, L1, [bboxPxD(it.uid, 10)]);
+                lampCov.push({
+                  id,
+                  ok:
+                    !!bbH &&
+                    bbH.min.y <= bbL.min.y + 0.03 &&
+                    bbH.max.y >= bbL.max.y - 0.03 &&
+                    d.n > 0 &&
+                    d.nin / d.n >= 0.9,
+                  txt:
+                    id +
+                    '：灯体 ' +
+                    (bbL.min.y - curElev()).toFixed(2) +
+                    '–' +
+                    (bbL.max.y - curElev()).toFixed(2) +
+                    'ft · 框 ' +
+                    (bbH
+                      ? (bbH.min.y - curElev()).toFixed(2) + '–' + (bbH.max.y - curElev()).toFixed(2) + 'ft'
+                      : '没有') +
+                    ' · 描边像素 ' +
+                    d.n +
+                    '（框里 ' +
+                    d.nin +
+                    '）',
+                });
+              }
+              T(
+                's29d-r2-light-outline-covers-lamp',
+                lampCov.length === 2 && lampCov.every((q) => q.ok),
+                lampCov.map((q) => q.txt).join(' · ') || '目录里没有这两盏灯'
+              );
               selOnly(null);
               state.items = [];
               drawFurniture();
@@ -9115,14 +9625,33 @@ async function run3DTest() {
 
               /* r1b（R1-02）：自动剖切 + 刷了墙色的房间 + 两段共线的北墙：一段压低、一段全高时，漆跟着各自那一段走。
                  沿北墙内侧取点、不同高度，从房间里贴着墙皮往墙上打水平射线：第一个打到的是「墙」材质而不是漆 = 墙上该有漆却没有；
-                 打到漆、后面却没有墙 = 漆悬在压低的墙上方。镜头从东北、西北各斜着看一次（两段轮流压低），先确认确实一段低一段高 */
+                 打到漆、后面却没有墙 = 漆悬在压低的墙上方。镜头从东北、西北各斜着看一次（两段轮流压低），先确认确实一段低一段高。
+                 复核第 2 轮（R2-02）：接缝 x = 10 两边 ±0.05 / 0.15 / 0.25ft 也取样 —— 以前只在离接缝 2ft 以外取样，看不到接缝上的
+                 光墙条（漆的单元边界粘着上一段多走 ~0.1ft；全高那段的墙头伸进压低那段半个墙厚，那一截没有漆） */
               const wmR = wallMatD();
               const paintSideD = () => {
                 three.scene.updateMatrixWorld(true);
                 const e = curElev(),
                   bad = [];
                 let nP = 0;
-                for (const x of [O + 2, O + 4, O + 6, O + 8, O + 12, O + 14, O + 16, O + 18, O + 20, O + 22])
+                for (const x of [
+                  O + 2,
+                  O + 4,
+                  O + 6,
+                  O + 8,
+                  O + 9.75,
+                  O + 9.85,
+                  O + 9.95,
+                  O + 10.05,
+                  O + 10.15,
+                  O + 10.25,
+                  O + 12,
+                  O + 14,
+                  O + 16,
+                  O + 18,
+                  O + 20,
+                  O + 22,
+                ])
                   for (let hh = 1.0; hh < CEIL_H - 0.3; hh += 0.75) {
                     const hs = new THREE.Raycaster(
                       new THREE.Vector3(x, e + hh, 16 - hw - 0.15),
@@ -9140,11 +9669,12 @@ async function run3DTest() {
                       );
                     if (!hs.length) continue;
                     if (hs[0].object.material === wmR) {
-                      bad.push(x - O + '@' + hh.toFixed(2) + ' 墙没漆');
+                      bad.push((x - O).toFixed(2) + '@' + hh.toFixed(2) + ' 墙没漆');
                       continue;
                     }
                     nP++;
-                    if (!hs.some((q) => q.object.material === wmR)) bad.push(x - O + '@' + hh.toFixed(2) + ' 漆悬空');
+                    if (!hs.some((q) => q.object.material === wmR))
+                      bad.push((x - O).toFixed(2) + '@' + hh.toFixed(2) + ' 漆悬空');
                   }
                 return { bad, nP };
               };

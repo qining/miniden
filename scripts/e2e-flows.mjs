@@ -4570,6 +4570,67 @@ export const FLOWS = [
         nLo > 0 && nHi > 0 && fullAll(w4),
         `自动剖切：压到 90 cm 的采样点 ${nLo} 个、全高 ${nHi} 个 · 全高：最低 ${Math.min(...w4.ys).toFixed(2)}ft`
       );
+
+      /* 复核第 2 轮（ADV-01 = 真实点击 R2-01）：选着一件、在地板空处真双击（clickCount 1 → 2，浏览器自己发 dblclick）进室内：
+         选择留着（检视面板还是这件）；回俯瞰它的投影框里有描边（选中 / Esc 之后两帧的差值像素落在框里）。
+         以前双击的第一下被当成「点空地」，把选择清掉了（起点 3d41af2 留着） */
+      await t.step('选着一件、在地板空处真双击进室内：选择留着；回俯瞰描边还在');
+      await t.eval(`closeMenus()`);
+      await esc();
+      await sleep(500);
+      const pa2 = await spot(uids[0]);
+      const pe2 = JSON.parse(
+        await t.eval(
+          `(()=>{three.cam.updateMatrixWorld(true);three.furnGroup.updateMatrixWorld(true);const r=three.canvas.getBoundingClientRect();` +
+            `const free=(x,y)=>!pickFurniture({clientX:x,clientY:y});let best=null,bd=1e9;` +
+            `for(let i=1;i<14;i++)for(let j=1;j<10;j++){const x=Math.round(r.left+r.width*i/14),y=Math.round(r.top+r.height*j/10);` +
+            `if(!(free(x,y)&&free(x+8,y)&&free(x-8,y)&&free(x,y+8)&&free(x,y-8)))continue;const h=pick3DRay({clientX:x,clientY:y})[0];` +
+            `if(!h||Math.abs(h.point.y-curElev())>0.3||!insideFloorPt(h.point.x,h.point.z))continue;` +
+            `const d=Math.hypot(x-(r.left+r.width/2),y-(r.top+r.height/2));if(d<bd){bd=d;best={x,y};}}return JSON.stringify(best);})()`
+        )
+      );
+      if (!pa2 || !pe2) {
+        t.assert('s29d-dblclick-keeps-selection', false, '点不中这件 / 画布上找不到空地');
+      } else {
+        await t.click({ x: pa2.x, y: pa2.y });
+        await sleep(700);
+        const selD0 = await t.eval(`selUids()`);
+        const title0 = await t.eval(`(document.querySelector('#pTitle')||{}).textContent||''`);
+        await t.mouse('mouseMoved', pe2.x, pe2.y);
+        await t.mouse('mousePressed', pe2.x, pe2.y, { button: 'left', buttons: 1, clickCount: 1 });
+        await t.mouse('mouseReleased', pe2.x, pe2.y, { button: 'left', buttons: 0, clickCount: 1 });
+        await sleep(90);
+        await t.mouse('mousePressed', pe2.x, pe2.y, { button: 'left', buttons: 1, clickCount: 2 });
+        await t.mouse('mouseReleased', pe2.x, pe2.y, { button: 'left', buttons: 0, clickCount: 2 });
+        await t.waitFor(`state.view==='fp' && three.camMode==='fp'`, 12000, '双击进室内');
+        await sleep(600);
+        const selD1 = await t.eval(`selUids()`);
+        const title1 = await t.eval(`(document.querySelector('#pTitle')||{}).textContent||''`);
+        await t.click('#btnDoll');
+        await t.waitFor(`state.view==='doll' && three.camMode==='doll'`, 12000, '回俯瞰');
+        await sleep(900);
+        const selD2 = await t.eval(`selUids()`);
+        const SD = await grab();
+        const bD = await bbox(uids[0]);
+        await esc();
+        await sleep(700);
+        const ND = await grab();
+        const dD = diff(ND, SD, [bD]);
+        const oneD = (a) => a.length === 1 && a[0] === uids[0];
+        t.assert(
+          's29d-dblclick-keeps-selection',
+          oneD(selD0) &&
+            oneD(selD1) &&
+            title1.trim() === title0.trim() &&
+            !/还没选中/.test(title1) &&
+            oneD(selD2) &&
+            dD.n > 0 &&
+            dD.nin / dD.n >= 0.9,
+          `选着 ${JSON.stringify(selD0)}「${title0.trim().slice(0, 20)}」→ 真双击空地进室内：选中 ${JSON.stringify(selD1)}、检视面板「${title1
+            .trim()
+            .slice(0, 20)}」→ 回俯瞰选中 ${JSON.stringify(selD2)}，描边差值像素 ${dD.n}（框里 ${dD.nin}）`
+        );
+      }
       await t.eval(`closeMenus()`);
       await t.click('#btn2d');
       await t.waitFor(`state.view==='2d'`, 12000, '回 2D');
