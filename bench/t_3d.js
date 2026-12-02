@@ -9346,12 +9346,19 @@ async function run3DTest() {
               }
               /* r3b（复核第 3 轮 R3-ADV-01）：自动剖切里，压低的那段墙的墙身范围里不该露出 90 cm 以上没刷漆的墙面 ——
                  全高那段原来被压低那段的墙身盖着的那一截：T 形接点上贯通墙的墙面、伸进压低那段的墙头（两侧和端面）、斜接的端面、
-                 共线接缝上门头 / 窗头伸进去的端面、贴着墙的结构块。判据照审查者的探针：每间房刷了墙色，缺省机位 + 方位 60 / 150 / 240 / 330°，
-                 画布每 2px 一条射线，第一个看得见的命中是墙材质（不是漆）、层内 90 cm + 7cm 以上、法线水平、落在一段压低了的墙（'w'）的墙身矩形里
+                 共线接缝上门头 / 窗头伸进去的端面、贴着墙的结构块。判据照审查者的探针：每间房刷了墙色，机位 + 方位 60 / 150 / 240 / 330°，
+                 每 2px 一条射线，第一个看得见的命中是墙材质（不是漆）、层内 90 cm + 7cm 以上、法线水平、落在一段压低了的墙（'w'）的墙身矩形里
                  （沿段 0..1、离中线半厚 + 1cm）= 一处。哪段墙压低了是量出来的：中线上 1/4、1/2、3/4 处往下打，打到墙材质的地方都在 90 cm 以下。
                  比审查者的探针多一条：视线贴着墙面掠过去的（与墙面夹角 < 5.7°，|cos| < 0.1）不算 —— 漆离墙皮 1.2mm，掠过去的视线会从漆的上沿 / 边沿
                  钻到墙面上（房间本来的漆也一样），那个面在画面上不到一个像素宽；整条没刷漆的面不会只有掠射的视线打得到。
-                 以前示例户型缺省机位 217 处（西墙 × w21 的 T 形接点、东南角 / 西南角斜接、内墙 w17 穿过南墙 w9 那一截） */
+                 以前示例户型缺省机位 217 处（西墙 × w21 的 T 形接点、东南角 / 西南角斜接、内墙 w17 穿过南墙 w9 那一截）。
+                 复核第 4 轮（ADV-02）：以前网格按当时画布的 client 尺寸打、镜头用缺省机位（示例户型的缺省机位按画布宽高比算），窗口布局一变，网格就换一批位置，
+                 偶尔打进接点漆凸角上 1.2mm 的缝（侧面的漆收在墙头、端面的漆离墙皮 1.2mm，斜着看从两块漆之间钻到墙角上）→ 同一份代码三次里红一次。
+                 现在：① 取景钉死 —— 网格按固定的 1000 × 700「画布」打（相机宽高比跟着设、量完还原），镜头按户型包围盒摆（目标点 = 包围盒中心，方向同缺省俯瞰）；
+                 ② 不到一个像素宽的缝不算 —— 一处光墙左右各偏半个像素、或上下各偏半个像素的两条射线都不是光墙 = 宽度不到 1 像素的缝（任何视距下都看不出来），
+                 单独计数、写进读数；整块没刷漆的面至少一个方向上两边都是光墙；
+                 ③ 朝着的地方 1ft 以内没有房间的面不算（朝外 / 户型里没认成房间的角落：全高时看得见的那部分同样是墙本色）——
+                 R4-01 以后结构块不再把整圈墙连成一组，个人户型里一个斜角上一段压低、隔壁那段全高，这种面才露得出来 */
               {
                 await pickModeD('全高');
                 const wmJ = wallMatD(),
@@ -9373,80 +9380,157 @@ async function run3DTest() {
                     const w = hitsAtD(s, f).find((h) => h.object.material === wmJ);
                     return !!w && w.point.y - e <= CUTD + 0.01;
                   });
+                const roomsJ = effRooms()
+                  .filter((r) => r.poly && r.poly.length >= 3)
+                  .map((r) => r.poly);
+                const polyDistJ = (q, P) => {
+                  if (ptInPoly(q, P)) return 0;
+                  let d = Infinity;
+                  for (let i = 0; i < P.length; i++) {
+                    const a = P[i],
+                      b = P[(i + 1) % P.length],
+                      ex = b[0] - a[0],
+                      ey = b[1] - a[1],
+                      l2 = ex * ex + ey * ey || 1e-12,
+                      t = Math.max(0, Math.min(1, ((q[0] - a[0]) * ex + (q[1] - a[1]) * ey) / l2));
+                    d = Math.min(d, Math.hypot(q[0] - a[0] - ex * t, q[1] - a[1] - ey * t));
+                  }
+                  return d;
+                };
                 await pickModeD('自动剖切');
                 setCamMode('doll');
                 await wait(300);
-                const Cd = three.cam.position.clone(),
-                  Td = three.controls.target.clone(),
+                const WJ = 1000,
+                  HJ = 700,
+                  asp0J = three.cam.aspect,
+                  C0J = three.cam.position.clone(),
+                  T0J = three.controls.target.clone();
+                let bx0 = Infinity,
+                  bz0 = Infinity,
+                  bx1 = -Infinity,
+                  bz1 = -Infinity;
+                for (const p of floorPts()) {
+                  bx0 = Math.min(bx0, p[0]);
+                  bx1 = Math.max(bx1, p[0]);
+                  bz0 = Math.min(bz0, p[1]);
+                  bz1 = Math.max(bz1, p[1]);
+                }
+                const Td = new THREE.Vector3((bx0 + bx1) / 2, e, (bz0 + bz1) / 2),
+                  Cd = Td.clone().addScaledVector(
+                    new THREE.Vector3(0.04, 1.15, 1).normalize(),
+                    1.3 * Math.max(bx1 - bx0, bz1 - bz0) + 9
+                  ),
                   Rd = Math.hypot(Cd.x - Td.x, Cd.z - Td.z);
                 const badJ = new Map(),
                   views = [];
                 let nRayJ = 0,
                   nPaintJ = 0,
-                  nGrazeJ = 0;
-                for (const az of [null, 60, 150, 240, 330]) {
-                  if (az != null) {
-                    const a = (az * Math.PI) / 180;
-                    three.cam.position.set(Td.x + Math.sin(a) * Rd, Cd.y, Td.z + Math.cos(a) * Rd);
+                  nGrazeJ = 0,
+                  nCrackJ = 0,
+                  nNoRoomJ = 0;
+                three.cam.aspect = WJ / HJ;
+                three.cam.updateProjectionMatrix();
+                try {
+                  for (const az of [null, 60, 150, 240, 330]) {
+                    if (az == null) three.cam.position.copy(Cd);
+                    else {
+                      const a = (az * Math.PI) / 180;
+                      three.cam.position.set(Td.x + Math.sin(a) * Rd, Cd.y, Td.z + Math.cos(a) * Rd);
+                    }
                     three.controls.target.copy(Td);
                     three.controls.update();
                     await wait(60);
-                  }
-                  three.scene.updateMatrixWorld(true);
-                  three.cam.updateMatrixWorld(true);
-                  const lows = segsJ.filter(lowJ);
-                  const objs = [];
-                  three.staticGroup.traverse((o) => {
-                    if (o.isMesh && shownD(o)) objs.push(o);
-                  });
-                  const R = three.canvas.getBoundingClientRect(),
-                    W = Math.floor(R.width),
-                    H = Math.floor(R.height),
-                    rc = new THREE.Raycaster(),
-                    ndc = new THREE.Vector2();
-                  let nb = 0;
-                  for (let py = 2; py < H; py += 2)
-                    for (let px = 2; px < W; px += 2) {
-                      ndc.set((px / W) * 2 - 1, -(py / H) * 2 + 1);
+                    three.scene.updateMatrixWorld(true);
+                    three.cam.updateMatrixWorld(true);
+                    const lows = segsJ.filter(lowJ);
+                    const objs = [];
+                    three.staticGroup.traverse((o) => {
+                      if (o.isMesh && shownD(o)) objs.push(o);
+                    });
+                    const rc = new THREE.Raycaster(),
+                      ndc = new THREE.Vector2();
+                    const castJ = (px, py) => {
+                      ndc.set((px / WJ) * 2 - 1, -(py / HJ) * 2 + 1);
                       rc.setFromCamera(ndc, three.cam);
-                      const h = rc.intersectObjects(objs, false)[0];
-                      if (!h) continue;
-                      nRayJ++;
+                      return rc.intersectObjects(objs, false)[0] || null;
+                    };
+                    /* 一条射线的第一个命中：'P' 漆 · 'B' 压低那段墙身里 90 cm 以上的光墙（掠射也算 B，另记 g）· 'o' 别的 / 打空 */
+                    const kindJ = (h) => {
+                      if (!h) return { k: 'o' };
                       const o = h.object;
-                      if (o.material && o.material.userData && o.material.userData.roomPaint != null) {
-                        nPaintJ++;
-                        continue;
-                      }
-                      if (o.material !== wmJ || h.point.y - e < CUTD + 0.23 || !h.face) continue;
+                      if (o.material && o.material.userData && o.material.userData.roomPaint != null) return { k: 'P' };
+                      if (o.material !== wmJ || h.point.y - e < CUTD + 0.23 || !h.face) return { k: 'o' };
                       const nrm = h.face.normal.clone().transformDirection(o.matrixWorld);
-                      if (Math.abs(nrm.y) > 0.3) continue;
+                      if (Math.abs(nrm.y) > 0.3) return { k: 'o' };
                       const s = lows.find((q) => inBodyJ(h.point.x, h.point.z, q));
-                      if (!s) continue;
-                      if (Math.abs(nrm.dot(rc.ray.direction)) < 0.1) {
-                        nGrazeJ++;
-                        continue;
+                      if (!s) return { k: 'o' };
+                      /* 复核第 4 轮：这个面朝着的地方 1ft 以内没有房间（朝外 / 户型里没认成房间的角落）= 本来就是墙本色（全高时它看得见的那部分同样没漆），
+                         不算。以前骑在墙上的结构块把整圈墙连成一组、一起剖，这种面从来露不出来（个人户型里一个斜角） */
+                      const fq = [h.point.x + nrm.x * 0.05, h.point.z + nrm.z * 0.05];
+                      if (!roomsJ.some((P) => polyDistJ(fq, P) <= 1)) return { k: 'n' };
+                      return { k: 'B', s, g: Math.abs(nrm.dot(rc.ray.direction)) < 0.1 };
+                    };
+                    let nb = 0;
+                    for (let py = 2; py < HJ; py += 2)
+                      for (let px = 2; px < WJ; px += 2) {
+                        const h = castJ(px, py);
+                        if (!h) continue;
+                        nRayJ++;
+                        const r = kindJ(h);
+                        if (r.k === 'P') nPaintJ++;
+                        if (r.k === 'n') nNoRoomJ++;
+                        if (r.k !== 'B') continue;
+                        if (r.g) {
+                          nGrazeJ++;
+                          continue;
+                        }
+                        const nbJ = [
+                          [-0.5, 0],
+                          [0.5, 0],
+                          [0, -0.5],
+                          [0, 0.5],
+                        ].map(([dx, dy]) => kindJ(castJ(px + dx, py + dy)).k === 'B');
+                        if ((!nbJ[0] && !nbJ[1]) || (!nbJ[2] && !nbJ[3])) {
+                          nCrackJ++;
+                          continue;
+                        }
+                        nb++;
+                        const k = (az == null ? '正面' : az + '°') + ' ' + (r.s._id || r.s.t);
+                        if (!badJ.has(k))
+                          badJ.set(k, { n: 0, p: [h.point.x, h.point.z, h.point.y - e].map((v) => +v.toFixed(2)) });
+                        badJ.get(k).n++;
                       }
-                      nb++;
-                      const k = (az == null ? '缺省' : az + '°') + ' ' + (s._id || s.t);
-                      if (!badJ.has(k))
-                        badJ.set(k, { n: 0, p: [h.point.x, h.point.z, h.point.y - e].map((v) => +v.toFixed(2)) });
-                      badJ.get(k).n++;
-                    }
-                  views.push((az == null ? '缺省' : az + '°') + ' 压低 ' + lows.length + ' 段 / 露墙 ' + nb);
+                    views.push((az == null ? '正面' : az + '°') + ' 压低 ' + lows.length + ' 段 / 露墙 ' + nb);
+                  }
+                } finally {
+                  three.cam.aspect = asp0J;
+                  three.cam.updateProjectionMatrix();
+                  three.cam.position.copy(C0J);
+                  three.controls.target.copy(T0J);
+                  three.controls.update();
                 }
                 await pickModeD('全高');
                 const nBadJ = [...badJ.values()].reduce((a, b) => a + b.n, 0);
                 T(
                   's29d-r3-junction-paint-follows-cut',
                   !!wmJ && nRayJ > 0 && nPaintJ > 0 && nBadJ === 0,
-                  views.join(' · ') +
+                  '取景 ' +
+                    WJ +
+                    '×' +
+                    HJ +
+                    '、机位按包围盒 · ' +
+                    views.join(' · ') +
                     ' · 射线 ' +
                     nRayJ +
                     ' 条、打到漆 ' +
                     nPaintJ +
                     ' 条（掠射不算的 ' +
                     nGrazeJ +
-                    ' 条）· 露出没刷漆的墙 ' +
+                    ' 条、不到一个像素宽的缝 ' +
+                    nCrackJ +
+                    ' 处、朝着的地方 1ft 内没有房间的 ' +
+                    nNoRoomJ +
+                    ' 处）· 露出没刷漆的墙 ' +
                     nBadJ +
                     ' 处' +
                     (nBadJ
@@ -9458,6 +9542,176 @@ async function run3DTest() {
                           .join('，') +
                         '）'
                       : '')
+                );
+              }
+              /* r4c（复核第 4 轮 R4-02）：接点上的漆刷「这一截所在的那面墙」在这间房里的装修，不是离它最近的那条房间边的。
+                 套「深色复古」（全屋 + 覆盖：燕麦墙，每间卧室最长的那面墙墨绿强调）。每面强调墙的两头（房间的角）各试两种：
+                 ① 强调墙全高、拐角那面墙压低 → 强调墙伸进拐角那面墙墙身里的那一截（它自己的延续）是强调色；
+                 ② 强调墙压低、拐角那面墙全高 → 拐角那面墙伸进强调墙墙身里的那一截是它自己的颜色（燕麦），不是强调色。
+                 颜色是量出来的：房间里离角 0.5ft、离墙 0.3ft 朝墙面水平打一条射线，打到的漆 = 这面墙该有的颜色；角外 0.1ft（压低那面墙的墙身里）
+                 同一高度、同一方向打一条 = 接点上实际的颜色（离墙面 0.3ft 一带打不到东西 = 那面墙在这个角上没有伸出去的一截，这一处不算）。
+                 哪面墙压低 / 全高也是量的（竖直往下打）；镜头按每一处摆：正对要压低的那面墙、侧对另一面。
+                 以前按「离这一截最近的那条房间边」取：在角上两条边一样近，审查者在示例户型 83 块接点漆里数出 8 块取错（墨绿刷到相邻的燕麦墙上，强调墙自己的延续反而是燕麦）；这一条在示例户型量得到的 7 处全错 */
+              {
+                const snapV = schemeSnap(),
+                  C0v = three.cam.position.clone(),
+                  T0v = three.controls.target.clone();
+                const rowsV = [],
+                  badV = [];
+                let nTryV = 0,
+                  nAccV = 0;
+                try {
+                  await pickModeD('全高');
+                  claimRoomRegions();
+                  applyScheme(schemeById('vintage'), 'all', 'over', false);
+                  geoChanged();
+                  for (let k = 0; k < 60 && (geoDirty3D || !three.staticGroup); k++) await wait(100);
+                  const wmV = wallMatD();
+                  await pickModeD('自动剖切');
+                  const ev = curElev();
+                  const colV = (o) => {
+                    const m = o && o.material;
+                    return m && m.color
+                      ? '#' +
+                          m.color.clone().convertLinearToSRGB().getHexString() +
+                          (m.map ? '+' + m.map.uuid.slice(0, 4) : '')
+                      : '?';
+                  };
+                  const isPaintV = (o) =>
+                    !!(o && o.material && o.material.userData && o.material.userData.roomPaint != null);
+                  const hRayV = (p, d, h) => {
+                    const hs = new THREE.Raycaster(
+                      new THREE.Vector3(p[0], ev + h, p[1]),
+                      new THREE.Vector3(d[0], 0, d[1]),
+                      0,
+                      0.7
+                    )
+                      .intersectObjects([three.staticGroup], true)
+                      .filter((q) => q.object.isMesh && shownD(q.object));
+                    return hs[0] || null;
+                  };
+                  const topV = (p) => {
+                    const hs = new THREE.Raycaster(
+                      new THREE.Vector3(p[0], ev + CEIL_H + 3, p[1]),
+                      new THREE.Vector3(0, -1, 0)
+                    )
+                      .intersectObjects([three.staticGroup], true)
+                      .filter((q) => q.object.isMesh && shownD(q.object) && q.object.material === wmV);
+                    return hs[0] ? hs[0].point.y - ev : null;
+                  };
+                  const at = (K, a, ka, b, kb) => [K[0] + a[0] * ka + b[0] * kb, K[1] + a[1] * ka + b[1] * kb];
+                  for (const R of effRooms()) {
+                    if (!R.poly || R.poly.length < 3 || !Array.isArray(R.faces)) continue;
+                    const P = R.poly,
+                      n = P.length;
+                    const inN = (A, B) => {
+                      const L = Math.hypot(B[0] - A[0], B[1] - A[1]),
+                        u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
+                      let m = [-u[1], u[0]];
+                      if (!ptInPoly([(A[0] + B[0]) / 2 + m[0] * 0.05, (A[1] + B[1]) / 2 + m[1] * 0.05], P))
+                        m = [-m[0], -m[1]];
+                      return { L, u, m };
+                    };
+                    for (let i = 0; i < n; i++) {
+                      const A = P[i],
+                        B = P[(i + 1) % n],
+                        f = faceOf(R, A, B);
+                      if (!f || !f.wall || !f.wall.color || f.wall.color === R.wallColor) continue;
+                      const E = inN(A, B);
+                      if (E.L < 0.8) continue; // 参照射线离角 0.5ft，要落在这条边上
+                      nAccV++;
+                      for (const end of [0, 1]) {
+                        const K = end ? B : A,
+                          Q = end ? P[(i + 2) % n] : P[(i - 1 + n) % n],
+                          uOut = end ? E.u : [-E.u[0], -E.u[1]],
+                          E2 = inN(K, Q);
+                        if (E2.L < 0.8 || Math.abs(E.u[0] * E2.u[1] - E.u[1] * E2.u[0]) < 0.7) continue; // 只试接近直角的角
+                        /* ① 强调墙（沿 E）全高、拐角那面墙（沿 E2）压低；② 反过来。X = 要看的那面墙（射线打它的墙面），Y = 压低的那面 */
+                        for (const [kind, Xu, Xm, Ym] of [
+                          ['强调墙的延续', uOut, E.m, E2.m],
+                          ['拐角那面墙', [-E2.u[0], -E2.u[1]], E2.m, E.m],
+                        ]) {
+                          const T0 = at(K, Ym, 2.5, Xm, 3),
+                            dC = [-Ym[0], -Ym[1]];
+                          three.controls.target.set(T0[0], ev, T0[1]);
+                          three.cam.position.set(T0[0] + dC[0] * 25, ev + 30, T0[1] + dC[1] * 25);
+                          three.controls.update();
+                          wallCutApply(true);
+                          three.scene.updateMatrixWorld(true);
+                          const spot = at(K, Xu, 0.1, Xm, 0.3),
+                            ref = at(K, Xu, -0.5, Xm, 0.3),
+                            dir = [-Xm[0], -Xm[1]];
+                          const yLow = topV(spot),
+                            xTop = topV(at(K, Xu, -1, Xm, -0.15));
+                          const tag = roomFallbackName(R) + ' 第 ' + (end ? (i + 1) % n : i) + ' 角·' + kind;
+                          if (yLow == null || yLow > CUTD + 0.01 || xTop == null || xTop < CEIL_H - 0.3) {
+                            rowsV.push(
+                              tag +
+                                ' 剖不出（压低的那面 ' +
+                                (yLow == null ? '—' : yLow.toFixed(2)) +
+                                ' / 全高的那面 ' +
+                                (xTop == null ? '—' : xTop.toFixed(2)) +
+                                'ft）'
+                            );
+                            continue;
+                          }
+                          let used = null,
+                            want = null,
+                            skip = false;
+                          for (const h of [4.6, 6.4]) {
+                            const r0 = hRayV(ref, dir, h),
+                              r1 = hRayV(spot, dir, h);
+                            if (!r0 || !isPaintV(r0.object) || r0.distance < 0.2 || r0.distance > 0.42) {
+                              skip = true;
+                              break;
+                            }
+                            if (
+                              !r1 ||
+                              r1.distance < 0.2 ||
+                              r1.distance > 0.42 ||
+                              (!isPaintV(r1.object) && r1.object.material !== wmV)
+                            ) {
+                              skip = true; // 那面墙在这个角上没有伸出去的一截 / 挡着别的东西（柜子之类）
+                              break;
+                            }
+                            const w = colV(r0.object),
+                              u = isPaintV(r1.object) ? colV(r1.object) : '光墙';
+                            if (want == null) want = w;
+                            if (used == null || u !== want) used = u;
+                          }
+                          if (skip) {
+                            rowsV.push(tag + ' 量不了（没有伸出去的一截 / 挡着别的东西）');
+                            continue;
+                          }
+                          nTryV++;
+                          rowsV.push(tag + ' ' + used + (used === want ? '' : '≠' + want));
+                          if (used !== want) badV.push(tag + ' 刷成 ' + used + '、该是 ' + want);
+                        }
+                      }
+                    }
+                  }
+                } finally {
+                  await pickModeD('全高');
+                  schemeRestore(snapV);
+                  geoChanged();
+                  for (let k = 0; k < 60 && geoDirty3D; k++) await wait(100);
+                  three.cam.position.copy(C0v);
+                  three.controls.target.copy(T0v);
+                  three.controls.update();
+                }
+                T(
+                  's29d-r4-junction-paint-face-color',
+                  nAccV > 0 && nTryV >= 2 && badV.length === 0,
+                  '深色复古：强调墙 ' +
+                    nAccV +
+                    ' 面 · 量到的接点 ' +
+                    nTryV +
+                    ' 处、颜色不对 ' +
+                    badV.length +
+                    ' 处' +
+                    (badV.length ? '（' + badV.slice(0, 4).join('，') + '）' : '') +
+                    ' · ' +
+                    rowsV.slice(0, 10).join('；')
                 );
               }
               /* ③ 材质预览的快路径（S28-51）照旧认得出「结构没变」：只换一间房的墙色，新旧两棵树逐节点对得上 → 'swap'（不整棵换）。
@@ -9984,6 +10238,233 @@ async function run3DTest() {
               drawFurniture();
               await wait(200);
             }
+          }
+          /* ===== S29d 复核第 4 轮（R4-01 · R4-02 · ADV-02 · QA R4-02）：r4c 在上面（每间房刷了墙色的那一节里），r3b 改了取景（同一节）===== */
+          /* r4a（R4-01）：四角有柱的房间，柱子不能把四面墙连成一组。空白户型（画在 x = 200 开外，同 r1b）：20 × 14ft、墙厚 20cm，
+             四个角各一根 1.6ft 的方柱，x = 10 一道 12cm 的内墙。镜头在南边、目标点在房间中心，自动剖切：
+             南墙（朝着镜头、在目标点前面）和南边两根柱压到 90 cm；北墙（在目标点后面）、东西墙（侧对镜头）、内墙、北边两根柱仍是全高。
+             以前（复核第 3 轮）柱和墙用并查集传递地并成一组：南墙要剖，经四根柱把整圈墙都带着压到 90 cm（北 / 东 / 西墙 2.95ft）。
+             墙顶是量的：中线上（柱子量它伸出墙外的那一角）竖直往下打，第一个看得见的命中 */
+          {
+            const homeQ = PLAN_ID,
+              keepQ = state.items.slice();
+            setView('2d');
+            await wait(100);
+            if (wallEdit.on) setWallEdit(false);
+            createBlankPlan();
+            const pidQ = PLAN_ID;
+            try {
+              const O = 200,
+                wdQ = cmToWd(20);
+              pushUserWall(O, 0, O + 20, 0, 'w', wdQ);
+              pushUserWall(O + 20, 0, O + 20, 14, 'w', wdQ);
+              pushUserWall(O + 20, 14, O, 14, 'w', wdQ);
+              pushUserWall(O, 14, O, 0, 'w', wdQ);
+              pushUserWall(O + 10, 0, O + 10, 14, 'w', cmToWd(12));
+              for (const [cx, cz] of [
+                [O, 0],
+                [O + 20, 0],
+                [O + 20, 14],
+                [O, 14],
+              ])
+                pushUserPoly([
+                  [cx - 0.8, cz - 0.8],
+                  [cx + 0.8, cz - 0.8],
+                  [cx + 0.8, cz + 0.8],
+                  [cx - 0.8, cz + 0.8],
+                ]);
+              geoChanged();
+              state.items = [];
+              selOnly(null);
+              drawFurniture();
+              await viewD('doll');
+              setCamMode('doll');
+              for (let k = 0; k < 40 && geoDirty3D; k++) await wait(100);
+              const topQ = (p) => {
+                three.scene.updateMatrixWorld(true);
+                const e = curElev(),
+                  h = new THREE.Raycaster(new THREE.Vector3(p[0], e + CEIL_H + 3, p[1]), new THREE.Vector3(0, -1, 0))
+                    .intersectObjects([three.staticGroup], true)
+                    .filter((q) => q.object.isMesh && shownD(q.object))[0];
+                return h ? h.point.y - e : null;
+              };
+              const ptsQ = {
+                北墙: [O + 5, 0],
+                东墙: [O + 20, 7],
+                西墙: [O, 7],
+                内墙: [O + 10, 4],
+                西北柱: [O - 0.6, -0.6],
+                东北柱: [O + 20.6, -0.6],
+                南墙: [O + 5, 14],
+                西南柱: [O - 0.6, 14.6],
+                东南柱: [O + 20.6, 14.6],
+              };
+              await pickModeD('全高');
+              const fullQ = {},
+                autoQ = {};
+              for (const k in ptsQ) fullQ[k] = topQ(ptsQ[k]);
+              three.controls.target.set(O + 10, 0, 7);
+              three.cam.position.set(O + 10, 22, 27);
+              three.controls.update();
+              await pickModeD('自动剖切');
+              for (const k in ptsQ) autoQ[k] = topQ(ptsQ[k]);
+              const hiQ = (v) => v != null && v > CEIL_H - 0.3,
+                loQ = (v) => v != null && v <= CUTD + 0.01;
+              const keepHiQ = ['北墙', '东墙', '西墙', '内墙', '西北柱', '东北柱'],
+                goLoQ = ['南墙', '西南柱', '东南柱'];
+              const f2 = (v) => (v == null ? '—' : v.toFixed(2));
+              T(
+                's29d-r4-corner-columns-far-walls-full',
+                Object.values(fullQ).every(hiQ) &&
+                  keepHiQ.every((k) => hiQ(autoQ[k])) &&
+                  goLoQ.every((k) => loQ(autoQ[k])),
+                '全高档 ' +
+                  (Object.values(fullQ).every(hiQ)
+                    ? '都是全高'
+                    : Object.keys(ptsQ)
+                        .map((k) => k + f2(fullQ[k]))
+                        .join(' ')) +
+                  ' · 从南边看自动剖切：' +
+                  Object.keys(ptsQ)
+                    .map((k) => k + ' ' + f2(autoQ[k]))
+                    .join(' / ') +
+                  'ft（90 cm = ' +
+                  CUTD.toFixed(3) +
+                  '；北 / 东 / 西墙、内墙、北边两根柱该是全高，南墙与南边两根柱该压低）'
+              );
+            } finally {
+              await pickModeD('全高');
+              setView('2d');
+              await wait(200);
+              if (wallEdit.on) setWallEdit(false);
+              if (PLAN_ID === pidQ) {
+                deleteCurrentPlan();
+                deleteCurrentPlan();
+              }
+              if (PLAN_ID !== homeQ) switchPlan(homeQ, true);
+              state.items = keepQ;
+              drawFurniture();
+              await wait(200);
+            }
+          }
+          /* r4b（R4-01）：12 × 12 柱网（每个格子 12ft；312 段 20cm 的墙，13 × 13 根 1.6ft 方柱压在每个交点上）。
+             「跟着谁剖」（cutGlue 记在 u.grp）不能连成一大片：组数 > 1，最大的一组 ≤ 5（一根柱 + 它压着的四段墙）。
+             以前并查集传递：1 组、481 个单元全在里面（任何一段要剖 = 整张柱网压到 90 cm）。
+             顺带守住「先比包围盒、只对挨得着的裁多边形」：clipPolyConvex 调用次数 ≤ 柱数 × 8（以前每对都裁：169 × 312 = 52,728 次，建一次树约 10ms） */
+          {
+            const homeN = PLAN_ID;
+            setView('2d');
+            await wait(100);
+            if (wallEdit.on) setWallEdit(false);
+            createBlankPlan();
+            const pidN = PLAN_ID;
+            try {
+              const nN = 12,
+                cellN = 12,
+                wdN = cmToWd(20);
+              for (let i = 0; i <= nN; i++)
+                for (let j = 0; j < nN; j++) {
+                  pushUserWall(i * cellN, j * cellN, i * cellN, (j + 1) * cellN, 'w', wdN);
+                  pushUserWall(j * cellN, i * cellN, (j + 1) * cellN, i * cellN, 'w', wdN);
+                }
+              for (let i = 0; i <= nN; i++)
+                for (let j = 0; j <= nN; j++) {
+                  const cx = i * cellN,
+                    cz = j * cellN;
+                  pushUserPoly([
+                    [cx - 0.8, cz - 0.8],
+                    [cx + 0.8, cz - 0.8],
+                    [cx + 0.8, cz + 0.8],
+                    [cx - 0.8, cz + 0.8],
+                  ]);
+                }
+              geoChanged();
+              const cp0 = clipPolyConvex;
+              let nClipN = 0;
+              clipPolyConvex = function () {
+                nClipN++;
+                return cp0.apply(this, arguments);
+              };
+              const UN = new Map();
+              try {
+                cutUnitsAdd(UN, '');
+              } finally {
+                clipPolyConvex = cp0;
+              }
+              const unitsN = [...UN.values()],
+                nBlkN = unitsN.filter((u) => u.pts).length,
+                nWallN = unitsN.length - nBlkN;
+              const gsN = new Set();
+              for (const u of unitsN) if (u.grp) gsN.add(u.grp);
+              const bigN = Math.max(0, ...[...gsN].map((g) => g.length));
+              T(
+                's29d-r4-grid-glue-groups',
+                nWallN === 312 && nBlkN === 169 && gsN.size > 1 && bigN <= 5 && nClipN <= nBlkN * 8,
+                '柱网 ' +
+                  nWallN +
+                  ' 段墙 + ' +
+                  nBlkN +
+                  ' 根柱 · 组数 ' +
+                  gsN.size +
+                  '、最大的一组 ' +
+                  bigN +
+                  ' 个单元 · clipPolyConvex ' +
+                  nClipN +
+                  ' 次'
+              );
+            } finally {
+              setView('2d');
+              await wait(100);
+              if (wallEdit.on) setWallEdit(false);
+              if (PLAN_ID === pidN) {
+                deleteCurrentPlan();
+                deleteCurrentPlan();
+              }
+              if (PLAN_ID !== homeN) switchPlan(homeN, true);
+              drawFurniture();
+              await wait(100);
+            }
+          }
+          /* r4d（QA S29d-R4-02）：「文件 ▾」里导出图片那一项按当前视图写对 —— 2D「导出平面图图片（PNG）」、3D「导出 3D 画面（PNG）」，
+             3D 里点它下载的就是 3D渲染.png。以前 3D 里照样写「导出平面图图片（PNG）」（起点就这样） */
+          {
+            const labelN = () => {
+              closeMenus();
+              document.querySelector('#btnMore').click();
+              const b = document.querySelector('#btnExport'),
+                r = b ? b.getBoundingClientRect() : null;
+              const out = { t: b ? b.textContent.trim() : '', vis: !!(r && r.width > 0 && r.height > 0) };
+              return out;
+            };
+            setView('2d');
+            await wait(60);
+            const l2 = labelN();
+            closeMenus();
+            setView('doll');
+            await wait(60);
+            const l3 = labelN();
+            let dl = null;
+            const ac0 = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              dl = this.download || '';
+            };
+            try {
+              document.querySelector('#btnExport').click();
+            } finally {
+              HTMLAnchorElement.prototype.click = ac0;
+            }
+            closeMenus();
+            setView('2d');
+            await wait(60);
+            T(
+              's29d-r4-export-label-by-view',
+              l2.vis &&
+                l3.vis &&
+                l2.t === '导出平面图图片（PNG）' &&
+                l3.t === '导出 3D 画面（PNG）' &&
+                dl === '3D渲染.png',
+              '2D：「' + l2.t + '」· 3D：「' + l3.t + '」· 3D 里点它下载 ' + (dl == null ? '（没下载）' : dl)
+            );
           }
         } catch (e) {
           T('s29d-r1-section', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
