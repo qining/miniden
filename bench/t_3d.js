@@ -9306,6 +9306,160 @@ async function run3DTest() {
                   ' 条' +
                   (badS.length ? '（' + badS.slice(0, 4).join('，') + '）' : '')
               );
+              /* r3a（复核第 3 轮 R3-01 = R3-ADV-02）：场景三角形（场景预算提醒用的那个数）只数会画的那一份。全高档 = 看得见的静态 mesh 的三角形
+                 （单层户型、全高档里藏着的只有缺省藏着的「分开的那一份」）；切矮墙 / 自动剖切前后不变。
+                 以前 sceneTriangles 把缺省藏着的那一份也算进去：示例户型刷了墙色，静态 7k 记成 14k —— 超预算的提示提前报、报的数偏大 */
+              {
+                const triD = (root, pred) => {
+                  let t = 0;
+                  root.traverse((o) => {
+                    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || (pred && !pred(o))) return;
+                    const g = o.geometry;
+                    t += (g.index ? g.index.count : g.attributes.position.count) / 3;
+                  });
+                  return t;
+                };
+                await pickModeD('全高');
+                const furnT = three.furnGroup ? triD(three.furnGroup) : 0,
+                  allT = triD(three.staticGroup),
+                  visT = triD(three.staticGroup, shownD),
+                  stF = sceneTriangles() - furnT;
+                await pickModeD('矮墙');
+                const stL = sceneTriangles() - furnT;
+                await pickModeD('自动剖切');
+                const stA = sceneTriangles() - furnT;
+                await pickModeD('全高');
+                T(
+                  's29d-r3-scene-tri-drawn-copy',
+                  allT > visT && (hasLevelsNow() || stF === visT) && stL === stF && stA === stF,
+                  '静态 mesh 全部 ' +
+                    allT +
+                    ' / 全高档看得见的 ' +
+                    visT +
+                    ' 三角形 · sceneTriangles 记的静态部分：全高 ' +
+                    stF +
+                    ' / 矮墙 ' +
+                    stL +
+                    ' / 自动剖切 ' +
+                    stA
+                );
+              }
+              /* r3b（复核第 3 轮 R3-ADV-01）：自动剖切里，压低的那段墙的墙身范围里不该露出 90 cm 以上没刷漆的墙面 ——
+                 全高那段原来被压低那段的墙身盖着的那一截：T 形接点上贯通墙的墙面、伸进压低那段的墙头（两侧和端面）、斜接的端面、
+                 共线接缝上门头 / 窗头伸进去的端面、贴着墙的结构块。判据照审查者的探针：每间房刷了墙色，缺省机位 + 方位 60 / 150 / 240 / 330°，
+                 画布每 2px 一条射线，第一个看得见的命中是墙材质（不是漆）、层内 90 cm + 7cm 以上、法线水平、落在一段压低了的墙（'w'）的墙身矩形里
+                 （沿段 0..1、离中线半厚 + 1cm）= 一处。哪段墙压低了是量出来的：中线上 1/4、1/2、3/4 处往下打，打到墙材质的地方都在 90 cm 以下。
+                 比审查者的探针多一条：视线贴着墙面掠过去的（与墙面夹角 < 5.7°，|cos| < 0.1）不算 —— 漆离墙皮 1.2mm，掠过去的视线会从漆的上沿 / 边沿
+                 钻到墙面上（房间本来的漆也一样），那个面在画面上不到一个像素宽；整条没刷漆的面不会只有掠射的视线打得到。
+                 以前示例户型缺省机位 217 处（西墙 × w21 的 T 形接点、东南角 / 西南角斜接、内墙 w17 穿过南墙 w9 那一截） */
+              {
+                await pickModeD('全高');
+                const wmJ = wallMatD(),
+                  e = curElev(),
+                  segsJ = effWalls().filter((s) => s.t === 'w' && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.05);
+                const inBodyJ = (x, z, s) => {
+                  const dx = s.x2 - s.x1,
+                    dy = s.y2 - s.y1,
+                    L2 = dx * dx + dy * dy;
+                  const t = ((x - s.x1) * dx + (z - s.y1) * dy) / L2;
+                  if (t < 0 || t > 1) return false;
+                  return (
+                    Math.abs((x - s.x1) * dy - (z - s.y1) * dx) / Math.sqrt(L2) <=
+                    (s.wd != null ? s.wd : 6.5) / S / 2 + 0.01
+                  );
+                };
+                const lowJ = (s) =>
+                  [0.25, 0.5, 0.75].every((f) => {
+                    const w = hitsAtD(s, f).find((h) => h.object.material === wmJ);
+                    return !!w && w.point.y - e <= CUTD + 0.01;
+                  });
+                await pickModeD('自动剖切');
+                setCamMode('doll');
+                await wait(300);
+                const Cd = three.cam.position.clone(),
+                  Td = three.controls.target.clone(),
+                  Rd = Math.hypot(Cd.x - Td.x, Cd.z - Td.z);
+                const badJ = new Map(),
+                  views = [];
+                let nRayJ = 0,
+                  nPaintJ = 0,
+                  nGrazeJ = 0;
+                for (const az of [null, 60, 150, 240, 330]) {
+                  if (az != null) {
+                    const a = (az * Math.PI) / 180;
+                    three.cam.position.set(Td.x + Math.sin(a) * Rd, Cd.y, Td.z + Math.cos(a) * Rd);
+                    three.controls.target.copy(Td);
+                    three.controls.update();
+                    await wait(60);
+                  }
+                  three.scene.updateMatrixWorld(true);
+                  three.cam.updateMatrixWorld(true);
+                  const lows = segsJ.filter(lowJ);
+                  const objs = [];
+                  three.staticGroup.traverse((o) => {
+                    if (o.isMesh && shownD(o)) objs.push(o);
+                  });
+                  const R = three.canvas.getBoundingClientRect(),
+                    W = Math.floor(R.width),
+                    H = Math.floor(R.height),
+                    rc = new THREE.Raycaster(),
+                    ndc = new THREE.Vector2();
+                  let nb = 0;
+                  for (let py = 2; py < H; py += 2)
+                    for (let px = 2; px < W; px += 2) {
+                      ndc.set((px / W) * 2 - 1, -(py / H) * 2 + 1);
+                      rc.setFromCamera(ndc, three.cam);
+                      const h = rc.intersectObjects(objs, false)[0];
+                      if (!h) continue;
+                      nRayJ++;
+                      const o = h.object;
+                      if (o.material && o.material.userData && o.material.userData.roomPaint != null) {
+                        nPaintJ++;
+                        continue;
+                      }
+                      if (o.material !== wmJ || h.point.y - e < CUTD + 0.23 || !h.face) continue;
+                      const nrm = h.face.normal.clone().transformDirection(o.matrixWorld);
+                      if (Math.abs(nrm.y) > 0.3) continue;
+                      const s = lows.find((q) => inBodyJ(h.point.x, h.point.z, q));
+                      if (!s) continue;
+                      if (Math.abs(nrm.dot(rc.ray.direction)) < 0.1) {
+                        nGrazeJ++;
+                        continue;
+                      }
+                      nb++;
+                      const k = (az == null ? '缺省' : az + '°') + ' ' + (s._id || s.t);
+                      if (!badJ.has(k))
+                        badJ.set(k, { n: 0, p: [h.point.x, h.point.z, h.point.y - e].map((v) => +v.toFixed(2)) });
+                      badJ.get(k).n++;
+                    }
+                  views.push((az == null ? '缺省' : az + '°') + ' 压低 ' + lows.length + ' 段 / 露墙 ' + nb);
+                }
+                await pickModeD('全高');
+                const nBadJ = [...badJ.values()].reduce((a, b) => a + b.n, 0);
+                T(
+                  's29d-r3-junction-paint-follows-cut',
+                  !!wmJ && nRayJ > 0 && nPaintJ > 0 && nBadJ === 0,
+                  views.join(' · ') +
+                    ' · 射线 ' +
+                    nRayJ +
+                    ' 条、打到漆 ' +
+                    nPaintJ +
+                    ' 条（掠射不算的 ' +
+                    nGrazeJ +
+                    ' 条）· 露出没刷漆的墙 ' +
+                    nBadJ +
+                    ' 处' +
+                    (nBadJ
+                      ? '（' +
+                        [...badJ]
+                          .sort((a, b) => b[1].n - a[1].n)
+                          .slice(0, 6)
+                          .map(([k, v]) => k + ' ×' + v.n + ' @' + v.p.join(','))
+                          .join('，') +
+                        '）'
+                      : '')
+                );
+              }
               /* ③ 材质预览的快路径（S28-51）照旧认得出「结构没变」：只换一间房的墙色，新旧两棵树逐节点对得上 → 'swap'（不整棵换）。
                  放在最后：快路径会把静态场景的材质换成新树里的，上面认好的墙材质就不是同一个对象了 ——
                  全高档、矮墙档（分开的那一份正画着）各试一次。两套漆的桶编号不带颜色，不然换个颜色 userData 就对不上（修的时候自己踩过） */
@@ -9741,6 +9895,92 @@ async function run3DTest() {
               }
               if (PLAN_ID !== homeR) switchPlan(homeR, true);
               state.items = keepR;
+              drawFurniture();
+              await wait(200);
+            }
+          }
+          /* r3c（复核第 3 轮）：贴着墙的结构块和那段墙一起剖。空白户型里一段墙（x 200–212，z = 0），一块墙带骑在它南半边、往南伸 2.5ft
+             （沿墙 10ft，个人户型里有这种：墙带 / 墙角的厚块）。镜头在北边、目标点在墙南 1ft：墙自己判「朝着镜头、在目标点前面」要剖，
+             墙带的中心在目标点后面、自己判不剖 —— 以前墙压到 90 cm、骑在它墙身上的墙带整块立着，墙中线上那个面整面露出来（个人户型一面 6ft 宽的光墙）。
+             现在一组一起剖：墙带也压到 90 cm */
+          {
+            const homeG = PLAN_ID,
+              keepG = state.items.slice();
+            setView('2d'); // 不等 3D 建完（viewD 在 2D 里会把 geoDirty3D 等满 4s：这一节只看自己建的那份户型）
+            await wait(100);
+            if (wallEdit.on) setWallEdit(false);
+            createBlankPlan();
+            const pidG = PLAN_ID;
+            try {
+              const O = 200,
+                wdG = cmToWd(15),
+                hw = wdG / S / 2;
+              pushUserWall(O, 0, O + 12, 0, 'w', wdG);
+              pushUserPoly([
+                [O + 1, 0],
+                [O + 11, 0],
+                [O + 11, 2.5],
+                [O + 1, 2.5],
+              ]);
+              geoChanged();
+              state.items = [];
+              selOnly(null);
+              drawFurniture();
+              await viewD('doll');
+              setCamMode('doll');
+              for (let k = 0; k < 40 && geoDirty3D; k++) await wait(100);
+              await pickModeD('全高');
+              const topAt = (x, z) => {
+                three.scene.updateMatrixWorld(true);
+                const e = curElev(),
+                  h = new THREE.Raycaster(new THREE.Vector3(x, e + CEIL_H + 3, z), new THREE.Vector3(0, -1, 0))
+                    .intersectObjects([three.staticGroup], true)
+                    .filter((q) => q.object.isMesh && shownD(q.object))[0];
+                return h ? h.point.y - e : null;
+              };
+              const wallF = topAt(O + 6, -hw / 2),
+                bandF = topAt(O + 6, 1.8);
+              three.controls.target.set(O + 6, 0, 1.0);
+              three.cam.position.set(O + 6, 20, 1.0 - 15);
+              three.controls.update();
+              await pickModeD('自动剖切');
+              await wait(60);
+              const wallA = topAt(O + 6, -hw / 2),
+                bandA = topAt(O + 6, 1.8);
+              const f2 = (v) => (v == null ? '—' : v.toFixed(2));
+              T(
+                's29d-r3-band-cut-with-wall',
+                wallF != null &&
+                  bandF != null &&
+                  wallF > CEIL_H - 0.3 &&
+                  bandF > CEIL_H - 0.3 &&
+                  wallA != null &&
+                  wallA <= CUTD + 0.01 &&
+                  bandA != null &&
+                  bandA <= CUTD + 0.01,
+                '全高：墙顶 ' +
+                  f2(wallF) +
+                  ' / 墙带顶 ' +
+                  f2(bandF) +
+                  'ft · 自动剖切（墙自己判要剖、墙带自己判不剖）：墙顶 ' +
+                  f2(wallA) +
+                  ' / 墙带顶 ' +
+                  f2(bandA) +
+                  'ft（90 cm = ' +
+                  CUTD.toFixed(3) +
+                  '）'
+              );
+            } finally {
+              await pickModeD('全高');
+              setView('2d');
+              await wait(200);
+              if (wallEdit.on) setWallEdit(false);
+              if (PLAN_ID === pidG) {
+                deleteCurrentPlan();
+                deleteCurrentPlan();
+              }
+              if (PLAN_ID !== homeG) switchPlan(homeG, true);
+              state.items = keepG;
               drawFurniture();
               await wait(200);
             }
