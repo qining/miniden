@@ -9310,8 +9310,10 @@ function roomWindows(r){
 }
 /* 刷墙：房间轮廓的每条边沿墙皮取样（每 3cm 一点），看墙皮背后 3.6cm 是什么 →
    墙 / 柱 = 整面高；窗 = 窗台以下 + 过梁以上（落地窗不刷）；门洞 = 门头以上；开口 / 什么都没有 = 不刷。
-   相邻同类的取样点并成一段。返回 [{a:[x,y], b:[x,y], n:[nx,ny], z:[[y0,y1],…]}]（n 指向房间里） */
-function roomPaintRuns(r){
+   相邻同类的取样点并成一段。返回 [{a:[x,y], b:[x,y], n:[nx,ny], z:[[y0,y1],…]}]（n 指向房间里）。
+   unitAt(x, y)（S29d 复核第 1 轮 R1-02，只有 3D 墙漆传）：每个取样点贴着哪个剖切单元 —— 同一类、单元不同的不并成一段，每段带 unit。
+   以前两段共线的实墙（分两下画的墙、加一层时补成实墙的门洞）并成一段漆，只认中点那一段：一段压低、一段全高时，漆整块跟着中点那段走 */
+function roomPaintRuns(r, unitAt){
   const out=[]; if(!r || !r.poly || r.poly.length<3) return out;
   const P=r.poly, segs=effWalls();
   const cols=effFixed().filter(f=>(f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u') && f.poly && f.poly.length>=3).map(f=>f.poly);
@@ -9346,20 +9348,20 @@ function roomPaintRuns(r){
     }
     ts.sort((p0,p1)=>p0-p1);
     let cur=null;
-    const put=(t0, t1, z)=>{ const key=z ? JSON.stringify(z) : '';
-      if(cur && cur.key===key && Math.abs(cur.t1-t0)<1e-6){ cur.t1=t1; return; }
+    const put=(t0, t1, z, u)=>{ const key=z ? JSON.stringify(z) : '';
+      if(cur && cur.key===key && cur.u===u && Math.abs(cur.t1-t0)<1e-6){ cur.t1=t1; return; }
       if(cur && cur.key) out.push(cur);
-      cur={key, z, t0, t1}; };
+      cur={key, z, t0, t1, u}; };
     for(let j=0;j<ts.length-1;j++){
       const t0=ts[j], t1=ts[j+1]; if(t1-t0<1e-4) continue;
       const N=Math.max(1, Math.ceil((t1-t0)/0.1));   // 断点之间再按 3cm 取样（柱子 / 厚墙块这类不是线段的东西，边界仍靠取样）
-      for(let k=0;k<N;k++){ const a=t0+(t1-t0)*k/N, b=t0+(t1-t0)*(k+1)/N, tm=(a+b)/2;
-        put(a, b, profile([A[0]+ux*tm-nx*0.12, A[1]+uy*tm-ny*0.12])); }
+      for(let k=0;k<N;k++){ const a=t0+(t1-t0)*k/N, b=t0+(t1-t0)*(k+1)/N, tm=(a+b)/2, z=profile([A[0]+ux*tm-nx*0.12, A[1]+uy*tm-ny*0.12]);
+        put(a, b, z, z && unitAt ? unitAt(A[0]+ux*tm-nx*0.05, A[1]+uy*tm-ny*0.05) : null); }   // 剖切单元按每个取样点认（两段墙的接缝是断点 = 取样边界，切得准）
     }
     if(cur && cur.key) out.push(cur);
     for(const c of out) if(!c.a){ c.a=[A[0]+ux*c.t0, A[1]+uy*c.t0]; c.b=[A[0]+ux*c.t1, A[1]+uy*c.t1]; c.n=[nx,ny]; c.ea=A; c.eb=B; c.u0=c.t0; }
   }
-  return out.map(c=>({a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0}));   // S26b：ea / eb = 这段落在房间轮廓的哪条边上（单面墙按它认）
+  return out.map(c=>{ const o={a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0}; if(unitAt) o.unit=c.u; return o; });   // S26b：ea / eb = 这段落在房间轮廓的哪条边上（单面墙按它认）
 }
 function roomFallbackName(r){
   // 内置户型：名字在常量 LABELS 里（rooms[i].label 是迁移时的同一份）；都没有 = 「未命名房间」
@@ -13378,7 +13380,7 @@ function snap3DPNG(){
 /* ===== S29d（S29-07）：3D 里选中家具的描边 =====
    以前点中家具只有右栏变了、画布零像素变化。现在俯瞰里给选中的每一件画一个固定屏幕宽度（约 2.5px）的蓝色包围框（与 2D 选中框同一个蓝 #4c8dff），
    框按目录尺寸（与 2D 同一个口径：宽 × 深 × 高区间 vSpan）、跟着这件的位姿（onBeforeRender 里拷它的 matrixWorld：拖动中也跟着）；
-   地上一块半透明的占地底（离地件不画）。粗线是自己的 ShaderMaterial（WebGL 的 lineWidth 永远是 1px）：一个 program，
+   地上一块半透明的占地底（离地件、灯不画；铺了地板 / 压在地毯上也看得见）。粗线是自己的 ShaderMaterial（WebGL 的 lineWidth 永远是 1px）：一个 program，
    进俯瞰后空闲时预编（selHiWarm），第一次选中不现编。室内 / 装修 / 改户型 / 拍效果图 / 导出图片 / 烘镜子里不画；校准不画 */
 var _selHiMat=null, _selHiWarm=0, _selHiSz=null;
 const SELHI_VS = 'uniform vec2 uRes;\nuniform float uWidth;\nattribute vec3 aOther;\nattribute float aSide;\nattribute float aEnd;\nattribute float aAlpha;\nvarying float vA;\n'
@@ -13391,14 +13393,31 @@ function selHiMat(){
   if(_selHiMat) return _selHiMat;
   /* 不标 transparent：three r147 把「透明 + 双面」的东西分背面 / 正面画两遍（两个 program、每帧 needsUpdate）；
      用 CustomBlending（缺省就是 SrcAlpha / OneMinusSrcAlpha）照样半透明混合，renderOrder 排在不透明物体最后（地面先画好） */
+  /* polygonOffset（复核第 1 轮 R1-03）：房间地板自己是 −1 / −1（离地 0.013ft），框底与占地底要 −2 / −2 才压得住它 —— 以前占地底在 0.012ft、
+     框底在 0.01ft，铺了地板的房间里占地底整块、框的底边全被盖住。棱线跟着往镜头那边挪几厘米，被这件自己挡住的后棱照样挡着 */
   _selHiMat=new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0x4c8dff)}, uRes:{value:new THREE.Vector2(1,1)}, uWidth:{value:1.25}},
-    vertexShader:SELHI_VS, fragmentShader:SELHI_FS, transparent:false, blending:THREE.CustomBlending, depthWrite:false, depthTest:true, side:THREE.DoubleSide, toneMapped:false});
+    vertexShader:SELHI_VS, fragmentShader:SELHI_FS, transparent:false, blending:THREE.CustomBlending, depthWrite:false, depthTest:true, side:THREE.DoubleSide, toneMapped:false,
+    polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
   _selHiMat.userData.selHi=true;
   return _selHiMat;
 }
-/* 一件的框：12 条棱（每条 4 个顶点，在顶点着色器里按屏幕像素往两侧撑开、两头各伸半个线宽 = 方头，拐角不缺口）+ 地上的半透明占地底 */
-function selHiGeo(sp, elevated){
-  const m=0.05, w=cm2ft(sp.w)/2+m, d=cm2ft(sp.d)/2+m, v=vSpan(sp), y0=v[0]+0.01, y1=v[1]+m;
+/* 落地件的框底 / 占地底离本层地面多高（ft）：缺省 0.02（房间地板 0.013 之上）；压在地毯 / 爬行垫（1–4cm）上的件抬到它们的面上（复核第 1 轮 R1-03） */
+var SELHI_FY = 0.02;
+function selHiFloorY(it, sp){
+  let y=SELHI_FY;
+  const lv=itemLevel(it);
+  for(const o of state.items){
+    if(o===it || itemZ(o)>0) continue;
+    const so=itemSpec(o); if(!so || (so.kind!=='rug' && so.kind!=='playMat')) continue;
+    if(itemLevel(o)!==lv || !obbOverlap(it, sp, o, so)) continue;
+    y=Math.max(y, cm2ft(so.h)+0.015);
+  }
+  return y;
+}
+/* 一件的框：12 条棱（每条 4 个顶点，在顶点着色器里按屏幕像素往两侧撑开、两头各伸半个线宽 = 方头，拐角不缺口）+ 地上的半透明占地底。
+   foot = 落地件的框底 / 占地底高度（selHiFloorY）；null = 不画占地底（离地件、灯：灯在天花上，地上那一块跟它对不上） */
+function selHiGeo(sp, foot){
+  const m=0.05, w=cm2ft(sp.w)/2+m, d=cm2ft(sp.d)/2+m, v=vSpan(sp), y0 = foot!=null ? Math.max(v[0]+0.01, foot) : v[0]+0.01, y1=Math.max(v[1]+m, y0+0.05);
   const P=[], O=[], SD=[], EN=[], AL=[], IX=[];
   const edge=(A, B)=>{ const i=P.length/3;
     for(const [p, o, s] of [[A,B,1],[A,B,-1],[B,A,1],[B,A,-1]]){ P.push(p[0],p[1],p[2]); O.push(o[0],o[1],o[2]); SD.push(s); EN.push(-1); AL.push(1); }
@@ -13406,8 +13425,8 @@ function selHiGeo(sp, elevated){
   const c=[[-1,-1],[1,-1],[1,1],[-1,1]];
   for(let k=0;k<4;k++){ const a=c[k], b=c[(k+1)%4];
     edge([a[0]*w,y0,a[1]*d], [b[0]*w,y0,b[1]*d]); edge([a[0]*w,y1,a[1]*d], [b[0]*w,y1,b[1]*d]); edge([a[0]*w,y0,a[1]*d], [a[0]*w,y1,a[1]*d]); }
-  if(!elevated){ const f=0.12, i=P.length/3;
-    for(const [x,z] of [[-(w+f),-(d+f)],[w+f,-(d+f)],[w+f,d+f],[-(w+f),d+f]]){ P.push(x,0.012,z); O.push(x,0.012,z); SD.push(0); EN.push(0); AL.push(0.16); }
+  if(foot!=null){ const f=0.12, i=P.length/3;
+    for(const [x,z] of [[-(w+f),-(d+f)],[w+f,-(d+f)],[w+f,d+f],[-(w+f),d+f]]){ P.push(x,foot,z); O.push(x,foot,z); SD.push(0); EN.push(0); AL.push(0.16); }
     IX.push(i, i+1, i+2, i, i+2, i+3); }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P,3)); g.setAttribute('aOther', new THREE.Float32BufferAttribute(O,3));
@@ -13424,19 +13443,21 @@ function sel3DSync(){
   const g=three.selHi, want=new Map();
   if(!CALIB) for(const uid of selUids()){
     const it=state.items.find(i=>i.uid===uid), rec=three.furnMap.get(uid); if(!it || !rec) continue;
-    const sp=itemSpec(it) || ghostDims(), el = itemZ(it)>0 && !isLight(sp);
-    want.set(uid, {sp, el, key:[sp.w, sp.d, sp.h, sp.kind, el?1:0].join('|')});
+    const sp=itemSpec(it) || ghostDims(), v=vSpan(sp), foot = (itemZ(it)>0 || isLight(sp)) ? null : selHiFloorY(it, sp);
+    /* 键里带高度区间（复核第 1 轮 R1-04：灯的高度跟着层高走，以前键里只有尺寸，改层高后框留在旧层高上）和框底高度（地毯挪进 / 挪出） */
+    want.set(uid, {sp, foot, key:[sp.w, sp.d, sp.h, sp.kind, foot==null ? '-' : foot.toFixed(3), v[0].toFixed(3), v[1].toFixed(3)].join('|')});
   }
   for(const c of g.children.slice()){ const w=want.get(c.userData.uid); if(!w || w.key!==c.userData.key){ g.remove(c); c.geometry.dispose(); } }
   for(const [uid, w] of want){
     if(g.children.some(c=>c.userData.uid===uid)) continue;
-    const m=new THREE.Mesh(selHiGeo(w.sp, w.el), selHiMat());
+    const m=new THREE.Mesh(selHiGeo(w.sp, w.foot), selHiMat());
     m.userData={uid, key:w.key, noPick:true, selHi:true, ptSkip:true};
     m.matrixAutoUpdate=false; m.frustumCulled=false; m.renderOrder=12;
     m.onBeforeRender=selHiBefore;
     g.add(m);
   }
-  selHiVis(); requestRender();
+  selHiVis();
+  if(is3D()) requestRender();   // 复核第 1 轮 R1-01：2D 里（拖家具每一步都 drawFurniture）只维护描边组、不出帧 —— 以前藏着的 3D 画布每一步整帧画一遍；进俯瞰时 setCamMode 自己会要一帧
 }
 /* 画之前：位姿 = 家具组的 matrixWorld（renderer 已经刷过 matrixWorld）；线宽按当前像素比换成绘制缓冲像素（降分辨率时屏幕上照样 ~2.5px） */
 function selHiBefore(renderer){
@@ -13452,7 +13473,7 @@ function selHiWarm(){
   if(!three || _selHiWarm===2) return;
   if(three.photo || previewLive()){ setTimeout(selHiWarm, 400); return; }
   try{
-    const m=new THREE.Mesh(selHiGeo({w:30, d:30, h:30}, false), selHiMat()), proxy=Object.create(three.scene);
+    const m=new THREE.Mesh(selHiGeo({w:30, d:30, h:30}, SELHI_FY), selHiMat()), proxy=Object.create(three.scene);
     proxy.traverse=function(cb){ cb(m); };
     three.renderer.compile(proxy, three.cam); m.geometry.dispose();
   }catch(e){ console.warn(e); }
@@ -13566,12 +13587,15 @@ function staticPreviewSwap(){
    涂料（颜色按 sRGB 解：用户挑的是色卡）· 墙纸（贴图）· 墙砖（贴图，只铺在高度区间里；砖以上露出墙面那一层）。
    没有任何新字段、只设了 wallColor 的房间：一个涂料 mesh，材质参数与以前逐字相同。 */
 function buildRoomPaint(scene, r, cut){
-  const runs=roomPaintRuns(r); if(!runs.length) return null;
+  /* S29d：每块漆按「刷在哪一段墙上 + 高度分类」分开建 mesh（矮墙 / 剖切时同那段墙一起压低）；材质照旧按 key 一个房间一份。
+     复核第 1 轮 R1-02：哪一段由 roomPaintRuns 逐个取样点认（单元不同的不并），不再按整段漆的中点认。还在上一个单元里（距离 0）就接着用它：
+     T 形接点 / 转角那几个取样点同时落在两段墙里，不来回跳 */
+  let lastU=null;
+  const unitAt = cut ? (x, y)=>(lastU && cutUnitDist(lastU, x, y)<=0) ? lastU : (lastU=cutNearestUnit(cut.units, cut.lv, x, y, 0.12)) : null;
+  const runs=roomPaintRuns(r, unitAt); if(!runs.length) return null;
   const groups=new Map();   // key → {pos,nor,uv,idx,v, mat:()=>Material}
   const grp=(key, mk)=>({key, mk});
-  /* S29d：每块漆按「刷在哪一段墙上 + 高度分类」分开建 mesh（矮墙 / 剖切时同那段墙一起压低）；材质照旧按 key 一个房间一份 */
-  const runU=new Map(), unitOf=c=>{ if(!cut) return null; if(runU.has(c)) return runU.get(c);
-    const u=cutNearestUnit(cut.units, cut.lv, (c.a[0]+c.b[0])/2-c.n[0]*0.05, (c.a[1]+c.b[1])/2-c.n[1]*0.05, 0.12); runU.set(c, u); return u; };
+  const unitOf=c=>cut ? (c.unit || null) : null;
   const sub=(H, c, y0, y1)=>{ const u=unitOf(c), meta = u ? cutMeta(u, 'wall', y0, y1) : null, k=H.key+'#'+(meta ? meta.k : '');
     if(!groups.has(k)) groups.set(k, {pos:[],nor:[],uv:[],idx:[],v:0,mk:H.mk,base:H.key,meta,y0,y1});
     const G=groups.get(k); G.y0=Math.min(G.y0, y0); G.y1=Math.max(G.y1, y1); return G; };
@@ -29655,10 +29679,18 @@ function groundAt(ev, y){
 (function install3DDrag(){
   const canvas=$('#c3d'); if(!canvas) return;
   let d3=null;
+  /* S29d 复核第 1 轮（r1-03）：俯瞰里点空地 = 全不选、描边跟着消失（与 2D 点空白同一口径；以前只有 Esc 取得掉，描边一直挂着）。
+     按下时记一笔，松手时没挪开过 5px、< 500ms 才算点（AGENTS §8.2）—— 在空地上拖 = 绕着看 / 平移，不取消；Shift+点空地不动选择 */
+  let tap=null;
   canvas.addEventListener('pointerdown', ev=>{
+    tap=null;
     if(!three || !is3D() || wallEdit.on || (ev.button!==0 && ev.button!==2)) return;
     if(three.camMode==='fp') return;              // 室内视角只走动/看，不动家具（会误触）
-    const hit=pickFurniture(ev); if(!hit) return; // 右键拖空白 = 平移镜头（OrbitControls 照旧）
+    const hit=pickFurniture(ev);
+    if(!hit){                                     // 左键拖空白 = 绕着看、右键拖空白 = 平移镜头（OrbitControls 照旧）
+      if(ev.button===0 && !ev.shiftKey && (selected!=null || selUids().length)) tap={x:ev.clientX, y:ev.clientY, t:performance.now(), id:ev.pointerId, moved:false};
+      return;
+    }
     // 右键拖只转「选中的」家具：没选中的交给相机平移（铺了地毯的房间几乎点不到空地，右键想平移会转了地毯）
     if(ev.button===2 && !selUids().includes(hit.uid)) return;
     const it=state.items.find(i=>i.uid===hit.uid); if(!it) return;
@@ -29682,6 +29714,7 @@ function groundAt(ev, y){
     ev.stopPropagation();
   }, true);                                        // 捕获阶段：抢在 FP 转头/Orbit 之前
   canvas.addEventListener('pointermove', ev=>{
+    if(tap && Math.hypot(ev.clientX-tap.x, ev.clientY-tap.y)>5) tap.moved=true;
     if(!d3) return;
     const it=state.items.find(i=>i.uid===d3.uid); if(!it) return;
     // 点击 vs 拖动用屏幕像素阈值（AGENTS §8.2，与 2D 同一口径）。以前没有：
@@ -29712,6 +29745,9 @@ function groundAt(ev, y){
     ev.stopPropagation();
   }, true);
   const endDrag=ev=>{
+    if(tap){ const t=tap; tap=null;
+      if(ev.type==='pointerup' && ev.pointerId===t.id && !t.moved && Math.hypot(ev.clientX-t.x, ev.clientY-t.y)<=5 && performance.now()-t.t<500
+         && three && is3D() && three.camMode==='doll' && !wallEdit.on){ selOnly(null); drawFurniture(); } }
     if(!d3) return;
     three.controls.enabled=d3.wasCtl;
     three.dragging3D=false;
