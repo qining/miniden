@@ -4297,7 +4297,7 @@ export const FLOWS = [
   {
     name: 's29d-3d-see',
     title:
-      'S29d：3D 看得清 —— 俯瞰里真点一件家具，画布上它的投影框里出现描边；真 Shift+点第二件两件都有，真 Esc 描边消失；「场景 ▾」真点「矮墙」墙压到 90 cm、真实刷新后档位还在，「自动剖切」只压朝着镜头的那几段',
+      'S29d：3D 看得清 —— 俯瞰里真点一件家具，画布上它的投影框里出现描边；真 Shift+点第二件两件都有，真 Esc 描边消失；真点空地全不选、在空地上真拖照样选着（复核第 1 轮）；「场景 ▾」真点「矮墙」墙压到 90 cm、真实刷新后档位还在，「自动剖切」只压朝着镜头的那几段',
     async run(t) {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const { PNG } = await import('pngjs');
@@ -4473,6 +4473,60 @@ export const FLOWS = [
         's29d-esc-clears-outline',
         sel3 === 0 && d3.n >= 0 && d3.n <= 20,
         `Esc 后选中 ${sel3} 件 · 与选中之前差 ${d3.n} 像素`
+      );
+
+      /* 复核第 1 轮 r1-03：俯瞰里真点空地（不拖）= 全不选、描边消失（与 2D 点空白同一口径）；在空地上真拖（= 绕着看）不取消选中。
+         空地 = 这一点和上下左右 8px 都点不到家具、视线先打到本层地面（户型里）的那一点，离画布中心最近的 */
+      await t.step('真点第一件 → 真点空地：全不选、描边消失；再点中它 → 在空地上真拖：照样选着');
+      const pe = JSON.parse(
+        await t.eval(
+          `(()=>{three.cam.updateMatrixWorld(true);three.furnGroup.updateMatrixWorld(true);const r=three.canvas.getBoundingClientRect();` +
+            `const free=(x,y)=>!pickFurniture({clientX:x,clientY:y});let best=null,bd=1e9;` +
+            `for(let i=1;i<14;i++)for(let j=1;j<10;j++){const x=Math.round(r.left+r.width*i/14),y=Math.round(r.top+r.height*j/10);` +
+            `if(!(free(x,y)&&free(x+8,y)&&free(x-8,y)&&free(x,y+8)&&free(x,y-8)))continue;const h=pick3DRay({clientX:x,clientY:y})[0];` +
+            `if(!h||Math.abs(h.point.y-curElev())>0.3||!insideFloorPt(h.point.x,h.point.z))continue;` +
+            `const d=Math.hypot(x-(r.left+r.width/2),y-(r.top+r.height/2));if(d<bd){bd=d;best={x,y};}}return JSON.stringify(best);})()`
+        )
+      );
+      if (!pe) {
+        t.assert('s29d-empty-click-deselects', false, '画布上找不到空地');
+        return;
+      }
+      await t.click({ x: pa.x, y: pa.y });
+      await sleep(700);
+      const selE1 = await t.eval(`selUids()`);
+      await t.click({ x: pe.x, y: pe.y });
+      await sleep(700);
+      const selE2 = await t.eval(`selUids()`);
+      const DE = await grab();
+      const dE = diff(A, DE, []);
+      await t.click({ x: pa.x, y: pa.y });
+      await sleep(700);
+      const selE3 = await t.eval(`selUids()`);
+      const cam0 = await t.eval(`JSON.stringify([three.cam.position.toArray(),three.controls.target.toArray()])`);
+      await t.mouse('mouseMoved', pe.x, pe.y);
+      await t.mouse('mousePressed', pe.x, pe.y, { button: 'left', buttons: 1, clickCount: 1 });
+      for (let k = 1; k <= 6; k++) {
+        await t.mouse('mouseMoved', pe.x + k * 8, pe.y + k * 2, { button: 'left', buttons: 1 });
+        await sleep(30);
+      }
+      await t.mouse('mouseReleased', pe.x + 48, pe.y + 12, { button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(700);
+      const selE4 = await t.eval(`selUids()`);
+      const camMoved =
+        (await t.eval(`JSON.stringify([three.cam.position.toArray(),three.controls.target.toArray()])`)) !== cam0;
+      /* 镜头放回原处、Esc 清掉选中：后面几步拿 D（Esc 之后那一帧）当参照 */
+      await t.eval(
+        `(()=>{const c=${cam0};three.cam.position.fromArray(c[0]);three.controls.target.fromArray(c[1]);three.controls.update();return 1;})()`
+      );
+      await esc();
+      await sleep(700);
+      const one = (a) => a.length === 1 && a[0] === uids[0];
+      t.assert(
+        's29d-empty-click-deselects',
+        one(selE1) && selE2.length === 0 && dE.n >= 0 && dE.n <= 20 && one(selE3) && camMoved && one(selE4),
+        `空地 (${pe.x}, ${pe.y}) · 点这件 → ${JSON.stringify(selE1)} · 点空地 → ${JSON.stringify(selE2)}，与选中之前差 ${dE.n} 像素 · ` +
+          `再点中 → ${JSON.stringify(selE3)} · 在空地上拖（镜头转了=${camMoved}）→ ${JSON.stringify(selE4)}`
       );
 
       await t.step('「场景 ▾」真点「矮墙」：每段墙压到 90 cm（画面跟着变）');

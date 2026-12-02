@@ -7861,30 +7861,36 @@ async function run3DTest() {
         });
         return { n, worst };
       };
-      /* 窗 / 门洞那一处还看得见、又高出 90 cm 的东西（包围盒中心落在这段的厚度 + 0.6ft 以内；房间天花 / 整层天花 / 楼板这种大件不算） */
+      /* 窗 / 门洞那一处还看得见、又高出 90 cm 的东西 —— 逐顶点数（复核第 1 轮 ADV-02：以前按 mesh 包围盒中心判、跨度 > 12ft 的 mesh
+         直接跳过，没记剖切单元的门扇 / 门套按材质并成跨整套房子的 mesh 就漏了，门扇在矮墙上整扇立着这条照样绿）。
+         看得见的静态顶点：落在这段门 / 窗的跨度里（沿段 1%–99%）、离中线不超过半厚 + 0.4ft（窗帘挂在墙皮外 9cm）、
+         又高出当前层地面 90 cm + 10cm 的，算一个（台面 90–96 cm 在这 10cm 以内）。平的、在天花高度上的（房间天花 / 整层天花 / 楼板）不算：俯瞰里看不到 */
       const openingsAboveD = () => {
         three.scene.updateMatrixWorld(true);
         const e = curElev(),
-          segs = segsD(['g', 'd']),
+          segs = segsD(['g', 'd']).map((s) => {
+            const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+            return { s, L, ux: (s.x2 - s.x1) / L, uy: (s.y2 - s.y1) / L, h: (s.wd != null ? s.wd : 6.5) / S / 2 + 0.4 };
+          }),
           bb = new THREE.Box3(),
-          c = new THREE.Vector3();
+          v = new THREE.Vector3(),
+          lim = CUTD + 0.35;
         let n = 0,
           worst = null;
         three.staticGroup.traverse((o) => {
-          if (!o.isMesh || !shownD(o) || (o.userData && o.userData.roomCeil)) return;
+          if (!o.isMesh || !shownD(o) || !o.geometry || !o.geometry.attributes.position) return;
           bb.setFromObject(o);
-          if (Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) > 12 || bb.max.y - e <= CUTD + 0.01) return;
-          bb.getCenter(c);
-          for (const s of segs) {
-            const dx = s.x2 - s.x1,
-              dy = s.y2 - s.y1,
-              L = Math.hypot(dx, dy),
-              t = ((c.x - s.x1) * dx + (c.z - s.y1) * dy) / (L * L);
-            const dn = Math.abs((c.x - s.x1) * dy - (c.z - s.y1) * dx) / L;
-            if (t > -0.05 && t < 1.05 && dn <= (s.wd != null ? s.wd : 6.5) / S / 2 + 0.6) {
+          if (bb.max.y - e <= lim) return;
+          if (bb.max.y - bb.min.y < 0.05 && bb.min.y - e > CEIL_H - 0.3) return;
+          const p = o.geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+            if (v.y - e <= lim) continue;
+            for (const q of segs) {
+              const t = ((v.x - q.s.x1) * q.ux + (v.z - q.s.y1) * q.uy) / q.L;
+              if (t < 0.01 || t > 0.99 || Math.abs((v.x - q.s.x1) * q.uy - (v.z - q.s.y1) * q.ux) > q.h) continue;
               n++;
-              if (!worst || bb.max.y - e > worst.y)
-                worst = { y: +(bb.max.y - e).toFixed(2), t: o.material.type, seg: s._id };
+              if (!worst || v.y - e > worst.y) worst = { y: +(v.y - e).toFixed(2), t: o.material.type, seg: q.s._id };
               break;
             }
           }
@@ -8091,7 +8097,7 @@ async function run3DTest() {
             yMax(lowGD).toFixed(2) +
             'ft（' +
             ys(lowGD.filter((h) => h.y != null && h.y > CUTD + 0.01)) +
-            '）· 洞口一带高出 90 cm 还看得见的 ' +
+            '）· 洞口跨度里高出 90 cm + 10cm 还看得见的静态顶点 ' +
             oa.n +
             ' 个' +
             (oa.worst ? '（' + oa.worst.t + ' 顶 ' + oa.worst.y + 'ft @' + oa.worst.seg + '）' : '')
@@ -8444,8 +8450,13 @@ async function run3DTest() {
         selOnly(null);
         drawFurniture();
         sync3D();
+        /* 复核第 1 轮 R1-05：先把描边的 program 扔掉（材质 dispose → three 释放它的 program），当作「这一份户型第一次进俯瞰、还没编过」，
+           再照用户的路进俯瞰：S28e 口径的空闲预编必须在第一次选中之前把它编好 —— 之后第一次选中新编 0 个（以前只断「≤ 2」，把预编整个拿掉也绿） */
+        if (_selHiMat) _selHiMat.dispose();
+        _selHiWarm = 0;
         setCamMode('doll');
-        await wait(2500); // 进俯瞰后的空闲预编译（如果有）先做完
+        await wait(2500); // 进俯瞰后的空闲预编译先做完
+        const warmD = _selHiWarm;
         /* 屏幕上点得中这件的那一点（从几个高度里挑 pickFurniture 认得出它的） */
         const spotD = (it) => {
           const rr = cv.getBoundingClientRect();
@@ -8488,10 +8499,21 @@ async function run3DTest() {
             d1.nin +
             (d1.n > 0 ? '（' + ((100 * d1.nin) / d1.n).toFixed(1) + '%）' : '')
         );
+        /* 对照（反证）：同一个画面把描边的 program 再扔掉、不预编直接画一帧 —— 这一帧新编 1 个，说明上面量到的 0 是预编的功劳、量得出来 */
+        if (_selHiMat) _selHiMat.dispose();
+        const q0 = progsD();
+        rendD();
+        const pCold = progsD() - q0;
         T(
           's29d-07-outline-programs',
-          p1 - p0 <= 2,
-          '第一次出现描边新编 program ' + (p1 - p0) + ' 个（上限 2；进俯瞰后的空闲预编译做过就是 0）'
+          warmD === 2 && p1 - p0 === 0 && pCold === 1,
+          '进俯瞰后空闲预编（记号 ' +
+            warmD +
+            '）· 第一次出现描边新编 program ' +
+            (p1 - p0) +
+            ' 个（要求 0；Metal 冷缓存探针的读数口径是 ≤ 2）· 对照：不预编直接画一帧新编 ' +
+            pCold +
+            ' 个'
         );
         if (sb) await clickD(sb, { shiftKey: true });
         const sel2 = selUids().slice();
@@ -8638,19 +8660,564 @@ async function run3DTest() {
             dE.n +
             ' 像素'
         );
-        /* 室内视角不画描边（室内点不了家具；选中留着，回俯瞰才画） */
+        /* 室内视角不画描边（室内点不了家具；选中留着，回俯瞰才画）。复核第 1 轮 ADV-03：以前用进室内的缺省站位，而 a7 就摆在缺省站位上
+           （fpHomePos），这件根本不在画面里 —— 室内也画描边，这条照样绿。现在站到离它 5–7ft、视线第一个打到它的地方对准它：
+           先证明「看得见这件」（把它藏起来，它的投影框里画面会变），再比选中 / 没选中 */
+        const fpKeepD = three.fpPos ? three.fpPos.clone() : null,
+          fpDirKeepD = three.fpDir ? three.fpDir.clone() : null;
         selOnly(a7.uid);
         drawFurniture();
         setCamMode('fp');
         await wait(200);
+        const gA7 = three.furnMap.get(a7.uid).g;
+        const aimFpD = () => {
+          gA7.updateMatrixWorld(true);
+          const c = new THREE.Box3().setFromObject(gA7).getCenter(new THREE.Vector3());
+          for (const [ox, oz] of [
+            [0, 7],
+            [0, -7],
+            [7, 0],
+            [-7, 0],
+            [5, 5],
+            [-5, 5],
+            [5, -5],
+            [-5, -5],
+            [0, 5],
+            [0, -5],
+            [5, 0],
+            [-5, 0],
+          ]) {
+            const ex = a7.x + ox,
+              ez = a7.y + oz;
+            if (!insideFloorPt(ex, ez)) continue;
+            three.fpPos = new THREE.Vector3(ex, eyeY(), ez);
+            three.cam.position.set(ex, eyeY(), ez);
+            const d = c.clone().sub(three.cam.position).normalize();
+            three.fpYaw = Math.atan2(d.x, d.z);
+            three.fpPitch = Math.asin(d.y);
+            fpAim();
+            three.scene.updateMatrixWorld(true);
+            const h = new THREE.Raycaster(three.cam.position.clone(), d)
+              .intersectObjects([three.staticGroup, three.furnGroup], true)
+              .filter((q) => q.object.isMesh && shownD(q.object))[0];
+            let mine = false;
+            for (let q = h ? h.object : null; q; q = q.parent) if (q === gA7) mine = true;
+            if (mine) return [ex, ez];
+          }
+          return null;
+        };
+        const fpAtD = aimFpD();
         const F1 = grabD();
         selOnly(null);
         drawFurniture();
         const F0 = grabD();
+        gA7.visible = false;
+        const FH = grabD();
+        gA7.visible = true;
+        const dH = fpAtD ? diffD(F0, FH, [bboxPxD(a7.uid, 8)]) : { n: 0, nin: 0, per: [0] };
         setCamMode('doll');
         await wait(200);
+        three.fpPos = fpKeepD;
+        three.fpDir = fpDirKeepD;
         const dF = diffD(F0, F1, []);
-        T('s29d-07-fp-no-outline', dF.n === 0, '室内：选中与没选中差 ' + dF.n + ' 像素');
+        T(
+          's29d-07-fp-no-outline',
+          !!fpAtD && dH.per[0] > 200 && dF.n === 0,
+          (fpAtD
+            ? '室内站在离它 ' + Math.hypot(fpAtD[0] - a7.x, fpAtD[1] - a7.y).toFixed(1) + 'ft 处对准这件'
+            : '找不到看得见这件的站位') +
+            '（把它藏起来，它的投影框里画面变了 ' +
+            dH.per[0] +
+            ' 像素）· 选中与没选中差 ' +
+            dF.n +
+            ' 像素'
+        );
+
+        /* ===== S29d 复核第 1 轮（R1-01–05 · r1-03 · ADV-01–03；R1-05 / ADV-02 / ADV-03 改的是上面几条，这里是新加的）===== */
+        try {
+          /* r1a（R1-01 / ADV-01）：去过俯瞰、回到 2D 以后，2D 里拖家具（每个 pointermove 都 drawFurniture）不能把藏着的 3D 画布排进渲染。
+             bench 没有渲染帧（rAF 不跑，AGENTS §5.2），断的是「有没有人要求出一帧」：拖动期间 2D 里 requestRender 被调了几次、
+             three.needsRender 有没有被置上（以前每一步都置上：真实页面里藏着的画布每一步整帧画一遍） */
+          {
+            state.items = b7 ? [a7, b7] : [a7];
+            selOnly(a7.uid);
+            drawFurniture();
+            await viewD('2d');
+            const svgR = document.querySelector('#svg2d'),
+              fgR = document.querySelector('#furn [data-uid="' + a7.uid + '"]');
+            const fireR = (type, x, y) => {
+              const tgt = type === 'pointerdown' ? document.elementFromPoint(x, y) || svgR : svgR;
+              tgt.dispatchEvent(
+                new PointerEvent(type, {
+                  clientX: x,
+                  clientY: y,
+                  bubbles: true,
+                  cancelable: true,
+                  pointerId: 1,
+                  isPrimary: true,
+                  button: 0,
+                  buttons: type === 'pointerup' ? 0 : 1,
+                })
+              );
+            };
+            const ax0 = a7.x,
+              ay0 = a7.y;
+            let nRR = 0,
+              movedR = 0;
+            const rr0 = requestRender;
+            requestRender = function () {
+              if (!is3D()) nRR++;
+              return rr0.apply(this, arguments);
+            };
+            three.needsRender = false;
+            try {
+              const rb = fgR ? fgR.getBoundingClientRect() : null;
+              if (rb) {
+                const sx = rb.left + rb.width / 2,
+                  sy = rb.top + rb.height / 2;
+                fireR('pointerdown', sx, sy);
+                for (let i = 1; i <= 8; i++) fireR('pointermove', sx + i * 6, sy + i * 2);
+                fireR('pointerup', sx + 48, sy + 16);
+                movedR = Math.hypot(a7.x - ax0, a7.y - ay0);
+              }
+            } finally {
+              requestRender = rr0;
+            }
+            const nrR = three.needsRender;
+            T(
+              's29d-r1-2d-drag-no-hidden-render',
+              movedR > 0.3 && nRR === 0 && nrR === false,
+              '去过俯瞰再回 2D，选中一件拖 8 步（挪了 ' +
+                movedR.toFixed(2) +
+                'ft）：2D 里 requestRender 被调 ' +
+                nRR +
+                ' 次 · 拖完 needsRender=' +
+                nrR
+            );
+            a7.x = ax0;
+            a7.y = ay0;
+            selOnly(null);
+            drawFurniture();
+            await viewD('doll');
+            setCamMode('doll');
+            await wait(200);
+          }
+
+          /* r1e（r1-03）：俯瞰里点空地 —— 没点到家具、按下到松开 ≤ 5px 且 < 500ms —— 全不选、描边跟着消失（与 2D 点空白同一口径）；
+             Shift+点空地、在空地上拖（= 绕着看）不取消选中。空地 = 上下左右 8px 都点不到家具、视线先打到本层地面（户型里）的那一点 */
+          {
+            state.items = b7 ? [a7, b7] : [a7];
+            selOnly(null);
+            drawFurniture();
+            sync3D();
+            await wait(100);
+            const rrE = cv.getBoundingClientRect();
+            three.cam.updateMatrixWorld(true);
+            three.furnGroup.updateMatrixWorld(true);
+            const freeE = (x, y) => !pickFurniture({ clientX: x, clientY: y });
+            let se = null,
+              bdE = 1e9;
+            for (let i = 1; i < 14; i++)
+              for (let j = 1; j < 10; j++) {
+                const x = Math.round(rrE.left + (rrE.width * i) / 14),
+                  y = Math.round(rrE.top + (rrE.height * j) / 10);
+                if (!freeE(x, y) || !freeE(x + 8, y) || !freeE(x - 8, y) || !freeE(x, y + 8) || !freeE(x, y - 8))
+                  continue;
+                const h = pick3DRay({ clientX: x, clientY: y })[0];
+                if (!h || Math.abs(h.point.y - curElev()) > 0.3 || !insideFloorPt(h.point.x, h.point.z)) continue;
+                const d = Math.hypot(x - (rrE.left + rrE.width / 2), y - (rrE.top + rrE.height / 2));
+                if (d < bdE) {
+                  bdE = d;
+                  se = [x, y];
+                }
+              }
+            const saE = spotD(a7);
+            const N0 = grabD();
+            let s1 = [],
+              s2 = [],
+              s3 = [],
+              s4 = [],
+              G1 = null,
+              G4 = null;
+            if (se && saE) {
+              await clickD(saE);
+              s1 = selUids().slice();
+              G1 = grabD();
+              await clickD(se, { shiftKey: true });
+              s2 = selUids().slice();
+              const C0 = three.cam.position.clone(),
+                T0 = three.controls.target.clone();
+              PE('pointerdown', se[0], se[1]);
+              await wait(30);
+              for (let k = 1; k <= 4; k++) {
+                PE('pointermove', se[0] + k * 10, se[1] + k * 3);
+                await wait(20);
+              }
+              PE('pointerup', se[0] + 40, se[1] + 12, { buttons: 0 });
+              await wait(120);
+              s3 = selUids().slice();
+              three.cam.position.copy(C0);
+              three.controls.target.copy(T0);
+              three.controls.update();
+              await wait(300);
+              await clickD(se);
+              s4 = selUids().slice();
+              G4 = grabD();
+            }
+            const dSelE = G1 ? diffD(N0, G1, []) : { n: 0 },
+              dAftE = G4 ? diffD(N0, G4, []) : { n: -1 };
+            const oneE = (a) => a.length === 1 && a[0] === a7.uid;
+            T(
+              's29d-r1-empty-click-deselects',
+              !!se &&
+                !!saE &&
+                oneE(s1) &&
+                dSelE.n > 0 &&
+                oneE(s2) &&
+                oneE(s3) &&
+                s4.length === 0 &&
+                dAftE.n >= 0 &&
+                dAftE.n <= 4,
+              (se ? '空地 (' + se.join(', ') + ')' : '找不到空地') +
+                ' · 点这件 → ' +
+                JSON.stringify(s1) +
+                '（描边 ' +
+                dSelE.n +
+                ' 像素）· Shift+点空地 → ' +
+                JSON.stringify(s2) +
+                ' · 在空地上拖 40px → ' +
+                JSON.stringify(s3) +
+                ' · 点空地 → ' +
+                JSON.stringify(s4) +
+                '，与没选中那一帧差 ' +
+                dAftE.n +
+                ' 像素'
+            );
+            selOnly(null);
+            drawFurniture();
+          }
+
+          /* r1b–r1d：自己画一间房（空白户型，画在 x = 200 开外：个人户型入口里空白户型的 3D 会带上内置户型的阳台玻璃栏杆，同 S28-46 那一节）。
+             24 × 16ft，北墙是两段共线的实墙（东段 x 10–24、西段 x 0–10），刷了墙色、铺了地板 */
+          {
+            const homeR = PLAN_ID,
+              keepR = state.items.slice();
+            await viewD('2d');
+            if (wallEdit.on) setWallEdit(false);
+            createBlankPlan();
+            const pidR = PLAN_ID;
+            try {
+              const O = 200,
+                wdR = cmToWd(15),
+                hw = wdR / S / 2;
+              pushUserWall(O, 0, O + 24, 0, 'w', wdR);
+              pushUserWall(O + 24, 0, O + 24, 16, 'w', wdR);
+              pushUserWall(O + 24, 16, O + 10, 16, 'w', wdR);
+              pushUserWall(O + 10, 16, O, 16, 'w', wdR);
+              pushUserWall(O, 16, O, 0, 'w', wdR);
+              if (!DOC.rooms) DOC.rooms = [];
+              DOC.rooms.push({
+                id: SCHEMA.Project.nextId(DOC, 'room'),
+                label: '',
+                pos: [O + 12, 8],
+                poly: [
+                  [O + hw, hw],
+                  [O + 24 - hw, hw],
+                  [O + 24 - hw, 16 - hw],
+                  [O + hw, 16 - hw],
+                ],
+                src: 'user',
+                wallColor: '#c03030',
+                floor: { mat: 'oakSmoke' },
+              });
+              geoChanged();
+              const kvR = CATALOG.find((c) => c.id === 'kivik3'),
+                rugC = CATALOG.find((c) => c.kind === 'rug' && c.w >= 250),
+                lampC = CATALOG.find((c) => c.id === 'cl-flush');
+              const sofa = { uid: uidSeq++, ref: kvR.id, x: O + 12, y: 8, rot: 0 };
+              state.items = [sofa];
+              selOnly(null);
+              drawFurniture();
+              await viewD('doll');
+              setCamMode('doll');
+              for (let k = 0; k < 40 && (geoDirty3D || !three.furnMap || !three.furnMap.get(sofa.uid)); k++)
+                await wait(100);
+              await pickModeD('全高');
+
+              /* r1c（R1-03）：占地底在铺了房间地板的房间里、压在地毯上的件都看得见。从正上方看这件、把它自己藏起来（只看地上那一块）：
+                 选中 / 没选中两帧，它的占地（往里收 6px，避开框的底边与透视里往外扩的上沿）里差值 > 6 的像素（占地底是 16% 的蓝） */
+              const footBoxD = (it, sp, pad) => {
+                const e = curElev(),
+                  gl = three.renderer.getContext(),
+                  w = gl.drawingBufferWidth,
+                  h = gl.drawingBufferHeight;
+                three.cam.updateMatrixWorld(true);
+                let x0 = 1e9,
+                  y0 = 1e9,
+                  x1 = -1e9,
+                  y1 = -1e9;
+                for (const q of obbCorners(it, sp)) {
+                  const v = new THREE.Vector3(q[0], e + 0.03, q[1]).project(three.cam),
+                    X = (v.x * 0.5 + 0.5) * w,
+                    Y = (v.y * 0.5 + 0.5) * h;
+                  x0 = Math.min(x0, X);
+                  x1 = Math.max(x1, X);
+                  y0 = Math.min(y0, Y);
+                  y1 = Math.max(y1, Y);
+                }
+                return { x0: x0 + pad, y0: y0 + pad, x1: x1 - pad, y1: y1 - pad };
+              };
+              const diffInD = (A, B, b, thr) => {
+                let n = 0,
+                  tot = 0;
+                if (A.w !== B.w || A.h !== B.h) return { n: -1, tot: 0 };
+                for (let y = Math.max(0, Math.ceil(b.y0)); y <= Math.min(A.h - 1, Math.floor(b.y1)); y++)
+                  for (let x = Math.max(0, Math.ceil(b.x0)); x <= Math.min(A.w - 1, Math.floor(b.x1)); x++) {
+                    const i = (y * A.w + x) * 4;
+                    tot++;
+                    if (
+                      Math.max(
+                        Math.abs(A.px[i] - B.px[i]),
+                        Math.abs(A.px[i + 1] - B.px[i + 1]),
+                        Math.abs(A.px[i + 2] - B.px[i + 2])
+                      ) > thr
+                    )
+                      n++;
+                  }
+                return { n, tot };
+              };
+              const footVisD = async (it) => {
+                const sp = itemSpec(it),
+                  hide = () => {
+                    const g = three.furnMap.get(it.uid).g;
+                    g.visible = false;
+                    return g;
+                  };
+                three.controls.target.set(it.x, curElev(), it.y);
+                three.cam.position.set(it.x, curElev() + 9, it.y + 0.6);
+                three.controls.update();
+                await wait(60);
+                selOnly(it.uid);
+                drawFurniture();
+                hide();
+                const S1 = grabD();
+                selOnly(null);
+                drawFurniture();
+                hide();
+                const S0 = grabD();
+                hide().visible = true;
+                return diffInD(S0, S1, footBoxD(it, sp, 6), 6);
+              };
+              const floorUnderD = (x, z) => {
+                three.scene.updateMatrixWorld(true);
+                const h = new THREE.Raycaster(
+                  new THREE.Vector3(x, curElev() + CEIL_H + 3, z),
+                  new THREE.Vector3(0, -1, 0)
+                )
+                  .intersectObjects([three.staticGroup], true)
+                  .filter((q) => q.object.isMesh && shownD(q.object))[0];
+                return !!(h && h.object.userData && h.object.userData.roomFloor != null);
+              };
+              const fvFloor = await footVisD(sofa),
+                onFloorR = floorUnderD(sofa.x + 2, sofa.y);
+              const rugIt = rugC ? { uid: uidSeq++, ref: rugC.id, x: sofa.x, y: sofa.y, rot: 0 } : null;
+              let fvRug = { n: 0, tot: 0 };
+              if (rugIt) {
+                state.items = [rugIt, sofa];
+                drawFurniture();
+                sync3D();
+                await wait(200);
+                fvRug = await footVisD(sofa);
+              }
+              T(
+                's29d-r1-footprint-visible',
+                onFloorR && fvFloor.n > 0 && !!rugIt && fvRug.n > 0,
+                '铺了地板（' +
+                  onFloorR +
+                  '）的房间里从正上方看 KIVIK 的占地：选中前后差值 > 6 的像素 ' +
+                  fvFloor.n +
+                  ' / ' +
+                  fvFloor.tot +
+                  ' · 压在 ' +
+                  (rugC ? rugC.id : '地毯') +
+                  '（厚 ' +
+                  (rugC ? rugC.h : '—') +
+                  'cm）上：' +
+                  fvRug.n +
+                  ' / ' +
+                  fvRug.tot
+              );
+
+              /* r1d（R1-04）：选中一盏吸顶灯以后改层高：灯跟着上去，描边也要跟着（以前框的缓存键只有尺寸，留在旧层高上）。
+                 一直选着它：现拍选中的一帧，再全不选拍一帧，差值像素要落在灯的投影框里 */
+              const lampR = { uid: uidSeq++, ref: lampC.id, x: O + 5, y: 4, rot: 0 };
+              state.items = [lampR];
+              selOnly(lampR.uid);
+              drawFurniture();
+              sync3D();
+              await wait(200);
+              const lampSelD = async () => {
+                const g = three.furnMap.get(lampR.uid).g;
+                g.updateMatrixWorld(true);
+                const bbL = new THREE.Box3().setFromObject(g),
+                  c = bbL.getCenter(new THREE.Vector3());
+                three.controls.target.copy(c);
+                three.cam.position.set(c.x + 3, c.y + 7, c.z + 6);
+                three.controls.update();
+                await wait(60);
+                const L1 = grabD();
+                selOnly(null);
+                drawFurniture();
+                const L0 = grabD();
+                const d = diffD(L0, L1, [bboxPxD(lampR.uid, 8)]);
+                selOnly(lampR.uid);
+                drawFurniture();
+                return { d, y0: bbL.min.y - curElev(), y1: bbL.max.y - curElev() };
+              };
+              const lbA = await lampSelD(),
+                chA = CEIL_H;
+              setLevelCeilUI(320);
+              for (let k = 0; k < 60 && geoDirty3D; k++) await wait(100);
+              await wait(300);
+              const lbB = await lampSelD(),
+                chB = CEIL_H;
+              const okL = (q) => q.d.n > 0 && q.d.nin / q.d.n >= 0.9;
+              T(
+                's29d-r1-light-outline-follows-ceiling',
+                chB > chA + 1 && lbB.y0 > lbA.y1 && okL(lbA) && okL(lbB),
+                '吸顶灯选着：层高 ' +
+                  chA.toFixed(2) +
+                  'ft 时灯在 ' +
+                  lbA.y0.toFixed(2) +
+                  '–' +
+                  lbA.y1.toFixed(2) +
+                  'ft，描边像素 ' +
+                  lbA.d.n +
+                  '（框里 ' +
+                  lbA.d.nin +
+                  '）· 改成 ' +
+                  chB.toFixed(2) +
+                  'ft 后灯在 ' +
+                  lbB.y0.toFixed(2) +
+                  '–' +
+                  lbB.y1.toFixed(2) +
+                  'ft，描边像素 ' +
+                  lbB.d.n +
+                  '（框里 ' +
+                  lbB.d.nin +
+                  '）'
+              );
+              selOnly(null);
+              state.items = [];
+              drawFurniture();
+              sync3D();
+              await wait(100);
+
+              /* r1b（R1-02）：自动剖切 + 刷了墙色的房间 + 两段共线的北墙：一段压低、一段全高时，漆跟着各自那一段走。
+                 沿北墙内侧取点、不同高度，从房间里贴着墙皮往墙上打水平射线：第一个打到的是「墙」材质而不是漆 = 墙上该有漆却没有；
+                 打到漆、后面却没有墙 = 漆悬在压低的墙上方。镜头从东北、西北各斜着看一次（两段轮流压低），先确认确实一段低一段高 */
+              const wmR = wallMatD();
+              const paintSideD = () => {
+                three.scene.updateMatrixWorld(true);
+                const e = curElev(),
+                  bad = [];
+                let nP = 0;
+                for (const x of [O + 2, O + 4, O + 6, O + 8, O + 12, O + 14, O + 16, O + 18, O + 20, O + 22])
+                  for (let hh = 1.0; hh < CEIL_H - 0.3; hh += 0.75) {
+                    const hs = new THREE.Raycaster(
+                      new THREE.Vector3(x, e + hh, 16 - hw - 0.15),
+                      new THREE.Vector3(0, 0, 1),
+                      0,
+                      1.2
+                    )
+                      .intersectObjects([three.staticGroup], true)
+                      .filter(
+                        (q) =>
+                          q.object.isMesh &&
+                          shownD(q.object) &&
+                          (q.object.material === wmR ||
+                            (q.object.material.userData && q.object.material.userData.roomPaint != null))
+                      );
+                    if (!hs.length) continue;
+                    if (hs[0].object.material === wmR) {
+                      bad.push(x - O + '@' + hh.toFixed(2) + ' 墙没漆');
+                      continue;
+                    }
+                    nP++;
+                    if (!hs.some((q) => q.object.material === wmR)) bad.push(x - O + '@' + hh.toFixed(2) + ' 漆悬空');
+                  }
+                return { bad, nP };
+              };
+              const topAtR = (x) => {
+                three.scene.updateMatrixWorld(true);
+                const w = hitsAtD({ x1: x, y1: 16, x2: x, y2: 16 }, 0).find((h) => h.object.material === wmR);
+                return w ? w.point.y - curElev() : null;
+              };
+              const camR = async (tx, sx) => {
+                three.controls.target.set(tx, curElev(), 8);
+                three.cam.position.set(tx + sx * 0.819 * 30, curElev() + 30, 8 + 0.574 * 30);
+                three.controls.update();
+                await wait(60);
+              };
+              await camR(O + 14, 1);
+              await pickModeD('自动剖切');
+              const e1 = { a: topAtR(O + 17), b: topAtR(O + 5), p: paintSideD() };
+              await camR(O + 8, -1);
+              const e2 = { a: topAtR(O + 17), b: topAtR(O + 5), p: paintSideD() };
+              await pickModeD('全高');
+              const lowR = (y) => y != null && y <= CUTD + 0.01,
+                fullR = (y) => y != null && y > CEIL_H - 0.3;
+              T(
+                's29d-r1-paint-follows-cut-unit',
+                lowR(e1.a) &&
+                  fullR(e1.b) &&
+                  fullR(e2.a) &&
+                  lowR(e2.b) &&
+                  e1.p.nP > 0 &&
+                  e2.p.nP > 0 &&
+                  !e1.p.bad.length &&
+                  !e2.p.bad.length,
+                '东北看：东段墙顶 ' +
+                  (e1.a == null ? '—' : e1.a.toFixed(2)) +
+                  ' / 西段 ' +
+                  (e1.b == null ? '—' : e1.b.toFixed(2)) +
+                  'ft，打到漆 ' +
+                  e1.p.nP +
+                  ' 处、不对 ' +
+                  e1.p.bad.length +
+                  ' 处' +
+                  (e1.p.bad.length ? '（' + e1.p.bad.slice(0, 3).join('，') + '）' : '') +
+                  ' · 西北看：东段 ' +
+                  (e2.a == null ? '—' : e2.a.toFixed(2)) +
+                  ' / 西段 ' +
+                  (e2.b == null ? '—' : e2.b.toFixed(2)) +
+                  'ft，打到漆 ' +
+                  e2.p.nP +
+                  ' 处、不对 ' +
+                  e2.p.bad.length +
+                  ' 处' +
+                  (e2.p.bad.length ? '（' + e2.p.bad.slice(0, 3).join('，') + '）' : '')
+              );
+            } finally {
+              await pickModeD('全高');
+              closeMenus();
+              selOnly(null);
+              setView('2d');
+              await wait(200);
+              if (wallEdit.on) setWallEdit(false);
+              if (PLAN_ID === pidR) {
+                deleteCurrentPlan();
+                deleteCurrentPlan();
+              }
+              if (PLAN_ID !== homeR) switchPlan(homeR, true);
+              state.items = keepR;
+              drawFurniture();
+              await wait(200);
+            }
+          }
+        } catch (e) {
+          T('s29d-r1-section', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
+        }
       }
 
       await viewD('2d');
