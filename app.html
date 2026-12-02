@@ -7446,6 +7446,7 @@ function roomPaintRuns(r, cut){
     }
     for(const arr of [out, outU, ovl]) for(const c of arr) if(!c.a){ c.a=[A[0]+ux*c.t0, A[1]+uy*c.t0]; c.b=[A[0]+ux*c.t1, A[1]+uy*c.t1]; c.n=[nx,ny]; c.ea=A; c.eb=B; c.u0=c.t0; }
   }
+  if(cut){ const jp=junctionPieces(cut).get(r.id || ('@'+P[0][0]+','+P[0][1])); if(jp) for(const c of jp) ovl.push(c); }   // 复核第 3 轮：接点上露出来的面
   const res=out.map(c=>({a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0}));   // S26b：ea / eb = 这段落在房间轮廓的哪条边上（单面墙按它认）
   if(cut) res.cut=outU.map(c=>({a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0, unit:c.u || null}))
     .concat(ovl.map(c=>({a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0, unit:c.u, nb:c.nb, ovl:true})));
@@ -7480,6 +7481,149 @@ function lintelWdOf(s){
       if(Math.hypot(p[0]-q[0],p[1]-q[1])<0.06) return o.wd||6.5;
   }
   return 6.5;
+}
+/* ===== S29d 复核第 3 轮（R3-ADV-01）：T 形接点 / 转角 / 接缝上的漆 =====
+   自动剖切里一段墙压低了、挨着它的还全高：全高那个原来被压低那段的墙身盖着（或顶着）的面露出来（90 cm 以上），墙漆以前只刷在房间轮廓的边上，
+   这些面没有漆 —— 刷了墙色的房间里一条通到天花的光墙（示例户型缺省机位 217 处）：T 形接点上贯通墙的墙面、伸进压低那段的墙头的两侧与端头、
+   墙角上顶着压低那段的墙头、共线接缝上门头 / 窗头 / 墙头伸进去那一截的端头、贴着墙的结构块。
+   这里按几何找、不按房间轮廓找（个人户型的房间轮廓与 3D 的墙皮差几厘米，斜墙更多）：这一层每个全高时立着的身子 X（墙 = wallPolys 的多边形；
+   门头 / 窗台 / 窗头那截墙；结构块）的每个面，落在一个能压低的实心单元 Y（墙 'w' = 段的矩形、离中线半厚 + 1cm，与 bench 的判据同一个口径；结构块 = 多边形）
+   身子里的那一截（面上这一点、或者面前 1cm 落在 Y 里），每一小段归离它最近的房间（面前 0.05ft 那一点，1ft 以内；没有 = 照旧墙本色），
+   那间房的漆刷上去（ovl：u = X，nb = Y，只在「X 全高、Y 压低」时露出来；只建在分段那一套里，全高档一个字节不变）。
+   T 形接点上的那一截就这样在 Y 的中线上分成两间房各刷一半；端面挨着两间房的按中线分，只挨一间的整面刷。
+   Y 只认实心的：门窗洞两侧的墙头（门套 / 窗框藏起来以后露出来的那一截）照旧是墙本色 —— 同没有门套的开口、矮墙的墙顶一个口径 */
+function cutFootHas(u, q){   // 剖切单元的身子（平面上）含不含 q：墙 / 门窗 = 段的矩形（沿段 0..1、离中线半厚 + 1cm），结构块 = 多边形
+  if(u.pts) return ptInPoly(q, u.pts);
+  const dx=u.b[0]-u.a[0], dy=u.b[1]-u.a[1], t=((q[0]-u.a[0])*dx+(q[1]-u.a[1])*dy)/(u.L*u.L);
+  if(t<0 || t>1) return false;
+  return Math.abs((q[0]-u.a[0])*dy-(q[1]-u.a[1])*dx)/u.L <= u.half+0.01;
+}
+/* 只跟几何有关（墙 / 门窗 / 结构块 / 房间轮廓 / 层高），与颜色无关：按这几样的签名留一份（每层一份）。材质预览（staticPreviewSwap）每次都建一棵新树，
+   几何没变就直接用上一次算好的 —— 个人户型算一遍约 5ms，留着之后预览不多花这一份。块里记的 u / nb 只用到 id（buildRoomPaint 的 meta），新建的单元同 id */
+var _jpCache=new Map();
+function junctionSig(lv){
+  const segs=effWalls().map((s, i)=>{ const w = s.t==='g' ? entById(s._id) : null;
+    return [s.t, s._id || ('s'+i), s.x1, s.y1, s.x2, s.y2, s.wd, w ? [w.head, w.sill, !!w.fullHeight] : 0]; });
+  let fk=0; const blks=[]; for(const f of effFixed()) if(cutBlock3D(f)) blks.push([f._id || ('#'+(fk++)), f.poly]);
+  return JSON.stringify([lv, CEIL_H, S, segs, blks, effRooms().filter(R=>R.poly && R.poly.length>=3).map(R=>[R.id, R.poly])]);
+}
+function junctionPieces(cut){
+  if(cut._jp) return cut._jp;
+  const sig=junctionSig(cut.lv), hit=_jpCache.get(cut.lv);
+  if(hit && hit.sig===sig) return (cut._jp=hit.out);
+  const out=new Map(); cut._jp=out; _jpCache.set(cut.lv, {sig, out});
+  const lvU=[...cut.units.values()].filter(u=>u.lv===cut.lv), top=CEIL_H-0.005, H=WALL_CUT_H;
+  const Ys=lvU.filter(u=>u.pts || u.t==='w');
+  const bbOf=P=>{ let x0=Infinity, z0=Infinity, x1=-Infinity, z1=-Infinity; for(const p of P){ x0=Math.min(x0,p[0]); x1=Math.max(x1,p[0]); z0=Math.min(z0,p[1]); z1=Math.max(z1,p[1]); } return [x0, z0, x1, z1]; };
+  const yP=new Map(); for(const q of wallPolysNow()) if(q.sid!=null){ const u=cut.units.get(cut.lv+'|'+q.sid); if(u) yP.set(u, q); }
+  const yBB=new Map(); for(const u of Ys) yBB.set(u, u.pts ? bbOf(u.pts) : bbOf([[u.a[0]-u.half, u.a[1]-u.half], [u.a[0]+u.half, u.a[1]+u.half], [u.b[0]-u.half, u.b[1]-u.half], [u.b[0]+u.half, u.b[1]+u.half]].concat(yP.get(u) || [])));
+  const rooms=effRooms().filter(R=>R.poly && R.poly.length>=3).map(R=>({R, P:R.poly, bb:bbOf(R.poly)}));
+  const zcOf=zU=>{ const zc=[]; for(const [y0, y1] of zU){ const lo=Math.max(y0, H); if(y1-lo>=0.02) zc.push([lo, y1]); } return zc; };
+  /* 立着的身子：多边形（逆时针 / 顺时针都行，按面积定外法线）、哪些边是「端面」（墙 / 门头 / 窗那截墙的两头：转角上往外多伸一点，见下） */
+  const bodies=[], segs=effWalls();
+  /* 刷到身子的顶再高出 3.6mm：墙 / 结构块 / 窗头那截墙的顶都在层高上（房间的漆刷到顶下 1.5mm 是为了室内天花下不露白线；这些块只在俯瞰的剖切里露出来）。
+     漆离墙皮 1.2mm，刷到顶为止的话，从上往下斜着看（俯瞰 45° 左右）视线会从漆的上沿和墙顶之间钻到墙面上 —— 墙顶那一线光墙；高出一点盖住。
+     门头那截墙的顶带微错高（层高下 0–2cm），照旧刷到顶下 1.5mm */
+  const TOP=CEIL_H+0.012;
+  for(const [u, q] of yP) bodies.push({u, P:q, ends:[false, true, false, true], zc:[[H, TOP]]});
+  segs.forEach((s, i)=>{
+    if(s.t!=='d' && s.t!=='g') return;
+    const u=cut.units.get(cut.lv+'|'+(s._id || ('s'+i))), e=segBodyHalf(s); if(!u || e==null) return;
+    const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx, dy); if(L<1e-6) return;
+    const ux=dx/L, uy=dy/L, a=[s.x1-ux*e, s.y1-uy*e], b=[s.x2+ux*e, s.y2+uy*e];
+    let zU;
+    if(s.t==='d') zU=[[6.8, top]];
+    else { const w=entById(s._id), head=Math.min(w && w.head!=null ? w.head : 7.4, CEIL_H-0.25), sill=Math.min(w && w.sill!=null ? w.sill : 2.2, Math.max(0, head-1)); zU=[[0, sill], [head+0.1, TOP]]; }
+    const zc=zcOf(zU); if(!zc.length) return;
+    bodies.push({u, P:[[a[0]-uy*e, a[1]+ux*e], [b[0]-uy*e, b[1]+ux*e], [b[0]+uy*e, b[1]-ux*e], [a[0]+uy*e, a[1]-ux*e]], ends:[false, true, false, true], zc});
+  });
+  for(const u of lvU) if(u.pts) bodies.push({u, P:u.pts, ends:true, zc:[[H, TOP]]});   // 结构块：每个角上都往外伸（不是墙，bench 的接缝射线不量它）
+  const near=q=>{ let best=null, bd=1.0;   // 离 q 最近的房间（1ft 以内；包围盒都比现在最近的远的不算）
+    for(const {R, P, bb} of rooms){
+      const bx=Math.max(bb[0]-q[0], 0, q[0]-bb[2]), bz=Math.max(bb[1]-q[1], 0, q[1]-bb[3]); if(bx*bx+bz*bz>=bd*bd) continue;
+      let d;
+      if(bx===0 && bz===0 && ptInPoly(q, P)) d=0;
+      else { d=Infinity; for(let i=0;i<P.length;i++){ const a=P[i], b=P[(i+1)%P.length], ex=b[0]-a[0], ey=b[1]-a[1], l2=ex*ex+ey*ey||1e-12, t=Math.max(0, Math.min(1, ((q[0]-a[0])*ex+(q[1]-a[1])*ey)/l2)); d=Math.min(d, Math.hypot(q[0]-a[0]-ex*t, q[1]-a[1]-ey*t)); } }
+      if(d<bd){ bd=d; best=R; } }
+    return best; };
+  const edgeOf=(R, q)=>{ let best=null, bd=Infinity; const P=R.poly;   // 这间房离 q 最近的那条边（单面墙的装修按它认）
+    for(let i=0;i<P.length;i++){ const a=P[i], b=P[(i+1)%P.length], ex=b[0]-a[0], ey=b[1]-a[1], l2=ex*ex+ey*ey||1e-12, t=Math.max(0, Math.min(1, ((q[0]-a[0])*ex+(q[1]-a[1])*ey)/l2)), d=Math.hypot(q[0]-a[0]-ex*t, q[1]-a[1]-ey*t);
+      if(d<bd){ bd=d; best=[a, b]; } }
+    return best; };
+  for(const X of bodies){
+    const P=X.P; let ar=0; for(let i=0;i<P.length;i++){ const p=P[i], q=P[(i+1)%P.length]; ar+=p[0]*q[1]-q[0]*p[1]; }
+    const sgn = ar>=0 ? 1 : -1, xb=bbOf(P);
+    for(const Y of Ys){
+      if(Y===X.u || (X.u.grp && X.u.grp===Y.grp)) continue;   // 绑成一组的（贴着墙的结构块和那段墙）一起剖，「X 全高、Y 压低」不会出现
+      const yb=yBB.get(Y); if(yb[0]>xb[2]+0.05 || yb[2]<xb[0]-0.05 || yb[1]>xb[3]+0.05 || yb[3]<xb[1]-0.05) continue;
+      for(let i=0;i<P.length;i++){
+        const p=P[i], q=P[(i+1)%P.length], ex=q[0]-p[0], ey=q[1]-p[1], len=Math.hypot(ex, ey); if(len<0.02) continue;
+        const n=[sgn*ey/len, -sgn*ex/len];   // 外法线
+        /* 端面在 X 的角上往外伸多少：两块漆各离墙皮 1.2mm，要伸到隔壁那个面的漆所在的平面才合得上 —— 角越尖要伸得越远（1.2mm / tan(角/2)，直角 = 1.2mm），再多伸 1.2mm */
+        const extAt=(o, c, r)=>{ const ax=o[0]-c[0], ay=o[1]-c[1], bx=r[0]-c[0], by=r[1]-c[1], la=Math.hypot(ax, ay), lr=Math.hypot(bx, by);
+          if(la<1e-6 || lr<1e-6) return 0.008;
+          const phi=Math.acos(Math.max(-1, Math.min(1, (ax*bx+ay*by)/(la*lr))));
+          return Math.min(0.05, Math.max(0.008, 0.004/Math.tan(Math.max(phi, 0.05)/2)+0.004)); };
+        const ext0=extAt(P[(i-1+P.length)%P.length], p, q), ext1=extAt(p, q, P[(i+2)%P.length]);
+        const at=l=>[p[0]+ex*l, p[1]+ey*l];
+        /* 在 Y 里：墙 = 面上这一点或面前 1cm 落在段的矩形里（与 bench 的判据同一个口径），或者面前 1cm 落在它的 wallPolys 多边形里
+           （墙角上那个方块归它的时候在矩形外面）；结构块 = 面前 1cm 落在多边形里。只看面前、不看面后：面后落在 Y 里 = 两个身子叠着，这个面没被 Y 盖住 */
+        const inY=l=>{ const c=at(l), f=[c[0]+n[0]*0.01, c[1]+n[1]*0.01]; return Y.pts ? ptInPoly(f, Y.pts) : (cutFootHas(Y, c) || cutFootHas(Y, f) || (!!yP.get(Y) && ptInPoly(f, yP.get(Y)))); };
+        const who=l=>{ const c=at(l); return near([c[0]+n[0]*0.05, c[1]+n[1]*0.05]); };
+        /* 沿这个面每 2.4cm 取一点（只在 Y 的包围盒放宽 6cm 那一段里）看在不在 Y 里（墙最薄 5cm，漏不掉）；在里面的一段先问两头和中间归哪间房
+           （离得最近的房间，算起来贵，一段里多半只有一间），不一样再每 0.1ft 问一次；变的地方二分 12 次（< 0.01mm） */
+        let la=0, lb=1;
+        for(const [p0, d0, lo, hi] of [[p[0], ex, yb[0]-0.06, yb[2]+0.06], [p[1], ey, yb[1]-0.06, yb[3]+0.06]]){
+          if(Math.abs(d0)<1e-12){ if(p0<lo || p0>hi){ la=1; lb=0; } continue; }
+          let a=(lo-p0)/d0, b=(hi-p0)/d0; if(a>b){ const t=a; a=b; b=t; } la=Math.max(la, a); lb=Math.min(lb, b); }
+        if(lb-la<1e-6) continue;
+        const N=Math.max(2, Math.ceil((lb-la)*len/0.08)), iy=[];
+        for(let k=0;k<=N;k++) iy.push(inY(la+(lb-la)*k/N));
+        const cut2=(a, b, f)=>{ let lo=a, hi=b; const fa=f(a); for(let it=0;it<12;it++){ const m=(lo+hi)/2; if(f(m)===fa) lo=m; else hi=m; } return (lo+hi)/2; };
+        const isEnd = X.ends===true || !!(X.ends && X.ends[i]), g=0.004/len, w=0.008/len;
+        let k=0;
+        while(k<=N){
+          if(!iy[k]){ k++; continue; }
+          let j=k; while(j+1<=N && iy[j+1]) j++;
+          const r0 = k===0 ? la : cut2(la+(lb-la)*(k-1)/N, la+(lb-la)*k/N, inY), r1 = j===N ? lb : cut2(la+(lb-la)*j/N, la+(lb-la)*(j+1)/N, inY);
+          k=j+1;
+          const cuts=[r0], Rs=[], wa=who(r0), wb=who(r1);
+          if(wa===wb && who((r0+r1)/2)===wa) Rs.push(wa);   // 两头和中间是同一间（多半如此）：整段归它
+          else {
+            const M=Math.max(2, Math.ceil((r1-r0)*len/0.1));
+            let prevL=r0, curR=wa;
+            for(let m=1;m<=M;m++){ const l=r0+(r1-r0)*m/M, R = m===M ? wb : who(l);
+              if(R!==curR){ const c0=curR; cuts.push(cut2(prevL, l, t=>who(t)===c0)); Rs.push(curR); curR=R; }
+              prevL=l; }
+            Rs.push(curR);
+          }
+          cuts.push(r1);
+          /* 两头（buildRoomPaint 每块面两头还各多伸 1.2mm）：
+             · 落在 X 的角上：端面往外多伸（extAt，直角 2.4mm：侧面那块收在角上，斜着打过来的视线不从转角那条缝钻进去），侧面往回收 1.2mm（不伸出墙头悬空）；
+             · 换房间的地方：往回收 1.2mm，两块正好接上；
+             · 出了 Y 的地方（这个面在那边接着走）：往外多伸 2.4mm 叠上去（同一个面，斜着看不露缝）。侧面怎么伸都不过 X 的角 */
+          for(let ri=0;ri<Rs.length;ri++){
+            const R=Rs[ri]; if(!R) continue;
+            const l0=cuts[ri], l1=cuts[ri+1];
+            const s0 = ri>0 && Rs[ri-1] ? g : (l0<1e-6 ? (isEnd ? -ext0/len : g) : -w), s1 = ri<Rs.length-1 && Rs[ri+1] ? g : (l1>1-1e-6 ? (isEnd ? -ext1/len : g) : -w);
+            let A0=l0+s0, B1=l1-s1;
+            if(!isEnd){ A0=Math.max(g, A0); B1=Math.min(1-g, B1); }
+            if((l1-l0)*len<0.01 || B1<=A0) continue;
+            const a=at(A0), b=at(B1), mid=at((l0+l1)/2), E=edgeOf(R, mid), key=R.id || ('@'+R.poly[0][0]+','+R.poly[0][1]);
+            if(!out.has(key)) out.set(key, []);
+            out.get(key).push({a, b, n, z:X.zc, ea:E[0], eb:E[1], u0:0, u:X.u, nb:Y});
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+/* 一段门 / 窗那块墙材质的身子的半厚（与 buildLevelStatic 建它们的口径一致，同 cutBodySpan）：门 = 门头那截墙（两头各伸半个厚度），窗 = 窗台 / 窗头那截墙（.32 厚，两头各伸 0.16ft） */
+function segBodyHalf(s){
+  if(s.t==='d') return CEIL_H-6.8>0.02 ? ((s.wd||lintelWdOf(s))/S)/2 : null;
+  if(s.t==='g'){ const w=entById(s._id); return w && w.fullHeight ? null : 0.16; }
+  return null;
 }
 function roomFallbackName(r){
   // 内置户型：名字在常量 LABELS 里（rooms[i].label 是迁移时的同一份）；都没有 = 「未命名房间」
@@ -11318,7 +11462,7 @@ function setWallCut(m){
   wallCutMode = m;
   if(!wallCutLocked()){ try{ STORE.set(WALL_CUT_KEY, m); }catch(e){} }
   wallCutUI();
-  if(three && three.cutUnits){ for(const u of three.cutUnits.values()) u.cut=false; }
+  if(three && three.cutUnits){ for(const u of three.cutUnits.values()){ u.cut=false; u.cutOwn=false; } }
   wallCutApply(true);
 }
 /* 剖切单元：这一层的每段墙 / 窗 / 门洞（effWalls 一段）+ 每个画进 3D 的结构块（柱 / 墙带，多边形）。
@@ -11327,12 +11471,49 @@ function cutUnitsAdd(units, lvKey){
   effWalls().forEach((s, i)=>{
     const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<0.01) return;
     const id=s._id || ('s'+i);
-    units.set(lvKey+'|'+id, {lv:lvKey, id, a:[s.x1,s.y1], b:[s.x2,s.y2], L, half:((s.wd!=null?s.wd:6.5)/S)/2,
+    units.set(lvKey+'|'+id, {lv:lvKey, id, t:s.t, a:[s.x1,s.y1], b:[s.x2,s.y2], L, half:((s.wd!=null?s.wd:6.5)/S)/2,
       cx:(s.x1+s.x2)/2, cz:(s.y1+s.y2)/2, nx:-dy/L, nz:dx/L, cut:false});
   });
   /* 画进 3D 的结构块（与 buildLevelStatic 的结构块那一段同一个判据、同一个编号）：墙漆刷在它们上面的那几段要认得出它们 */
   let fk=0;
   for(const f of effFixed()){ if(!cutBlock3D(f)) continue; cutUnitPoly(units, lvKey, 'f:'+(f._id || ('#'+(fk++))), f.poly); }
+  cutGlue(units, lvKey);
+}
+/* 复核第 3 轮：贴着墙的结构块（墙带 / 嵌在墙里的柱 / 墙角的厚块）—— 和某段墙重叠一块、沿那段墙 ≥ 0.5ft、盖住墙厚的四成以上，就和它绑成一组（u.grp），
+   自动剖切里一组要剖一起剖（wallCutDecide）。以前各按各的中心判：墙压低了、骑在它墙身上的墙带还立着，墙身中间那个面整面露出来
+   （一整面通到天花的光墙），反过来也一样。只看重叠沿墙走多长：插进墙带里的短墙头（沿它自己只伸进一个墙带厚）不绑，不然一段短墙把整面外墙带着剖了 */
+function cutGlue(units, lvKey){
+  const lv=[...units.values()].filter(u=>u.lv===lvKey), blks=lv.filter(u=>u.pts), walls=lv.filter(u=>!u.pts && u.t==='w');
+  if(!blks.length || !walls.length) return;
+  const par=new Map(), find=u=>{ while(par.get(u)!==u) u=par.get(u); return u; };
+  for(const B of blks) for(const W of walls){
+    const ex=(W.b[0]-W.a[0])/W.L, ey=(W.b[1]-W.a[1])/W.L, h=W.half;
+    const ov=clipPolyConvex(B.pts, [[W.a[0]-ey*h, W.a[1]+ex*h], [W.b[0]-ey*h, W.b[1]+ex*h], [W.b[0]+ey*h, W.b[1]-ex*h], [W.a[0]+ey*h, W.a[1]-ex*h]]);
+    if(ov.length<3) continue;
+    let ar=0, s0=Infinity, s1=-Infinity, d0=Infinity, d1=-Infinity;
+    for(let i=0;i<ov.length;i++){ const p=ov[i], q=ov[(i+1)%ov.length], s=(p[0]-W.a[0])*ex+(p[1]-W.a[1])*ey, d=-(p[0]-W.a[0])*ey+(p[1]-W.a[1])*ex;
+      ar+=p[0]*q[1]-q[0]*p[1]; s0=Math.min(s0, s); s1=Math.max(s1, s); d0=Math.min(d0, d); d1=Math.max(d1, d); }
+    if(Math.abs(ar)/2<0.02 || s1-s0<0.5 || d1-d0<0.8*h) continue;   // 还要盖住墙厚的四成以上：只蹭着墙皮几厘米的不算
+    for(const u of [B, W]) if(!par.has(u)) par.set(u, u);
+    const ra=find(B), rb=find(W); if(ra!==rb) par.set(ra, rb);
+  }
+  const g=new Map();
+  for(const u of par.keys()){ const r=find(u); if(!g.has(r)) g.set(r, []); g.get(r).push(u); }
+  for(const m of g.values()) for(const u of m) u.grp=m;
+}
+/* 多边形 subj 裁到凸多边形 clip 里（Sutherland–Hodgman；subj 不凸也行，面积照样对） */
+function clipPolyConvex(subj, clip){
+  let ar=0; for(let i=0;i<clip.length;i++){ const p=clip[i], q=clip[(i+1)%clip.length]; ar+=p[0]*q[1]-q[0]*p[1]; }
+  const sg = ar>=0 ? 1 : -1;
+  let out=subj.slice();
+  for(let i=0;i<clip.length && out.length;i++){
+    const c1=clip[i], c2=clip[(i+1)%clip.length], side=p=>sg*((c2[0]-c1[0])*(p[1]-c1[1])-(c2[1]-c1[1])*(p[0]-c1[0]));
+    const inp=out; out=[];
+    for(let j=0;j<inp.length;j++){ const P=inp[j], Q=inp[(j+1)%inp.length], sp=side(P), sq=side(Q);
+      if(sp>=0) out.push(P);
+      if((sp>=0)!==(sq>=0)){ const t=sp/(sp-sq); out.push([P[0]+(Q[0]-P[0])*t, P[1]+(Q[1]-P[1])*t]); } }
+  }
+  return out;
 }
 /* 结构块画不画进 3D（柱 / 墙带）：与 2D FIXED 同源的深色块，或文档里标成柱的实体 */
 function cutBlock3D(f){
@@ -11426,20 +11607,23 @@ function wallCutEff(){
   return wallCutMode;
 }
 /* 自动剖切：哪几段朝着镜头（法线与「目标点 → 相机」水平方向夹角 < 70°）、又在目标点前面（中心往相机那边 > 0.75ft）。
-   带滞回（已经压低的要转过 75° / 退到 0.25ft 以内才回来），转视角时不在边界上来回闪。镜头几乎正上方往下看时不剖 */
+   带滞回（已经压低的要转过 75° / 退到 0.25ft 以内才回来），转视角时不在边界上来回闪。镜头几乎正上方往下看时不剖。
+   复核第 3 轮：各自的判断记在 cutOwn（滞回只看它）；绑成一组的（贴着墙的结构块和那段墙，cutGlue）有一个剖就一起剖 = cut */
 function wallCutDecide(fresh){
   const lvCur = hasLevelsNow() ? curLevelId() : '';
   const C=three.cam.position, T=three.controls.target;
   let dx=C.x-T.x, dz=C.z-T.z; const dl=Math.hypot(dx,dz);
-  if(dl<1){ for(const u of three.cutUnits.values()) u.cut=false; return 'top'; }
+  if(dl<1){ for(const u of three.cutUnits.values()){ u.cut=false; u.cutOwn=false; } return 'top'; }
   dx/=dl; dz/=dl;
   let sig='';
   for(const u of three.cutUnits.values()){
-    if(u.lv!==lvCur){ u.cut=false; continue; }
+    if(u.lv!==lvCur){ u.cut=false; u.cutOwn=false; continue; }
     const front=(u.cx-T.x)*dx+(u.cz-T.z)*dz, facing = u.nx==null ? 1 : Math.abs(u.nx*dx+u.nz*dz);
-    u.cut = (fresh || !u.cut) ? (facing>=0.35 && front>=0.75) : !(facing<0.26 || front<0.25);
-    if(u.cut) sig+=u.id+',';
+    u.cutOwn = (fresh || !u.cutOwn) ? (facing>=0.35 && front>=0.75) : !(facing<0.26 || front<0.25);
+    u.cut = u.cutOwn;
   }
+  for(const u of three.cutUnits.values()) if(u.grp && u.grp[0]===u && u.lv===lvCur){ const c=u.grp.some(m=>m.cutOwn); for(const m of u.grp) m.cut=c; }
+  for(const u of three.cutUnits.values()) if(u.cut) sig+=u.id+',';
   return sig;
 }
 var _cutMS=null, _cutMT=null;
@@ -12060,7 +12244,8 @@ function buildLevelStatic(scene, lv, holes, lowest){
     cutMark(m, scene, cutU.get(lvKey+'|'+q.sid), 'wall');   // S29d：墙身
   }
   // S21：墙色 —— 一层「漆」刷在房间轮廓沿墙的那几段上（墙皮外 1.2mm，朝房间一面可见）
-  for(const r of effRooms()) if((roomHasFinish(r) || r.base) && r.poly && r.poly.length>=3) buildRoomPaint(scene, r, {units:cutU, lv:lvKey});   // S27b：只有踢脚线的房间也要建（2D 色带不画踢脚线）
+  { const cutCtx={units:cutU, lv:lvKey};   // 复核第 3 轮：一层一份（接点上的漆 junctionPieces 按层算一次、挂在它上面）
+    for(const r of effRooms()) if((roomHasFinish(r) || r.base) && r.poly && r.poly.length>=3) buildRoomPaint(scene, r, cutCtx); }   // S27b：只有踢脚线的房间也要建（2D 色带不画踢脚线）
   // 门洞过梁厚度取同链相邻 'w' 段的 wd，与两侧墙面齐平（S29d 复核第 2 轮：挪成顶层的 lintelWdOf，墙漆量门头那截墙伸多长时同一个口径）
   const lintelWd=lintelWdOf;
   /* S29d：窗 / 门洞这一段里建的东西都记到这一段上：墙材质的（窗台下 / 窗头上 / 门头上的墙）是墙身，其余（玻璃 / 窗框 / 窗格 / 窗帘）是门窗 */
@@ -22658,11 +22843,15 @@ const MAX_ITEM_TRI = 40000;
 const MAX_SCENE_TRI = 1200000;
 const packModelTri = new Map();          // modelKey → 首次建模实测的三角形数（只量一次）
 /* 三角形数必须区分索引几何与非索引几何：BoxGeometry 是索引的（24 顶点 / 36 索引 = 12 三角形），
-   按 position.count/3 数会得到 8 —— 系统性少数 1/3，预算就永远是假的。 */
+   按 position.count/3 数会得到 8 —— 系统性少数 1/3，预算就永远是假的。
+   S29d 复核第 3 轮（R3-01）：静态场景里带剖切记号的材质桶 / 墙漆建了两套（全高那一个 + 分开的那一份，见 mergeByMaterial / buildRoomPaint），
+   分开的那一份是同一批几何的第二份拷贝（缺省藏着，矮墙 / 自动剖切里整桶换上）—— 只数全高那一套，不然静态部分记成两倍，
+   超预算的提示提前报、报的数偏大（示例户型刷了墙色：静态 7k 记成 14k）。切档前后这个数不变 */
 function triCount(root){
   let t = 0;
   root.traverse(o=>{
     if(!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    if(o.userData && o.userData.cutB!=null && !o.userData.cutFull) return;   // 分开的那一份（全高那一个已经数过）
     const g = o.geometry;
     t += (g.index ? g.index.count : g.attributes.position.count) / 3;
   });
