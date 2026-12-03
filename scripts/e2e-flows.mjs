@@ -3614,7 +3614,7 @@ export const FLOWS = [
   {
     name: 's28f-owned-not-priced',
     title:
-      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有 →（复核第 2 轮）「换一件」里真双击一张候选卡片只换一次、不另加一件',
+      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有 →（复核第 2 轮）「换一件」里真双击一张候选卡片只换一次、不另加一件 →（复核第 3 轮）真双击「换一件」提示条上的「取消」只收起、不另加一件',
     run: async (t) => {
       /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
       const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
@@ -3771,6 +3771,38 @@ export const FLOWS = [
         's28f-e2e-undo',
         buyAgain === base + Math.round(kiv.price) && (await chipNum()) === base,
         `标回要买 → 合计 ${buyAgain} · Ctrl+Z → 合计 ${await chipNum()}（状态 ${await t.eval(me + '.st')}）`
+      );
+
+      /* S28f-1 复核第 3 轮 R3ADV-01：「换一件」提示条上的「取消」被真双击（clickCount 1 → 2）—— 第一下收起、目录重建成全目录，
+         第二下落在重建后移到指针底下的那张卡片上：以前另加一件不相干的家具（铁架床 Queen），撤销环 +1。
+         排在「双击候选卡片」那一步之前：那一步换完以后吞第二下的标记还留着，排在它后面这一步在修之前也是绿的（测不出来） */
+      await t.step('检视面板真点「换一件…」→ 真双击目录顶上提示条里的「取消」：只收起，不另加一件');
+      if (!(await t.eval(`selected===${uid}`))) {
+        await t.click(await t.planPoint(pos.x, pos.y));
+        await t.waitFor(`selected===${uid}`, 5000, '选中这件');
+      }
+      await t.click('#pSwap');
+      await t.waitFor(`!!catSwap && !!document.querySelector('#catSwapBar .btn')`, 5000, '进入「换一件」');
+      const cb = await t.eval(
+        `(()=>{const r=document.querySelector('#catSwapBar .btn').getBoundingClientRect();return {x:r.left+r.width/2, y:r.top+r.height/2};})()`
+      );
+      const nCa = await t.eval('state.items.length'),
+        ringCa = await t.eval('undoRing.length');
+      await t.mouse('mouseMoved', cb.x, cb.y);
+      await t.mouse('mousePressed', cb.x, cb.y, { button: 'left', buttons: 1, clickCount: 1 });
+      await t.mouse('mouseReleased', cb.x, cb.y, { button: 'left', buttons: 0, clickCount: 1 });
+      await t.waitFor('!catSwap', 3000, '第一下收起');
+      const under = await t.eval(
+        `(()=>{const e=document.elementFromPoint(${cb.x},${cb.y});return !e?'—':e.closest('.catCard')?'卡片':e.closest('h3')?'分组标题':e.tagName;})()`
+      );
+      await t.mouse('mousePressed', cb.x, cb.y, { button: 'left', buttons: 1, clickCount: 2 });
+      await t.mouse('mouseReleased', cb.x, cb.y, { button: 'left', buttons: 0, clickCount: 2 });
+      await new Promise((r) => setTimeout(r, 400));
+      const ca = await t.eval(`({n:state.items.length, ring:undoRing.length, open:!!catSwap})`);
+      t.assert(
+        's28f-e2e-swap-cancel-dblclick',
+        ca.n === nCa && ca.ring === ringCa && !ca.open,
+        `真双击「取消」：件数 ${nCa} → ${ca.n} · 撤销环 ${ringCa} → ${ca.ring} · 第二下落在「${under}」上 · 换一件收起=${!ca.open}`
       );
 
       /* S28f-1 复核第 2 轮 ADV2-01：「换一件」里真双击一张候选卡片（clickCount 1 → 2）—— 第一下原地换好、目录重建成全目录，

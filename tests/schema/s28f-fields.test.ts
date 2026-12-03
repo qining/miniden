@@ -51,8 +51,8 @@ function schemaOk(s: Rec, v: unknown): boolean {
   }
   if (s.type === 'string') {
     if (typeof v !== 'string') return false;
-    if (s.minLength !== undefined && v.length < s.minLength) return false;
-    if (s.maxLength !== undefined && v.length > s.maxLength) return false;
+    if (s.minLength !== undefined && [...v].length < s.minLength) return false; // 按码点（draft-07 的口径；复核第 3 轮 R3-04）
+    if (s.maxLength !== undefined && [...v].length > s.maxLength) return false;
     if (s.pattern && !new RegExp(s.pattern).test(v)) return false;
     return true;
   }

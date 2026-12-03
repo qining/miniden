@@ -27645,6 +27645,899 @@ async function runPBTest() {
       } catch (_e) {
         /* 收尾失败不影响结果 */
       }
+    }
+
+    /* ===== 75. S28f-1 复核第 3 轮（三位审查者的发现，先在修复之前的 508be34 上红）：
+       同款在别的方案收起撤销环之后才出现、又没人用了（删掉 / 换掉 / 剪走）—— 回那套方案撤销环照旧（R3-01）；
+       在一套方案里做同款不作废别的方案的撤销环、看得见又没人用的新条目照旧作废（R3ADV-04）；同款第一次改「长得像」后下拉显示的就是那一类（R3-01 真实点击）；
+       预算差额不到显示精度不说「超出 0」（R3-02）；导入时方案层被洗掉的也计数（R3-03）；清单行里「单价 US$x」不被折开（R3-05）；
+       「换一件」提示条的「取消」/ 检视面板「换一件… / 不换了」被双击（R3ADV-01）；壁挂件的同款改「长得像」不再挂着（R3ADV-02）；
+       开放空间里明显更靠近另一个房间名才改归（R3ADV-03）；一间房都没有时导出不分房间（R3ADV-05） ===== */
+    {
+      const plan75 = PLAN_ID;
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        if (state.view !== '2d') setView('2d');
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        if (curNow() !== 'usd') setCurrency('usd');
+      } catch (_e) {
+        /* 下面的断言会说清楚 */
+      }
+      await tick();
+      const keepItems75 = JSON.parse(JSON.stringify(state.items));
+      const keepCat75 = JSON.parse(JSON.stringify(state.customCat));
+      const keepLay75 = JSON.parse(JSON.stringify(LAY));
+      const keepRing75 = undoRing.slice(),
+        keepRedo75 = redoRing.slice();
+      const toast75 = () => ((Q('#toast') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      const byUid75 = (u) => state.items.find((i) => i.uid === u) || {};
+      const priced75 = (c) => c && !isBuiltIn(c) && c.price > 0 && !c.sourcePack;
+      const kiv75 = CATALOG.find(
+        (c) => priced75(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅' && c.kind === 'sofa'
+      );
+      const shelf75 = CATALOG.find((c) => priced75(c) && c.cat === '收纳 / 搁架');
+      const fp75 = floorPts();
+      const CX75 = (Math.min(...fp75.map((p) => p[0])) + Math.max(...fp75.map((p) => p[0]))) / 2,
+        CY75 = (Math.min(...fp75.map((p) => p[1])) + Math.max(...fp75.map((p) => p[1]))) / 2;
+      const keyMod75 = async (k, shift) => {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && ae.blur) ae.blur();
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: k,
+            code: 'Key' + k.toUpperCase(),
+            ctrlKey: true,
+            shiftKey: !!shift,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await tick();
+      };
+      const feed75 = async (sel, v) => {
+        const e = Q(sel);
+        e.focus();
+        e.value = v;
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+        e.blur();
+        await tick();
+      };
+      const place75 = (ref, extra) => {
+        const u = uidSeq++;
+        state.items.push(Object.assign({ uid: u, ref, x: CX75, y: CY75, rot: 0 }, extra || {}));
+        return u;
+      };
+      const newest75 = () => state.items[state.items.length - 1].uid;
+      const select75 = async (u) => {
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+      };
+      const reset75 = async () => {
+        if (catSwap) swapEnd();
+        if (curNow() !== 'usd') setCurrency('usd');
+        LAY = LAYOUTS.defaultLayouts();
+        state.items = [];
+        state.customCat = [];
+        resetUndoRings();
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        await tick();
+      };
+      const formAdd75 = async (name, w, d, h, kind) => {
+        Q('#cfName').value = name;
+        Q('#cfW').value = String(w);
+        Q('#cfD').value = String(d);
+        Q('#cfH').value = String(h);
+        Q('#cfKind').value = kind;
+        Q('#cfAdd').click();
+        await tick();
+        return state.items[state.items.length - 1];
+      };
+      const cardSpecs75 = () => {
+        const all = catalogAll();
+        return [...document.querySelectorAll('#catList .catCard')].map((cd) => {
+          const el = cd.querySelector('[data-thumb]');
+          return { cd, sp: el ? all.find((c) => c.id === el.dataset.thumb) : null };
+        });
+      };
+      const clickEl75 = (el, detail) => {
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(
+          new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            clientX: r.left + r.width / 2,
+            clientY: r.top + Math.min(r.height / 2, 30),
+            detail,
+            button: 0,
+          })
+        );
+      };
+      /* 存档里某一套方案的件有没有找不到目录条目的（「目录里没有」= 幽灵件） */
+      const archGhosts75 = (lid) => {
+        const a = JSON.parse(STORE.get(ITEMS_KEY));
+        const ids = new Set((a.customCat || []).map((c) => c.id));
+        const list = lid === a.lay?.cur ? a.items : (a.lay && a.lay.other && a.lay.other[lid]) || [];
+        return list.filter(
+          (i) => i.ref && !ids.has(i.ref) && !catalogAll().some((c) => c.id === i.ref && !state.customCat.includes(c))
+        ).length;
+      };
+      try {
+        await reset75();
+      } catch (e) {
+        T('pb-s28f-r3-setup', false, 'EXC ' + e.message);
+      }
+
+      try {
+        /* 75.1 R3-01：反方向 —— 别的方案先收起撤销环，之后才出现的同款，在这边删掉 / 换回目录款 / 剪走（没人用了 = 藏起来、不写存档）：
+           ① 方案 1 摆一件、转 90°（2 步）→ 新建空白方案 2 → 摆 KIVIK、做同款 → 删掉 / 换一件换回 KIVIK / ⌘X → 切回方案 1：撤销环还是 2 步、不说「作废」，⌘Z 把转向撤回去；
+           ② 方案 2 先摆一件、转 90°（2 步）→ 回方案 1 摆 KIVIK、做同款、⌘X → 切到方案 2：撤销环还是 2 步，⌘V 粘上的是同一款（不另存、不说「带进来」） */
+        const res = [];
+        for (const how of ['删掉', '换回目录款', '剪走']) {
+          await reset75();
+          addItem(shelf75.id);
+          await tick();
+          const uS = newest75();
+          await select75(uS);
+          Q('#pRot90').click();
+          await tick();
+          const L1 = LAY.cur,
+            ring1 = undoRing.length;
+          addLayoutUI(false);
+          await tick();
+          addItem(kiv75.id);
+          await tick();
+          const uK = newest75();
+          await select75(uK);
+          Q('#pOwnCopy').click();
+          await tick();
+          const E = byUid75(uK).ref;
+          await select75(uK);
+          if (how === '删掉') Q('#pDel').click();
+          else if (how === '换回目录款') {
+            Q('#pSwap').click();
+            await tick();
+            swapPick(kiv75.id);
+          } else await keyMod75('x');
+          await tick();
+          const hidden = !document.querySelector('#catList [data-thumb="' + E + '"]');
+          switchLayoutUI(L1);
+          await tick();
+          const t = toast75(),
+            ring1b = undoRing.length;
+          await keyMod75('z');
+          const rotBack = (byUid75(uS).rot || 0) === 0;
+          res.push({
+            ok: ring1 === 2 && ring1b === 2 && !/作废/.test(t) && rotBack && hidden,
+            txt: how + '：撤销环 ' + ring1 + ' → ' + ring1b + ' · ⌘Z 撤回转向=' + rotBack + ' · 同款藏起来=' + hidden,
+          });
+        }
+        await reset75();
+        const M1 = LAY.cur;
+        addLayoutUI(false);
+        await tick();
+        const M2 = LAY.cur;
+        addItem(shelf75.id);
+        await tick();
+        await select75(newest75());
+        Q('#pRot90').click();
+        await tick();
+        const ring2 = undoRing.length;
+        switchLayoutUI(M1);
+        await tick();
+        addItem(kiv75.id);
+        await tick();
+        const uC = newest75();
+        await select75(uC);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E2 = byUid75(uC).ref;
+        await select75(uC);
+        await keyMod75('x');
+        switchLayoutUI(M2);
+        await tick();
+        const t2 = toast75(),
+          ring2b = undoRing.length;
+        await keyMod75('v');
+        const tP = toast75();
+        const pasted = state.items.some((i) => i.ref === E2);
+        const okB = ring2 === 2 && ring2b === 2 && !/作废/.test(t2) && pasted && !/带进来/.test(tP);
+        T(
+          'pb-s28f-r3-dead-copy-keeps-older-rings',
+          res.length === 3 && res.every((r) => r.ok) && okB,
+          '① ' +
+            res.map((r) => r.txt).join(' ｜ ') +
+            ' ｜ ② 方案 2 撤销环 ' +
+            ring2 +
+            ' → 进来 ' +
+            ring2b +
+            '（「' +
+            t2.slice(0, 50) +
+            '」）· ⌘V 粘上同一款=' +
+            pasted +
+            '、不说「带进来」=' +
+            !/带进来/.test(tP)
+        );
+      } catch (e) {
+        T('pb-s28f-r3-dead-copy-keeps-older-rings', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 75.2 R3ADV-04：方案 1（摆两件、一件标成候选，3 步）→ 复制方案 → 在方案 2 里做同款 → 回方案 1：撤销环还是 3 步、不说「作废」；
+           ⌘Z 连撤到底，方案 2 那件同款在内存与存档里都找得到条目（快照里没有它，但别的方案在用：restoreState 留着）。
+           对照（照旧作废）：方案 2 里用表单加一件、再把那件删掉 —— 条目留在目录里、看得见、没人用，方案 1 一撤销它就会从目录里没了 → 回方案 1：作废、toast 说「自定义目录」 */
+        await reset75();
+        addItem(kiv75.id);
+        await tick();
+        addItem(shelf75.id);
+        await tick();
+        await select75(newest75());
+        Q('#pSt button[data-st="maybe"]').click();
+        await tick();
+        const L1 = LAY.cur,
+          ring1 = undoRing.length;
+        addLayoutUI(true);
+        await tick();
+        const L2 = LAY.cur;
+        const k2 = state.items.find((i) => i.ref === kiv75.id);
+        await select75(k2.uid);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid75(k2.uid).ref;
+        switchLayoutUI(L1);
+        await tick();
+        const t1 = toast75(),
+          ring1b = undoRing.length;
+        for (let k = 0; k < 3; k++) await keyMod75('z');
+        const emptied = state.items.length === 0;
+        const own2 = (LAY.other[L2] || []).find((i) => i.ref === E);
+        const ghostMem = (LAY.other[L2] || []).filter((i) => !itemSpec(i)).length;
+        const ghostArch = archGhosts75(L2);
+        const okA =
+          ring1 === 3 && ring1b === 3 && !/作废/.test(t1) && emptied && !!own2 && ghostMem === 0 && ghostArch === 0;
+        /* 对照 */
+        await reset75();
+        addItem(kiv75.id);
+        await tick();
+        const N1 = LAY.cur,
+          ringN = undoRing.length;
+        addLayoutUI(false);
+        await tick();
+        const iF = await formAdd75('我家的鞋柜', 80, 30, 100, 'dresser');
+        await select75(iF.uid);
+        Q('#pDel').click();
+        await tick();
+        switchLayoutUI(N1);
+        await tick();
+        const tN = toast75(),
+          ringNb = undoRing.length;
+        const okCtl = ringN === 1 && ringNb === 0 && /自定义目录/.test(tN);
+        T(
+          'pb-s28f-r3-own-copy-elsewhere-keeps-ring',
+          okA && okCtl,
+          '复制方案后在方案 2 做同款 → 回方案 1：撤销环 ' +
+            ring1 +
+            ' → ' +
+            ring1b +
+            '（「' +
+            t1.slice(0, 40) +
+            '」）· ⌘Z ×3 撤到底=' +
+            emptied +
+            ' · 方案 2 那件同款找得到条目：内存幽灵 ' +
+            ghostMem +
+            ' / 存档幽灵 ' +
+            ghostArch +
+            ' ｜ 对照：方案 2 表单加一件再删掉 → 回方案 1 撤销环 ' +
+            ringN +
+            ' → ' +
+            ringNb +
+            '（「' +
+            tN.slice(0, 60) +
+            '」）'
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r3-own-copy-elsewhere-keeps-ring',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 75.3 R3-01（真实点击验收）：同款第一次改「长得像」—— 选项里的「原款的样子」随之去掉、下拉重建，焦点还在下拉上：
+           显示的要是刚选的那一类（以前回到第一项「沙发」）；接着在下拉里选「沙发」要生效 */
+        await reset75();
+        const u = place75(kiv75.id);
+        await select75(u);
+        Q('#pOwnCopy').click();
+        await tick();
+        await select75(u);
+        const sel = Q('#pKind');
+        const hasOrig = [...sel.options].some((o) => o.value === '__orig') && sel.value === '__orig';
+        sel.focus();
+        sel.value = 'desk';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const focused = document.activeElement === sel;
+        const kind1 = (itemSpec(byUid75(u)) || {}).kind,
+          shown1 = sel.value,
+          txt1 = (sel.selectedOptions[0] || {}).textContent || '';
+        const tK = toast75();
+        sel.value = 'sofa';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const kind2 = (itemSpec(byUid75(u)) || {}).kind,
+          shown2 = sel.value;
+        sel.blur();
+        T(
+          'pb-s28f-r3-kind-select-shows-kind',
+          hasOrig &&
+            focused &&
+            kind1 === 'desk' &&
+            shown1 === 'desk' &&
+            kind2 === 'sofa' &&
+            shown2 === 'sofa' &&
+            /⌘Z/.test(tK),
+          '做同款后下拉在「原款的样子」=' +
+            hasOrig +
+            ' · 选「书桌」（焦点还在下拉上=' +
+            focused +
+            '）：kind=' +
+            kind1 +
+            '、下拉显示「' +
+            txt1 +
+            '」(' +
+            shown1 +
+            ') · toast「' +
+            tK.slice(0, 70) +
+            '」· 再选「沙发」：kind=' +
+            kind2 +
+            '、显示 ' +
+            shown2
+        );
+      } catch (e) {
+        T('pb-s28f-r3-kind-select-shows-kind', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 75.4 R3-02：预算与合计的差额不到显示精度的一半（界面上的金额取整）—— 不说「超出 US$0」/「还剩 US$0」、不标红：正好用完。
+           对照：差 1.2 →「超出 US$1」标红；差 5 →「还剩 US$5」。CA$ 下只有美元价的件（≈ 折算）照芯片上的数填预算 = 差不多用完 */
+        await reset75();
+        const frac = (v) => v - Math.floor(v);
+        const item = CATALOG.find((c) => priced75(c) && !isLight(c) && frac(c.price) > 0.6);
+        addItem(item.id);
+        await tick();
+        const read = () => {
+          const b = Q('#totals b.bud'),
+            lf = Q('#plBudgetLeft');
+          return {
+            chip: b ? b.textContent : '',
+            red: !!b && b.classList.contains('over'),
+            left: lf ? lf.textContent : '',
+            leftRed: !!lf && lf.classList.contains('over'),
+          };
+        };
+        const out = [];
+        for (const d of [-0.4, 0.3, -1.2, 5]) {
+          const v = Math.round((item.price + d) * 100) / 100;
+          await feed75('#plBudgetIn', String(v));
+          out.push(Object.assign({ d, v }, read()));
+        }
+        const evenOk = out
+          .slice(0, 2)
+          .every(
+            (o) => !/超出|还剩/.test(o.chip) && /用完/.test(o.chip) && !o.red && !o.leftRed && /用完/.test(o.left)
+          );
+        const ctlOk =
+          /超出 US\$1(?!\d)/.test(out[2].chip) && out[2].red && /还剩 US\$5(?!\d)/.test(out[3].chip) && !out[3].red;
+        /* CA$ */
+        await reset75();
+        setCurrency('cad');
+        await tick();
+        const conv = CATALOG.find((c) => priced75(c) && !isLight(c) && (priceOf(c, 'cad') || {}).exact === false);
+        addItem(conv.id);
+        await tick();
+        const pc = priceOf(conv, 'cad').v;
+        await feed75('#plBudgetIn', String(Math.round(pc)));
+        const cad = read();
+        const cadOk = !/超出|还剩/.test(cad.chip) && /用完/.test(cad.chip) && !cad.red;
+        setCurrency('usd');
+        await tick();
+        T(
+          'pb-s28f-r3-budget-even-not-over-zero',
+          evenOk && ctlOk && cadOk,
+          out.map((o) => '预算 ' + o.v + '（差 ' + o.d + '）→「' + o.chip + '」' + (o.red ? '红' : '')).join(' ｜ ') +
+            ' ｜ CA$ 合计 ' +
+            pc.toFixed(2) +
+            ' 填 ' +
+            Math.round(pc) +
+            ' →「' +
+            cad.chip +
+            '」' +
+            (cad.red ? '红' : '')
+        );
+      } catch (e) {
+        T('pb-s28f-r3-budget-even-not-over-zero', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        if (curNow() !== 'usd') setCurrency('usd');
+      }
+
+      try {
+        /* 75.5 R3-03：导入时方案层被洗掉的也算进「N 处设置认不出」——
+           ①「导入方案」（当前这套非空 = 新建一套）文件里 budget = {v:-5}：新那套没有预算，toast 说「1 处设置认不出」；
+           ② 完整备份里 lay.list[0].budget={v:-1}、list[0].bar、list[1].budget.x、lay.foo：确认框的「认不出」比干净的备份多 4 处（= validateLayouts 报的条数） */
+        await reset75();
+        addItem(shelf75.id);
+        await tick();
+        const nL = LAY.list.length;
+        const file = {
+          name: '带坏预算的方案',
+          items: [{ uid: 1, ref: shelf75.id, x: CX75, y: CY75, rot: 0 }],
+          budget: { v: -5, cur: 'usd' },
+        };
+        const dt = new DataTransfer();
+        dt.items.add(new File([JSON.stringify(file)], '方案-坏预算.json', { type: 'application/json' }));
+        const fi = Q('#fileJson');
+        fi.files = dt.files;
+        fi.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let k = 0; k < 20 && LAY.list.length === nL; k++) await tick();
+        const tI = toast75();
+        const newL = LAY.list.length === nL + 1 && !(LAYOUTS.layoutById(LAY, LAY.cur) || {}).budget;
+        const okI = newL && /1 处设置认不出/.test(tI);
+        const bk = JSON.parse(exportBackupJSON());
+        const clean = importDocFromJSON(JSON.stringify(bk)).fixed;
+        bk.furniture.lay = {
+          v: 1,
+          cur: 'L1',
+          seq: 3,
+          list: [
+            { id: 'L1', name: '方案 1', budget: { v: -1, cur: 'usd' }, bar: 1 },
+            { id: 'L2', name: '方案 2', budget: { v: 100, cur: 'usd', x: 1 } },
+          ],
+          other: { L2: [] },
+          foo: 1,
+        };
+        const bad = importDocFromJSON(JSON.stringify(bk)).fixed;
+        const want = LAYOUTS.validateLayouts(bk.furniture.lay).length;
+        T(
+          'pb-s28f-r3-import-counts-layout-level',
+          okI && want === 4 && bad - clean === 4,
+          '导入方案（坏预算）新建一套、预算没带=' +
+            newL +
+            ' · toast「' +
+            tI.slice(-70) +
+            '」 ｜ 完整备份：干净 ' +
+            clean +
+            ' 处 → 改了 lay 之后 ' +
+            bad +
+            ' 处（validateLayouts 报 ' +
+            want +
+            ' 条）'
+        );
+      } catch (e) {
+        T('pb-s28f-r3-import-counts-layout-level', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 75.6 R3-05：同一款摆在两个房间 —— 清单行「卧室 ×1 客厅 ×1 × 2 · 单价 US$x」要折行，「单价 US$x」不许被拆开（以前在「单」和「价」之间断开）：
+           那一段在一个 white-space:nowrap 的元素里；把清单收窄到 120–300px 逐档量，那一段的行盒都在同一行 */
+        await reset75();
+        const frac = (v) => v - Math.floor(v);
+        const it6 =
+          CATALOG.find((c) => priced75(c) && !isLight(c) && /LACK/.test(c.name) && frac(c.price) > 0) ||
+          CATALOG.find((c) => priced75(c) && !isLight(c) && frac(c.price) > 0);
+        const names = [];
+        for (const r of effRooms().filter((q) => q.pos)) {
+          const u = place75(it6.id, { x: r.pos[0], y: r.pos[1] });
+          const nm = (itemRoomsMap(state.items).get(u) || {}).name;
+          if (!nm || nm === ROOM_NONE || names.includes(nm)) {
+            state.items = state.items.filter((i) => i.uid !== u);
+            continue;
+          }
+          names.push(nm);
+          if (names.length === 2) break;
+        }
+        drawFurniture();
+        updatePlacedList();
+        showPropsTab('list');
+        await tick();
+        const row = [...document.querySelectorAll('#plRows .plRow')].find(
+          (r) => ((r.querySelector('.pn') || {}).textContent || '').indexOf(it6.name) === 0
+        );
+        const pq = row && row.querySelector('.pq');
+        const findUnit = () => {
+          if (!pq) return null;
+          const w = document.createTreeWalker(pq, NodeFilter.SHOW_TEXT);
+          let n;
+          while ((n = w.nextNode())) {
+            const k = n.data.indexOf('单价');
+            if (k >= 0) {
+              const rg = document.createRange();
+              rg.setStart(n, k);
+              rg.setEnd(n, n.data.length);
+              return { rg, n };
+            }
+          }
+          return null;
+        };
+        const f0 = findUnit();
+        const holder = f0 && f0.n.parentElement;
+        const nowrap = !!holder && holder !== pq && getComputedStyle(holder).whiteSpace === 'nowrap';
+        const host = Q('#plRows'),
+          w0 = host.style.width;
+        let split = 0,
+          tried = 0;
+        for (let w = 120; w <= 300; w += 6) {
+          host.style.width = w + 'px';
+          const f = findUnit();
+          if (!f) continue;
+          tried++;
+          const tops = new Set([...f.rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top)));
+          if (tops.size > 1) split++;
+        }
+        host.style.width = w0;
+        showPropsTab('insp');
+        T(
+          'pb-s28f-r3-unit-price-nowrap',
+          names.length === 2 && !!f0 && nowrap && tried > 20 && split === 0,
+          '「' +
+            it6.name +
+            '」摆在 ' +
+            names.join(' / ') +
+            ' · 行「' +
+            (pq ? pq.textContent : '—') +
+            '」·「单价 …」在 nowrap 元素里=' +
+            nowrap +
+            ' · 收窄 ' +
+            tried +
+            ' 档里被拆开 ' +
+            split +
+            ' 档'
+        );
+      } catch (e) {
+        T('pb-s28f-r3-unit-price-nowrap', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        showPropsTab('insp');
+      }
+
+      try {
+        /* 75.7 R3ADV-01：「换一件」提示条上的「取消」被双击 —— 第一下收起、目录重建成全目录，第二下（detail = 2）落在移过来的那张卡片上：
+           不许另加一件（以前多出一张不相干的家具、撤销环 +1）；检视面板「换一件…」被双击 = 打开（不是开了又关），「不换了」被双击 = 收起（不是关了又开）。
+           对照：收起之后新的一次单击（detail = 1）卡片照常加一件 */
+        await reset75();
+        /* 起点同审查者的复现（新开的页面）：上一次卡片点击不是「换一件」—— 前几节（74.5 真点候选卡片）留下的「吞第二下」标记清掉，
+           不然这里的第二下在修之前也被它吞掉，测不出来 */
+        swapClickSeq = false;
+        const u = place75(kiv75.id);
+        await select75(u);
+        showPropsTab('insp');
+        Q('#pSwap').click();
+        await tick();
+        const bx = Q('#catSwapBar .btn');
+        const br = bx.getBoundingClientRect();
+        const n0 = state.items.length,
+          ring0 = undoRing.length;
+        clickEl75(bx, 1);
+        await tick();
+        /* 第二下：几何上落在哪（信息），再照真实那样打在一张卡片上（重建之后指针底下那张） */
+        let geo = '';
+        for (let yy = br.top + 2; yy < br.bottom - 1 && !geo; yy += 3) {
+          const el = document.elementFromPoint(br.left + br.width / 2, yy);
+          if (el && el.closest && el.closest('.catCard')) geo = '卡片';
+        }
+        const card = cardSpecs75().find((x) => x.sp && priced75(x.sp) && x.cd.getBoundingClientRect().height > 0);
+        clickEl75(card.cd.querySelector('.ph') || card.cd, 2);
+        await tick();
+        const nCancel = state.items.length,
+          ringCancel = undoRing.length;
+        const okCancel = nCancel === n0 && ringCancel === ring0 && !catSwap;
+        /* 检视面板的按钮被双击 */
+        await select75(u);
+        clickEl75(Q('#pSwap'), 1);
+        await tick();
+        clickEl75(Q('#pSwap'), 2);
+        await tick();
+        const openAfter = !!catSwap;
+        clickEl75(Q('#pSwap'), 1);
+        await tick();
+        clickEl75(Q('#pSwap'), 2);
+        await tick();
+        const closedAfter = !catSwap;
+        /* 对照：新的一次单击 */
+        const nC = state.items.length;
+        const c2 = cardSpecs75().find((x) => x.sp && priced75(x.sp) && x.cd.getBoundingClientRect().height > 0);
+        clickEl75(c2.cd.querySelector('.ph') || c2.cd, 1);
+        await tick();
+        const ctl = state.items.length === nC + 1;
+        T(
+          'pb-s28f-r3-swap-cancel-dblclick',
+          okCancel && openAfter && closedAfter && ctl,
+          '双击「取消」：件数 ' +
+            n0 +
+            ' → ' +
+            nCancel +
+            ' · 撤销环 ' +
+            ring0 +
+            ' → ' +
+            ringCancel +
+            ' · 取消按钮底下重建后' +
+            (geo ? '有卡片' : '是分组标题（第二下直接打在第一张卡片上）') +
+            ' ｜ 双击「换一件…」之后开着=' +
+            openAfter +
+            ' · 双击「不换了」之后收起=' +
+            closedAfter +
+            ' ｜ 对照：新的一次单击加一件=' +
+            ctl
+        );
+      } catch (e) {
+        T('pb-s28f-r3-swap-cancel-dblclick', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        if (catSwap) swapEnd();
+      }
+
+      try {
+        /* 75.8 R3ADV-02：壁挂件（电视 / 挂画）的同款改「长得像」—— 条目不再带缺省离地 z（「长得像」13 项都是落地家具）；
+           摆着的那件放回地上（与「换一件」挂法变了同一条，toast 说出来）；从它的卡片再摆一件离地 0；落地件「换一件」换成它 = 落地；
+           ⌘Z 三步：换一件、再摆的那件、改「长得像」—— 回到壁挂（条目的 z 和那件的离地都回来） */
+        await reset75();
+        const tv = CATALOG.find((c) => !isLight(c) && +c.z > 0 && c.kind !== 'rug');
+        addItem(tv.id);
+        await tick();
+        const u = newest75();
+        await select75(u);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid75(u).ref;
+        const ent = () => state.customCat.find((c) => c.id === E) || {};
+        const zcm = (uu) => Math.round(itemZ(byUid75(uu)) * 30.48 * 10) / 10;
+        const z0 = zcm(u),
+          ez0 = +ent().z;
+        await select75(u);
+        await feed75('#pKind', 'tvBench');
+        const tK = toast75();
+        const entZ = 'z' in ent(),
+          itZ = zcm(u);
+        addItem(E);
+        await tick();
+        const u2 = newest75(),
+          z2 = zcm(u2);
+        const floorIt = CATALOG.find((c) => priced75(c) && !(+c.z > 0) && !isLight(c) && c.kind !== 'rug');
+        const u3 = place75(floorIt.id, { x: CX75 + 4 });
+        replaceItems([byUid75(u3)], E);
+        const z3 = zcm(u3);
+        for (let k = 0; k < 3; k++) await keyMod75('z');
+        const back = +ent().z === ez0 && Math.abs(zcm(u) - z0) < 0.6 && ent().kind === tv.kind;
+        /* 两套方案：复制方案后两套里都摆着那件（壁挂）；在方案 2 改「长得像」—— 两套里的那件都放回地上（方案 1 那件在 LAY.other 与存档里），
+           一步 ⌘Z 两套都回到壁挂（快照连别的方案一起存），⌘⇧Z 再改回去；切回方案 1：那一款方案 1 也在用、内容变了 → 方案 1 的撤销记录作废，
+           提示只说「自定义目录」（顺带修的：以前撤销 / 重做之后还白白多一句「装修」） */
+        await reset75();
+        addItem(tv.id);
+        await tick();
+        const v1 = newest75();
+        await select75(v1);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E2 = byUid75(v1).ref;
+        const M1 = LAY.cur;
+        addLayoutUI(true);
+        await tick();
+        const w2 = state.items.find((i) => i.ref === E2).uid;
+        await select75(w2);
+        await feed75('#pKind', 'tvBench');
+        const zO = () => {
+          const o = (LAY.other[M1] || []).find((i) => i.ref === E2);
+          return o ? Math.round(itemZ(o) * 30.48 * 10) / 10 : -1;
+        };
+        const both0 = zcm(w2) === 0 && zO() === 0;
+        const archO = (() => {
+          const a = JSON.parse(STORE.get(ITEMS_KEY));
+          const o = ((a.lay && a.lay.other && a.lay.other[M1]) || []).find((i) => i.ref === E2);
+          return o ? itemZ(o) : -1;
+        })();
+        await keyMod75('z');
+        const bothBack = Math.abs(zcm(w2) - z0) < 0.6 && Math.abs(zO() - z0) < 0.6;
+        await keyMod75('z', true);
+        switchLayoutUI(M1);
+        await tick();
+        const tB = toast75();
+        const m1z = zcm((state.items.find((i) => i.ref === E2) || {}).uid);
+        const okX = both0 && archO === 0 && bothBack && m1z === 0 && /自定义目录/.test(tB) && !/装修/.test(tB);
+        T(
+          'pb-s28f-r3-lookalike-drops-mount',
+          z0 > 0 && ez0 > 0 && !entZ && itZ === 0 && /地上/.test(tK) && z2 === 0 && z3 === 0 && back && okX,
+          '「' +
+            tv.name +
+            '」的同款：条目 z ' +
+            ez0 +
+            ' cm、那件离地 ' +
+            z0 +
+            ' cm → 长得像改成电视柜：条目还带 z=' +
+            entZ +
+            '、那件离地 ' +
+            itZ +
+            ' cm（toast「' +
+            tK.slice(0, 60) +
+            '」）· 从卡片再摆一件离地 ' +
+            z2 +
+            ' cm · 落地件换成它离地 ' +
+            z3 +
+            ' cm · ⌘Z ×3 回到壁挂=' +
+            back +
+            ' ｜ 两套方案：方案 2 改了之后两套里的那件离地 ' +
+            (both0 ? '都是 0' : '没都落地') +
+            '（存档里方案 1 那件 ' +
+            archO +
+            '）· ⌘Z 两套都回到壁挂=' +
+            bothBack +
+            ' · 切回方案 1（那件离地 ' +
+            m1z +
+            ' cm）「' +
+            tB.slice(0, 70) +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s28f-r3-lookalike-drops-mount', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 75.9 R3ADV-03：开放空间（一整块、中间没有墙，「客厅」名字在西头、「厨房」名字在东头）——
+           一张桌子在两个名字中间偏客厅、四把椅子前后各两把（最东的两把离厨房名字更近，但没有「明显更近」）：五件都归占着那一块的客厅，不拆成两间；
+           压在厨房名字旁边的那件仍归厨房。两种形状都量：客厅识别过范围（整块）+ 厨房只有名字；两间都只有名字 */
+        const home = PLAN_ID;
+        Q('#btnPlanNew').click();
+        await tick();
+        const pN = PLAN_ID;
+        let okN = false,
+          txtN = '';
+        try {
+          const fpo = floorPts();
+          const XO = Math.min(...fpo.map((p) => p[0])) + 1,
+            YO = Math.min(...fpo.map((p) => p[1])) + 1;
+          const wdo = cmToWd(15);
+          pushUserWall(XO, YO, XO + 24, YO, 'w', wdo);
+          pushUserWall(XO + 24, YO, XO + 24, YO + 16, 'w', wdo);
+          pushUserWall(XO + 24, YO + 16, XO, YO + 16, 'w', wdo);
+          pushUserWall(XO, YO + 16, XO, YO, 'w', wdo);
+          geoChanged();
+          await tick();
+          const liv = pickRoomAt(XO + 5, YO + 8);
+          liv.label = '客厅';
+          liv.pos = [XO + 5, YO + 8];
+          DOC.rooms.push({
+            id: SCHEMA.Project.nextId(DOC, 'room'),
+            label: '厨房',
+            pos: [XO + 19, YO + 8],
+            src: 'user',
+          });
+          geoChanged();
+          await tick();
+          const shared = !!roomSharedWith(DOC.rooms[DOC.rooms.length - 1]);
+          const table = CATALOG.find((c) => priced75(c) && c.kind === 'tableRect');
+          const chair = CATALOG.find((c) => priced75(c) && c.cat === '餐椅 / 吧凳');
+          state.items = [];
+          const uT = place75(table.id, { x: XO + 12, y: YO + 8 });
+          const uCh = [
+            [XO + 10.6, YO + 6.5],
+            [XO + 10.6, YO + 9.5],
+            [XO + 13.4, YO + 6.5],
+            [XO + 13.4, YO + 9.5],
+          ].map((p) => place75(chair.id, { x: p[0], y: p[1] }));
+          const uK = place75(shelf75.id, { x: XO + 18.3, y: YO + 8.4 });
+          drawFurniture();
+          await tick();
+          const nm = (uu) => (itemRoomsMap(state.items).get(uu) || {}).name;
+          const read = () => ({ set: [uT, ...uCh].map(nm), kit: nm(uK) });
+          const a1 = read();
+          const keepPoly = liv.poly;
+          delete liv.poly;
+          geoChanged();
+          await tick();
+          const a2 = read();
+          liv.poly = keepPoly;
+          const one = (a) => a.set.every((x) => x === '客厅') && a.kit === '厨房';
+          okN = shared && one(a1) && one(a2);
+          txtN =
+            '厨房和客厅同一块=' +
+            shared +
+            ' · 客厅有范围时：桌 + 4 椅 = ' +
+            a1.set.join(' / ') +
+            '、厨房名字旁那件 = ' +
+            a1.kit +
+            ' · 两间都只有名字时：' +
+            a2.set.join(' / ') +
+            '、' +
+            a2.kit;
+        } finally {
+          state.items = [];
+          if (wallEdit.on) setWallEdit(false);
+          if (PLAN_ID !== pN) switchPlan(pN, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          if (PLAN_ID !== home && PLANS.planById(PLAN_REG, home)) switchPlan(home, true);
+          await tick();
+        }
+        T('pb-s28f-r3-open-space-keeps-set-together', okN, txtN);
+      } catch (e) {
+        T(
+          'pb-s28f-r3-open-space-keeps-set-together',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 75.10 R3ADV-05：空白户型（一间房都没有）—— 清单页签不出房间标签、不出按房间小计；导出同一个判据：
+           CSV 没有「房间小计」那一行（以前一行「未分房间 · 房间小计」= 合计）、复制的文本里不挂「（未分房间）」 */
+        const home = PLAN_ID;
+        Q('#btnPlanNew').click();
+        await tick();
+        const pN = PLAN_ID;
+        let ok10 = false,
+          txt10 = '';
+        try {
+          state.items = [];
+          const uA = place75(kiv75.id, { st: 'own' });
+          place75(shelf75.id, { x: CX75 + 4 });
+          place75(shelf75.id, { x: CX75 - 4, st: 'maybe' });
+          drawFurniture();
+          updatePlacedList();
+          await tick();
+          const tags = document.querySelectorAll('#plRows .plRm').length;
+          const L = shoppingListNow();
+          const csv = CATPACK.shoppingCSV(L, { currency: 'US$' });
+          const txt = CATPACK.shoppingText(L, { title: 't', money: (v) => fmtMoney2(v) });
+          ok10 =
+            tags === 0 && !/房间小计/.test(csv) && !/未分房间/.test(csv) && !/未分房间/.test(txt) && !!byUid75(uA).st;
+          txt10 =
+            '清单页签房间标签 ' +
+            tags +
+            ' 个 · CSV 有「房间小计」=' +
+            /房间小计/.test(csv) +
+            '、有「未分房间」=' +
+            /未分房间/.test(csv) +
+            ' · 文本里有「未分房间」=' +
+            /未分房间/.test(txt);
+        } finally {
+          state.items = [];
+          if (PLAN_ID !== pN) switchPlan(pN, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          if (PLAN_ID !== home && PLANS.planById(PLAN_REG, home)) switchPlan(home, true);
+          await tick();
+        }
+        T('pb-s28f-r3-blank-plan-export-no-rooms', ok10, txt10);
+      } catch (e) {
+        T('pb-s28f-r3-blank-plan-export-no-rooms', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        if (catSwap) swapEnd();
+        if (curNow() !== 'usd') setCurrency('usd');
+        setPanel('cat', false);
+        state.unit = 'cm';
+        LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay75) || undefined);
+        state.items = keepItems75;
+        state.customCat = keepCat75;
+        resetUndoRings();
+        undoRing.push(...keepRing75);
+        redoRing.push(...keepRedo75);
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        if (PLAN_ID !== plan75) switchPlan(plan75, true);
+        await tick();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
       I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 320000 / 340000）');
     }
 
