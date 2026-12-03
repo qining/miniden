@@ -3614,7 +3614,7 @@ export const FLOWS = [
   {
     name: 's28f-owned-not-priced',
     title:
-      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有',
+      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有 →（复核第 2 轮）「换一件」里真双击一张候选卡片只换一次、不另加一件',
     run: async (t) => {
       /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
       const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
@@ -3772,6 +3772,40 @@ export const FLOWS = [
         buyAgain === base + Math.round(kiv.price) && (await chipNum()) === base,
         `标回要买 → 合计 ${buyAgain} · Ctrl+Z → 合计 ${await chipNum()}（状态 ${await t.eval(me + '.st')}）`
       );
+
+      /* S28f-1 复核第 2 轮 ADV2-01：「换一件」里真双击一张候选卡片（clickCount 1 → 2）—— 第一下原地换好、目录重建成全目录，
+         第二下落在同一点上的另一张卡片上：以前另加一件不相干的家具（换成 MORABO 后多出一张 MALM 床），撤销环 +2 */
+      await t.step('检视面板真点「换一件…」→ 真双击一张候选卡片：只换一次，不另加一件');
+      if (!(await t.eval(`selected===${uid}`))) {
+        await t.click(await t.planPoint(pos.x, pos.y));
+        await t.waitFor(`selected===${uid}`, 5000, '选中这件');
+      }
+      await t.click('#pSwap');
+      await t.waitFor(`!!catSwap && !!document.querySelector('#catSwapBar')`, 5000, '进入「换一件」');
+      const cand = await t.eval(
+        `(()=>{const cs=[...document.querySelectorAll('#catList .catCard')].map(c=>({c, id:(c.querySelector('[data-thumb]')||{}).dataset?.thumb})).filter(x=>x.id && x.id!==${JSON.stringify(kiv.id)});
+          const x=cs[1]||cs[0]; if(!x) return null; x.c.scrollIntoView({block:'center'}); const r=x.c.getBoundingClientRect();
+          return {id:x.id, x:r.left+r.width/2, y:r.top+Math.min(r.height/2,40)};})()`
+      );
+      const nSw = await t.eval('state.items.length'),
+        ringSw = await t.eval('undoRing.length');
+      if (!cand) t.assert('s28f-e2e-swap-dblclick', false, '换一件的候选里没有别的卡片');
+      else {
+        await t.mouse('mouseMoved', cand.x, cand.y);
+        await t.mouse('mousePressed', cand.x, cand.y, { button: 'left', buttons: 1, clickCount: 1 });
+        await t.mouse('mouseReleased', cand.x, cand.y, { button: 'left', buttons: 0, clickCount: 1 });
+        await new Promise((r) => setTimeout(r, 90));
+        await t.mouse('mousePressed', cand.x, cand.y, { button: 'left', buttons: 1, clickCount: 2 });
+        await t.mouse('mouseReleased', cand.x, cand.y, { button: 'left', buttons: 0, clickCount: 2 });
+        await t.waitFor(`${me} && ${me}.ref===${JSON.stringify(cand.id)}`, 5000, '原地换成那一款');
+        await new Promise((r) => setTimeout(r, 400));
+        const sw = await t.eval(`({n:state.items.length, ring:undoRing.length, open:!!catSwap})`);
+        t.assert(
+          's28f-e2e-swap-dblclick',
+          sw.n === nSw && sw.ring === ringSw + 1 && !sw.open,
+          `真双击候选「${cand.id}」：件数 ${nSw} → ${sw.n} · 撤销环 +${sw.ring - ringSw} · 换一件收起=${!sw.open}`
+        );
+      }
     },
   },
 

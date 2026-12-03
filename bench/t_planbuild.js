@@ -26668,10 +26668,9 @@ async function runPBTest() {
         Q('#pDel').click();
         await tick();
         const arch = JSON.parse(STORE.get(ITEMS_KEY));
+        /* 复核第 2 轮 R2-02：回收 = 目录卡片里没有、存档里不写；内存里留到刷新（别的方案的撤销环还用得上，74.3 量刷新之后） */
         const gone =
-          !state.customCat.some((c) => c.id === cpId) &&
-          !arch.customCat.some((c) => c.id === cpId) &&
-          !document.querySelector('#catList [data-thumb="' + cpId + '"]');
+          !arch.customCat.some((c) => c.id === cpId) && !document.querySelector('#catList [data-thumb="' + cpId + '"]');
         const formKept = state.customCat.some((c) => c.id === idF);
         undoStep();
         await tick();
@@ -26683,7 +26682,7 @@ async function runPBTest() {
           made && gone && formKept && back,
           '做成同款=' +
             made +
-            ' · 删掉那件后同款条目回收（内存 / 存档 / 目录卡片）=' +
+            ' · 删掉那件后同款条目回收（存档 / 目录卡片）=' +
             gone +
             ' · 表单加的照旧留着=' +
             formKept +
@@ -26821,6 +26820,827 @@ async function runPBTest() {
         drawFurniture();
         save();
         if (PLAN_ID !== plan73) switchPlan(plan73, true);
+        await tick();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+    }
+
+    /* ===== 74. S28f-1 复核第 2 轮（三位审查者的发现，先在修复之前的 55de191 上红）：
+       导入成新方案 / 复制方案以后在原来那套里撤销，不能丢别的方案在用的自定义条目（R2-01）；同款回收不作废别的方案的撤销记录（R2-02 / ADV2-04）；
+       「换一件」里双击（ADV2-01）；跨「落地 / 壁挂」换一件的离地（ADV2-02）；「换一件」开着时撤销 / 改「长得像」（ADV2-03）；
+       可调光落地灯的同款换「长得像」（ADV2-05）；表单名字超长（ADV2-06）；窄面板下预算一行不把「预算」挤成一字一行（N1）；
+       开放空间里按离家具最近的房间名分（N2） ===== */
+    {
+      const plan74 = PLAN_ID;
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        if (state.view !== '2d') setView('2d');
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        if (curNow() !== 'usd') setCurrency('usd');
+      } catch (_e) {
+        /* 下面的断言会说清楚 */
+      }
+      await tick();
+      const keepItems74 = JSON.parse(JSON.stringify(state.items));
+      const keepCat74 = JSON.parse(JSON.stringify(state.customCat));
+      const keepLay74 = JSON.parse(JSON.stringify(LAY));
+      const keepRing74 = undoRing.slice(),
+        keepRedo74 = redoRing.slice();
+      const toast74 = () => ((Q('#toast') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      const byUid74 = (u) => state.items.find((i) => i.uid === u) || {};
+      const fin74 = SCHEMA.Finish;
+      const priced74 = (c) => c && !isBuiltIn(c) && c.price > 0 && !c.sourcePack;
+      const kiv74 = CATALOG.find(
+        (c) => priced74(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅' && c.kind === 'sofa'
+      );
+      const shelf74 = CATALOG.find((c) => priced74(c) && c.cat === '收纳 / 搁架');
+      const fp74 = floorPts();
+      const CX74 = (Math.min(...fp74.map((p) => p[0])) + Math.max(...fp74.map((p) => p[0]))) / 2,
+        CY74 = (Math.min(...fp74.map((p) => p[1])) + Math.max(...fp74.map((p) => p[1]))) / 2;
+      /* 真按键（焦点不在输入框里）：⌘Z / Ctrl+Z 等走 window 上的键盘处理器 */
+      const keyMod74 = async (k, shift) => {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && ae.blur) ae.blur();
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: k,
+            code: 'Key' + k.toUpperCase(),
+            ctrlKey: true,
+            shiftKey: !!shift,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await tick();
+      };
+      const feed74 = async (sel, v) => {
+        const e = Q(sel);
+        e.focus();
+        e.value = v;
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+        e.blur();
+        await tick();
+      };
+      const place74 = (ref, extra) => {
+        const u = uidSeq++;
+        state.items.push(Object.assign({ uid: u, ref, x: CX74, y: CY74, rot: 0 }, extra || {}));
+        return u;
+      };
+      const select74 = async (u) => {
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+      };
+      const reset74 = async () => {
+        if (catSwap) swapEnd();
+        LAY = LAYOUTS.defaultLayouts();
+        state.items = [];
+        state.customCat = [];
+        resetUndoRings();
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        await tick();
+      };
+      const formAdd74 = async (name, w, d, h, kind) => {
+        Q('#cfName').value = name;
+        Q('#cfW').value = String(w);
+        Q('#cfD').value = String(d);
+        Q('#cfH').value = String(h);
+        Q('#cfKind').value = kind;
+        Q('#cfAdd').click();
+        await tick();
+        return state.items[state.items.length - 1];
+      };
+      const cardSpecs74 = () => {
+        const all = catalogAll();
+        return [...document.querySelectorAll('#catList .catCard')].map((cd) => {
+          const el = cd.querySelector('[data-thumb]');
+          return { cd, sp: el ? all.find((c) => c.id === el.dataset.thumb) : null };
+        });
+      };
+      /* 存档里别的方案的件有没有找不到目录条目的（「目录里没有」= 幽灵件） */
+      const archGhosts74 = (lid) => {
+        const a = JSON.parse(STORE.get(ITEMS_KEY));
+        const ids = new Set((a.customCat || []).map((c) => c.id));
+        const list = lid === a.lay?.cur ? a.items : (a.lay && a.lay.other && a.lay.other[lid]) || [];
+        return list.filter(
+          (i) => i.ref && !ids.has(i.ref) && !catalogAll().some((c) => c.id === i.ref && !state.customCat.includes(c))
+        ).length;
+      };
+      try {
+        await reset74();
+      } catch (e) {
+        T('pb-s28f-r2-setup', false, 'EXC ' + e.message);
+      }
+
+      try {
+        /* 74.1 R2-01（P1）：当前这套非空时「导入方案」= 新建一套；文件里带的自定义条目（同 id 不同内容的另存一款、新的一款、一条没人用的）
+           并进共用的自定义目录。切回原来那套真按 Ctrl+Z —— 新那套的每一件都还找得到条目（内存与存档），没人用的那条也还在 */
+        await reset74();
+        addItem(kiv74.id);
+        const uK = state.items[state.items.length - 1].uid;
+        await select74(uK);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E1 = byUid74(uK).ref;
+        addItem(shelf74.id);
+        await tick();
+        const L1 = LAY.cur,
+          ringL1 = undoRing.length;
+        const own = JSON.parse(JSON.stringify(state.customCat.find((c) => c.id === E1) || {}));
+        const file = {
+          name: '导入的那套',
+          items: [
+            { uid: 1, ref: E1, x: CX74, y: CY74, rot: 0 },
+            { uid: 2, ref: 'custom_r2_new', x: CX74 + 3, y: CY74, rot: 0 },
+          ],
+          customCat: [
+            Object.assign({}, own, { w: 250 }),
+            {
+              id: 'custom_r2_new',
+              cat: '自定义',
+              name: '我家的鞋柜',
+              w: 80,
+              d: 30,
+              h: 100,
+              color: '#8a7d6b',
+              kind: 'dresser',
+              img: null,
+            },
+            {
+              id: 'custom_r2_spare',
+              cat: '自定义',
+              name: '没摆的那件',
+              w: 60,
+              d: 40,
+              h: 50,
+              color: '#8a7d6b',
+              kind: 'box',
+              img: null,
+            },
+          ],
+        };
+        const nL = LAY.list.length;
+        const dt = new DataTransfer();
+        dt.items.add(new File([JSON.stringify(file)], '方案-r2.json', { type: 'application/json' }));
+        const fi = Q('#fileJson');
+        fi.files = dt.files;
+        fi.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let k = 0; k < 20 && LAY.list.length === nL; k++) await tick();
+        const L2 = LAY.cur;
+        const imported = L2 !== L1 && state.items.length === 2 && state.items.every((i) => !!itemSpec(i));
+        switchLayoutUI(L1);
+        await tick();
+        const tBack = toast74(),
+          ringBack = undoRing.length;
+        await keyMod74('z');
+        const tUndo = toast74();
+        const other = LAY.other[L2] || [];
+        const ghostMem = other.filter((i) => !itemSpec(i)).length;
+        const ghostArch = archGhosts74(L2);
+        const a = JSON.parse(STORE.get(ITEMS_KEY));
+        const spare =
+          state.customCat.some((c) => c.id === 'custom_r2_spare') &&
+          a.customCat.some((c) => c.id === 'custom_r2_spare');
+        switchLayoutUI(L2);
+        await tick();
+        const l2ok = state.items.length === 2 && state.items.every((i) => !!itemSpec(i));
+        T(
+          'pb-s28f-r2-import-new-layout-undo-in-origin',
+          imported && ghostMem === 0 && ghostArch === 0 && spare && l2ok,
+          '导入成新方案（2 件都找得到条目）=' +
+            imported +
+            ' · 回到原来那套：撤销环 ' +
+            ringL1 +
+            ' → ' +
+            ringBack +
+            '（「' +
+            tBack.slice(0, 60) +
+            '」）· 真按 Ctrl+Z：「' +
+            tUndo.slice(0, 30) +
+            '」· 新那套里找不到条目的：内存 ' +
+            ghostMem +
+            ' / 存档 ' +
+            ghostArch +
+            ' · 没人用的那条还在=' +
+            spare +
+            ' · 切过去 2 件都在=' +
+            l2ok
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r2-import-new-layout-undo-in-origin',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 74.2 R2-01 同一类：复制方案（同款那件一起复制过去）→ 回到原来那套真按 Ctrl+Z 撤掉「做同款」—— 原来那套那件回到目录件，
+           复制出来的那套里的同款仍找得到条目（快照里没有它，但别的方案还在用：撤销不许把共用目录里它删掉）；Ctrl+Shift+Z 重做回来 */
+        await reset74();
+        addItem(kiv74.id);
+        const uK = state.items[state.items.length - 1].uid;
+        await select74(uK);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid74(uK).ref;
+        const L1 = LAY.cur;
+        addLayoutUI(true);
+        await tick();
+        const L2 = LAY.cur;
+        const copied = L2 !== L1 && state.items.some((i) => i.ref === E);
+        switchLayoutUI(L1);
+        await tick();
+        const ringBack = undoRing.length;
+        await keyMod74('z');
+        const backToCat = byUid74(uK).ref === kiv74.id;
+        const ghostMem = (LAY.other[L2] || []).filter((i) => !itemSpec(i)).length;
+        const ghostArch = archGhosts74(L2);
+        await keyMod74('z', true);
+        const redo = byUid74(uK).ref === E && !!itemSpec(byUid74(uK));
+        T(
+          'pb-s28f-r2-copy-layout-undo-keeps-shared-entry',
+          copied && ringBack === 2 && backToCat && ghostMem === 0 && ghostArch === 0 && redo,
+          '复制方案带着同款=' +
+            copied +
+            ' · 回到原来那套撤销环 ' +
+            ringBack +
+            ' 步 · Ctrl+Z 后那件回到目录件=' +
+            backToCat +
+            ' · 复制出来那套里找不到条目的：内存 ' +
+            ghostMem +
+            ' / 存档 ' +
+            ghostArch +
+            ' · Ctrl+Shift+Z 回到同款=' +
+            redo
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r2-copy-layout-undo-keeps-shared-entry',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 74.3 R2-02 / ADV2-04：同款没人用了要从目录里藏起来、存档里不写（F6），但不能因此把别的方案的撤销记录作废 ——
+           ① 方案 1 做同款 → 新建方案 2 摆一件、转 90°（2 步）→ 回方案 1 删掉同款那件 → 切到方案 2：撤销环还是 2 步、没有「作废」的提示、Ctrl+Z 两步都撤得动；
+           ② 方案 1（3 步）里剪走同款那件 → 方案 2 粘上（同一款，不另存、不说「带进来」）→ 回方案 1：撤销环 4 步（剪走那一步也在）；
+           ③ 删掉之后：目录卡片 / 「换一件」的候选里没有它、存档里没有它；重新载入存档（= 刷新）后内存里也没有 */
+        await reset74();
+        addItem(kiv74.id);
+        const uK = state.items[state.items.length - 1].uid;
+        await select74(uK);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid74(uK).ref;
+        const L1 = LAY.cur;
+        addLayoutUI(false);
+        await tick();
+        const L2 = LAY.cur;
+        addItem(shelf74.id);
+        await tick();
+        Q('#pRot90').click();
+        await tick();
+        const ring2 = undoRing.length;
+        switchLayoutUI(L1);
+        await tick();
+        await select74(uK);
+        Q('#pDel').click();
+        await tick();
+        const cardGone = !document.querySelector('#catList [data-thumb="' + E + '"]');
+        const archGone = !JSON.parse(STORE.get(ITEMS_KEY)).customCat.some((c) => c.id === E);
+        switchLayoutUI(L2);
+        await tick();
+        const tSw = toast74(),
+          ring2b = undoRing.length;
+        const it2 = state.items[0];
+        await keyMod74('z');
+        const rotBack = !!it2 && (byUid74(it2.uid).rot || 0) === 0;
+        await keyMod74('z');
+        const placedBack = state.items.length === 0;
+        const okA = ring2 === 2 && ring2b === 2 && !/作废/.test(tSw) && rotBack && placedBack && cardGone && archGone;
+        /* ② 剪切 / 粘贴 */
+        await reset74();
+        addItem(kiv74.id);
+        const uC = state.items[state.items.length - 1].uid;
+        await select74(uC);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E2 = byUid74(uC).ref;
+        addItem(shelf74.id);
+        await tick();
+        const M1 = LAY.cur;
+        await select74(uC);
+        const ringC0 = undoRing.length;
+        await keyMod74('x');
+        const ringC1 = undoRing.length;
+        addLayoutUI(false);
+        await tick();
+        await keyMod74('v');
+        const tPaste = toast74();
+        const pasted = state.items[0];
+        const sameEntry = !!pasted && pasted.ref === E2 && !/带进来/.test(tPaste);
+        switchLayoutUI(M1);
+        await tick();
+        const tBack = toast74(),
+          ringC2 = undoRing.length;
+        const okB = ringC1 === ringC0 + 1 && ringC2 === ringC1 && !/作废/.test(tBack) && sameEntry;
+        /* ③ 换一件的候选 + 刷新 */
+        await reset74();
+        const uD = place74(kiv74.id);
+        await select74(uD);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E3 = byUid74(uD).ref;
+        const uS = place74(kiv74.id, { x: CX74 + 5 });
+        await select74(uD);
+        Q('#pDel').click();
+        await tick();
+        await select74(uS);
+        Q('#pSwap').click();
+        await tick();
+        const inSwap = cardSpecs74().some((x) => x.sp && x.sp.id === E3);
+        swapEnd();
+        updateProps();
+        const reloaded = takeArchive(JSON.parse(STORE.get(ITEMS_KEY))) && !state.customCat.some((c) => c.id === E3);
+        buildCatalog('');
+        const okC = !inSwap && reloaded;
+        T(
+          'pb-s28f-r2-own-copy-gc-keeps-other-rings',
+          okA && okB && okC,
+          '① 方案 2 撤销环 ' +
+            ring2 +
+            ' → 回来 ' +
+            ring2b +
+            '（「' +
+            tSw.slice(0, 50) +
+            '」）· Ctrl+Z 撤回转向=' +
+            rotBack +
+            '、撤回摆放=' +
+            placedBack +
+            ' · 删掉后卡片没了=' +
+            cardGone +
+            '、存档里没了=' +
+            archGone +
+            ' ｜ ② 剪切前 ' +
+            ringC0 +
+            ' → 剪切后 ' +
+            ringC1 +
+            ' → 粘到方案 2 再回来 ' +
+            ringC2 +
+            '（「' +
+            tBack.slice(0, 40) +
+            '」）· 粘上的还是同一款、不说「带进来」=' +
+            sameEntry +
+            ' ｜ ③ 换一件的候选里没有它=' +
+            !inSwap +
+            ' · 重新载入后内存里也没有=' +
+            reloaded
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r2-own-copy-gc-keeps-other-rings',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 74.4 ADV2-01：「换一件」里双击候选卡片 —— 第一下原地换好、目录重建，第二下（click.detail = 2，落在同一点上的另一张卡片）不许再加一件；
+           对照：没在换的时候双击一张卡片照旧加两件（S24 起的行为，不改） */
+        await reset74();
+        const u = place74(kiv74.id);
+        await select74(u);
+        Q('#pSwap').click();
+        await tick();
+        const cands = cardSpecs74().filter((x) => x.sp && x.sp.id !== kiv74.id);
+        const tgt = cands[1] || cands[0];
+        const r = tgt.cd.getBoundingClientRect();
+        const cx = r.left + r.width / 2,
+          cy = r.top + Math.min(r.height / 2, 40);
+        const clickAt = (detail, type) => {
+          const el = document.elementFromPoint(cx, cy);
+          if (el)
+            el.dispatchEvent(
+              new MouseEvent(type || 'click', {
+                bubbles: true,
+                cancelable: true,
+                clientX: cx,
+                clientY: cy,
+                detail,
+                button: 0,
+              })
+            );
+          return el;
+        };
+        const n0 = state.items.length,
+          ring0 = undoRing.length;
+        clickAt(1);
+        await tick();
+        const under2 = clickAt(2);
+        clickAt(2, 'dblclick');
+        await tick();
+        const nAfter = state.items.length,
+          ringAfter = undoRing.length;
+        const okSwap = nAfter === n0 && byUid74(u).ref === tgt.sp.id && ringAfter === ring0 + 1 && !catSwap;
+        /* 对照：普通模式双击 = 两件（挑一张这一刻真点得中的卡片：卡片中心那一点的元素就在这张卡片里） */
+        const nC = state.items.length;
+        const hitCard = (x) => {
+          const rc = x.cd.getBoundingClientRect();
+          if (!(rc.width > 0 && rc.height > 0)) return false;
+          const el = document.elementFromPoint(rc.left + rc.width / 2, rc.top + Math.min(rc.height / 2, 40));
+          return !!el && x.cd.contains(el);
+        };
+        const card = cardSpecs74().find((x) => x.sp && priced74(x.sp) && hitCard(x));
+        const rc = card.cd.getBoundingClientRect();
+        const ex = rc.left + rc.width / 2,
+          ey = rc.top + Math.min(rc.height / 2, 40);
+        for (const d of [1, 2]) {
+          const el = document.elementFromPoint(ex, ey);
+          if (el)
+            el.dispatchEvent(
+              new MouseEvent('click', { bubbles: true, cancelable: true, clientX: ex, clientY: ey, detail: d })
+            );
+          await tick();
+        }
+        const ctrl = state.items.length === nC + 2;
+        const onCard = !!under2 && !!under2.closest && !!under2.closest('.catCard');
+        T(
+          'pb-s28f-r2-swap-dblclick',
+          okSwap && ctrl && onCard,
+          '换一件里双击：件数 ' +
+            n0 +
+            ' → ' +
+            nAfter +
+            ' · 换成了「' +
+            (itemSpec(byUid74(u)) || {}).name +
+            '」=' +
+            (byUid74(u).ref === tgt.sp.id) +
+            ' · 撤销环 +' +
+            (ringAfter - ring0) +
+            ' · 对照：没在换时双击加两件=' +
+            ctrl +
+            ' · 第二下落在一张卡片上=' +
+            onCard
+        );
+      } catch (e) {
+        T('pb-s28f-r2-swap-dblclick', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.5 ADV2-02：换一件跨「落地 / 壁挂」时离地按新件的挂法（与从目录摆进来同一条：壁挂取目录的缺省离地、落地放在地上）；
+           挂法相同才继承原件的离地（挂到 100cm 的电视换一款仍是 100cm；垫高 30cm 的件换一款仍是 30cm） */
+        await reset74();
+        const walls = CATALOG.filter((c) => !isLight(c) && +c.z > 0 && c.kind !== 'rug');
+        const wA = walls[0],
+          wB = walls.find((c) => c.id !== wA.id);
+        const floorB = CATALOG.find(
+          (c) => priced74(c) && !(+c.z > 0) && !isLight(c) && c.kind !== 'rug' && c.id !== kiv74.id
+        );
+        const zcm = (u) => Math.round(itemZ(byUid74(u)) * 30.48 * 10) / 10;
+        const u1 = place74(kiv74.id);
+        replaceItems([byUid74(u1)], wA.id);
+        const fl2wall = zcm(u1);
+        const u2 = place74(wA.id, { z: FT4(cm2ft(+wA.z)) });
+        replaceItems([byUid74(u2)], kiv74.id);
+        const wall2fl = zcm(u2);
+        const u3 = place74(wA.id, { z: FT4(cm2ft(100)) });
+        replaceItems([byUid74(u3)], wB.id);
+        const wall2wall = zcm(u3);
+        const u4 = place74(kiv74.id, { z: FT4(cm2ft(30)) });
+        replaceItems([byUid74(u4)], floorB.id);
+        const fl2fl = zcm(u4);
+        /* 真点：表单加的盒子（盒子 = 不限分类）换一件 → 点一张壁挂件的卡片 → 挂在它的缺省离地 */
+        const iBox = await formAdd74('我家的盒子', 300, 120, 80, 'box');
+        await select74(iBox.uid);
+        Q('#pSwap').click();
+        await tick();
+        const wc = cardSpecs74().find((x) => x.sp && +x.sp.z > 0 && !isLight(x.sp));
+        if (wc) wc.cd.click();
+        await tick();
+        const viaUi = !!wc && Math.abs(zcm(iBox.uid) - +wc.sp.z) < 0.6;
+        T(
+          'pb-s28f-r2-swap-mount-z',
+          Math.abs(fl2wall - +wA.z) < 0.6 &&
+            wall2fl === 0 &&
+            Math.abs(wall2wall - 100) < 0.6 &&
+            Math.abs(fl2fl - 30) < 0.6 &&
+            viaUi,
+          '落地 → 壁挂「' +
+            wA.name +
+            '」离地 ' +
+            fl2wall +
+            ' cm（目录缺省 ' +
+            wA.z +
+            '）· 壁挂 → 落地 ' +
+            wall2fl +
+            ' cm · 壁挂 100cm → 另一款壁挂 ' +
+            wall2wall +
+            ' cm · 落地垫高 30cm → 另一款落地 ' +
+            fl2fl +
+            ' cm · 真点盒子换成「' +
+            (wc ? wc.sp.name : '—') +
+            '」离地 ' +
+            zcm(iBox.uid) +
+            ' cm'
+        );
+      } catch (e) {
+        T('pb-s28f-r2-swap-mount-z', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.6 ADV2-03：「换一件」开着时这件变了（撤销 / 重做把它换回原款、检视面板改了「长得像」）—— 提示条、尺寸筛选和候选跟着现在这件走 */
+        await reset74();
+        const sofas = CATALOG.filter((c) => priced74(c) && c.cat === '沙发 / 单椅' && c.kind === 'sofa').sort(
+          (a, b) => b.w - a.w
+        );
+        const big = sofas[0],
+          small = sofas.find((c) => c.w < big.w - 5 && c.d <= big.d);
+        const u = place74(big.id);
+        await select74(u);
+        Q('#pSwap').click();
+        await tick();
+        swapPick(small.id);
+        await tick();
+        const swapped = byUid74(u).ref === small.id;
+        Q('#pSwap').click();
+        await tick();
+        const openSmall = !!catSwap && catSize.w === +small.w;
+        await keyMod74('z');
+        const bar = (Q('#catSwapBar') || {}).textContent || '';
+        const wNow = catSize.w,
+          openNow = !!catSwap;
+        const follows =
+          byUid74(u).ref === big.id &&
+          !!catSwap &&
+          catSwap.ref === big.id &&
+          catSize.w === +big.w &&
+          bar.indexOf(big.name) >= 0;
+        if (catSwap) swapEnd();
+        updateProps();
+        /* 改「长得像」：沙发 → 床，候选换成床那一类 */
+        const iS = await formAdd74('我家的旧沙发', 200, 90, 85, 'sofa');
+        await select74(iS.uid);
+        Q('#pSwap').click();
+        await tick();
+        const sofaCat = catSwap && catSwap.cat;
+        await feed74('#pKind', 'bed');
+        const bedCat = LOOKALIKE.find((l) => l[0] === 'bed')[2];
+        const catNow = catSwap ? catSwap.cat : '（收起了）';
+        const firstCard = cardSpecs74().find((x) => x.sp);
+        const kindFollows =
+          !!catSwap && catSwap.cat === bedCat && catSwap.kind === 'bed' && !!firstCard && firstCard.sp.cat === bedCat;
+        if (catSwap) swapEnd();
+        updateProps();
+        T(
+          'pb-s28f-r2-swap-follows-item',
+          swapped && openSmall && follows && kindFollows,
+          '换成「' +
+            small.name +
+            '」=' +
+            swapped +
+            ' · 再开换一件按它的宽 ' +
+            small.w +
+            '=' +
+            openSmall +
+            ' · Ctrl+Z 换回「' +
+            big.name +
+            '」后：换一件' +
+            (openNow ? '开着' : '收起了') +
+            '（宽 ≤ ' +
+            wNow +
+            '、提示条「' +
+            bar.slice(0, 40) +
+            '」）跟着它=' +
+            follows +
+            ' · 「长得像」沙发 → 床：分类 ' +
+            sofaCat +
+            ' → ' +
+            catNow +
+            '，跟着变=' +
+            kindFollows
+        );
+      } catch (e) {
+        T('pb-s28f-r2-swap-follows-item', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.7 ADV2-05：可调光落地灯的同款把「长得像」换成沙发 —— 光参数属于原件的模型：条目上不再带 lum / cct / dimmable，
+           检视面板不出色温 / 亮度两行；Ctrl+Z 回来又是那盏灯（两行回来） */
+        await reset74();
+        const lamp = CATALOG.find((c) => c.dimmable && !isLight(c));
+        const u = place74(lamp.id);
+        await select74(u);
+        Q('#pOwnCopy').click();
+        await tick();
+        const cs = () => itemSpec(byUid74(u)) || {};
+        const row = () => getComputedStyle(Q('#pLightRow')).display !== 'none';
+        const lit0 = !!cs().dimmable && row();
+        await feed74('#pKind', 'sofa');
+        const sp1 = cs(),
+          rowOff = !row();
+        const dark = sp1.kind === 'sofa' && !('dimmable' in sp1) && !('lum' in sp1) && !('cct' in sp1) && rowOff;
+        await keyMod74('z');
+        const back = !!cs().dimmable && cs().lum === lamp.lum && row();
+        T(
+          'pb-s28f-r2-lookalike-drops-light',
+          lit0 && dark && back,
+          '同款带着光参数、两行在=' +
+            lit0 +
+            ' · 长得像换成沙发后 kind=' +
+            sp1.kind +
+            '、lum/cct/dimmable=' +
+            [sp1.lum, sp1.cct, sp1.dimmable].join('/') +
+            '、两行藏起来=' +
+            rowOff +
+            ' · Ctrl+Z 回来=' +
+            back
+        );
+      } catch (e) {
+        T('pb-s28f-r2-lookalike-drops-light', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.8 ADV2-06：表单名字超长 —— 名字框 maxlength = 140（真键盘 / 粘贴打不出更长的）；脚本塞进去的 143 字（第 140 字是空格）
+           「添加」时走同一条清洗规则：存进去的名字过 validate（内存与存档），不用等刷新才被悄悄截掉 */
+        await reset74();
+        const ml = Q('#cfName').maxLength;
+        const raw = 'x'.repeat(139) + ' ' + 'y'.repeat(3);
+        const it = await formAdd74(raw, 80, 40, 90, 'box');
+        const sp = itemSpec(it) || {};
+        const errs = fin74
+          .validateCustomCat(state.customCat)
+          .concat(fin74.validateCustomCat(JSON.parse(STORE.get(ITEMS_KEY)).customCat))
+          .map((e) => e.path + ' ' + e.message);
+        T(
+          'pb-s28f-r2-form-name-clean',
+          ml === 140 && !errs.length && sp.name === 'x'.repeat(139),
+          '#cfName maxlength=' +
+            ml +
+            ' · 存进去的名字 ' +
+            (sp.name || '').length +
+            ' 字 · validate：' +
+            (errs.join('；') || '空')
+        );
+      } catch (e) {
+        T('pb-s28f-r2-form-name-clean', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.9 N1：清单顶部的预算一行 —— 右栏窄到 1280 宽下的 268.8px（clamp(240px, 21vw, 300px)）、最窄 220px 时，
+           剩额到 5–7 位数（「还剩 US$24,101」）也不许把「预算」两个字挤成一字一行；剩额整句看得全（不被裁、不出右栏） */
+        await reset74();
+        place74(kiv74.id);
+        drawFurniture();
+        showPropsTab('list');
+        await tick();
+        const props = Q('#props'),
+          w0 = props.style.width;
+        const lines = (el) => {
+          const rg = document.createRange();
+          rg.selectNodeContents(el);
+          return new Set([...rg.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+        };
+        const bad = [];
+        for (const W of [300, 268.8, 220]) {
+          props.style.width = W + 'px';
+          await tick();
+          for (const v of ['1500', '25000', '150000', '1234567']) {
+            await feed74('#plBudgetIn', v);
+            const lab = Q('#plBudget label'),
+              left = Q('#plBudgetLeft');
+            const pr = props.getBoundingClientRect(),
+              lr = left.getBoundingClientRect();
+            const nLab = lines(lab),
+              nLeft = lines(left);
+            const clipped =
+              left.scrollWidth > left.clientWidth + 1 || lr.right > pr.right + 0.5 || lr.left < pr.left - 0.5;
+            if (nLab !== 1 || nLeft !== 1 || clipped || !left.textContent)
+              bad.push(
+                W +
+                  'px/' +
+                  v +
+                  '：「预算」' +
+                  nLab +
+                  ' 行、剩额 ' +
+                  nLeft +
+                  ' 行' +
+                  (clipped ? '、被裁 / 出界' : '') +
+                  '「' +
+                  left.textContent +
+                  '」'
+              );
+          }
+        }
+        props.style.width = w0;
+        await feed74('#plBudgetIn', '');
+        await tick();
+        T(
+          'pb-s28f-r2-budget-row-narrow',
+          !bad.length,
+          bad.length ? bad.slice(0, 4).join('；') : '300 / 268.8 / 220px × 4 个金额都是一行、剩额看得全'
+        );
+      } catch (e) {
+        T('pb-s28f-r2-budget-row-narrow', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 74.10 N2：开放空间（一整块、中间没有墙，里面有好几个房间名）—— 清单 / CSV 的房间列按离家具中心最近的那个房间名分
+           （地板用量照旧只归占着那一块的房间）。两种形状都量：「客厅」识别过范围（整块）+「厨房」只有名字；两间都只有名字 */
+        const home = PLAN_ID;
+        Q('#btnPlanNew').click();
+        await tick();
+        const pN = PLAN_ID;
+        let okN = false,
+          txtN = '';
+        try {
+          const fpo = floorPts();
+          const XO = Math.min(...fpo.map((p) => p[0])) + 1,
+            YO = Math.min(...fpo.map((p) => p[1])) + 1;
+          const wdo = cmToWd(15);
+          pushUserWall(XO, YO, XO + 24, YO, 'w', wdo);
+          pushUserWall(XO + 24, YO, XO + 24, YO + 16, 'w', wdo);
+          pushUserWall(XO + 24, YO + 16, XO, YO + 16, 'w', wdo);
+          pushUserWall(XO, YO + 16, XO, YO, 'w', wdo);
+          geoChanged();
+          await tick();
+          const liv = pickRoomAt(XO + 5, YO + 8);
+          liv.label = '客厅';
+          DOC.rooms.push({
+            id: SCHEMA.Project.nextId(DOC, 'room'),
+            label: '厨房',
+            pos: [XO + 19, YO + 8],
+            src: 'user',
+          });
+          geoChanged();
+          await tick();
+          const shared = !!roomSharedWith(DOC.rooms[DOC.rooms.length - 1]);
+          state.items = [];
+          const uKit = place74(shelf74.id, { x: XO + 18, y: YO + 9 }),
+            uLiv = place74(kiv74.id, { x: XO + 6, y: YO + 8 }),
+            uMid = place74(shelf74.id, { x: XO + 10, y: YO + 3 });
+          drawFurniture();
+          await tick();
+          const nm = (u) => (itemRoomsMap(state.items).get(u) || {}).name;
+          const a1 = [nm(uKit), nm(uLiv), nm(uMid)];
+          const csv = CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$' }).replace(/^\uFEFF/, '');
+          const csvKit = csv.split('\r\n').some((l) => /"厨房"/.test(l) && l.indexOf(shelf74.name) >= 0);
+          /* 两间都只有名字（示例户型的客厅 + 厨房就是这样） */
+          const keepPoly = liv.poly;
+          delete liv.poly;
+          geoChanged();
+          await tick();
+          const a2 = [nm(uKit), nm(uLiv), nm(uMid)];
+          liv.poly = keepPoly;
+          okN = shared && a1.join('/') === '厨房/客厅/客厅' && a2.join('/') === '厨房/客厅/客厅' && csvKit;
+          txtN =
+            '厨房和客厅同一块=' +
+            shared +
+            ' · 客厅有范围时：靠厨房名字那件 / 靠客厅那件 / 客厅那半边那件 = ' +
+            a1.join(' / ') +
+            ' · CSV 里有「厨房」那一行=' +
+            csvKit +
+            ' · 两间都只有名字时 = ' +
+            a2.join(' / ');
+        } finally {
+          state.items = [];
+          if (wallEdit.on) setWallEdit(false);
+          if (PLAN_ID !== pN) switchPlan(pN, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          if (PLAN_ID !== home && PLANS.planById(PLAN_REG, home)) switchPlan(home, true);
+          await tick();
+        }
+        T('pb-s28f-r2-open-space-nearest-room', okN, txtN);
+      } catch (e) {
+        T('pb-s28f-r2-open-space-nearest-room', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        if (catSwap) swapEnd();
+        setPanel('cat', false);
+        state.unit = 'cm';
+        LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay74) || undefined);
+        state.items = keepItems74;
+        state.customCat = keepCat74;
+        resetUndoRings();
+        undoRing.push(...keepRing74);
+        redoRing.push(...keepRedo74);
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        if (PLAN_ID !== plan74) switchPlan(plan74, true);
         await tick();
       } catch (_e) {
         /* 收尾失败不影响结果 */
