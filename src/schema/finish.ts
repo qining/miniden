@@ -465,10 +465,18 @@ export function sanitizeDoc(doc: unknown): FinishIssue[] {
    以前原样 concat：null 让 catalogAll 崩、名字里的 <img onerror> 被拼进 innerHTML 执行。
    这里逐条洗：字符串限长、尺寸限范围、颜色必须 #hex、链接必须 http(s)、丢掉 null。
    ===================================================================== */
-export const CUSTOM_MIN_CM = 5;
+/* 存档里自定义条目的宽 / 深 / 高的范围 = 目录条目的范围（src/catalog/schema.ts 的 ENTRY_MIN_CM–ENTRY_MAX_CM，vitest 核对两边相等）：
+   目录里本来就有 1cm 厚的地毯、2.5cm 深的挂画。S28f-1 复核第 1 轮 R1-04 / F2：以前这里是 5cm，「做一件我家的同款」把 MORUM 地毯夹成 5cm 厚、
+   PJÄTTERYD 挂画夹成 5cm 深，检视面板也填不回去。 */
+export const CUSTOM_MIN_CM = 1;
 export const CUSTOM_MAX_CM = 1200;
+/* 用户**填**的（「＋ 加一件目录里没有的」表单、检视面板的尺寸框）仍从 5cm 起（bug 猎 #41：一个笔误 0.1cm 的件看不见、点不中、删不掉）；
+   同款那一维的原件本来就比 5cm 薄时，从原件那一维起（customCmFromInput 的 minCm） */
+export const CUSTOM_INPUT_MIN_CM = 5;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const KIND_RE = /^[a-z][A-Za-z0-9]{0,31}$/;
+/* 名字 / 分类：首尾不许有空白（sanitize 去掉首尾空白、validate 报，JSON Schema 用这个 pattern；中间可以有换行） */
+const TRIMMED_PATTERN = '^\\S([\\s\\S]*\\S)?$';
 
 /* S28-11（research/17 §2.2）：每件家具的状态 —— 要买（缺省，不写）/ 已有 / 候选。
    缺省不写 ⇒ 旧存档一个字节不变、外观不变；只有这两个值是合法的（别的值 sanitize 丢掉、validate 报出来）。 */
@@ -481,6 +489,16 @@ export const itemStatusOk = (v: unknown): v is ItemStatus => v === 'own' || v ==
 export const SEAT_CM: readonly [number, number] = [5, 300];
 const WOOD_RE = /^[a-z]{2,16}$/;
 const seatOk = (v: unknown): v is number => isNum(v) && v >= SEAT_CM[0] && v <= SEAT_CM[1];
+/* S28f-1 复核第 1 轮 R1-03：同款还要带上原件的光参数与缺省离地 —— 落地灯的同款以前亮度 6000 → 800lm、色温 4000 → 3000K、
+   「色温 / 亮度」两行控件也没了；电视 / 挂画的同款从目录卡片再摆一件会落在地上。范围：色温 1000–10000K、亮度 1–100000lm、
+   缺省离地 0–300cm（= 目录条目的 z，src/catalog/schema.ts）；dimmable 只认 true（不写 = 不可调光） */
+export const ENTRY_CCT_K: readonly [number, number] = [1000, 10000];
+export const ENTRY_LUM: readonly [number, number] = [1, 100000];
+export const ENTRY_Z_CM: readonly [number, number] = [0, 300];
+const inRange = (v: unknown, r: readonly [number, number]): v is number => isNum(v) && v >= r[0] && v <= r[1];
+/* R1-04：同款记下原件的目录尺寸（base = {w, d, h}）—— 3D 用原件的模型按原件的尺寸建、再按「填的 ÷ 原件」缩放：尺寸没改 = 与原件逐顶点相同 */
+const baseOk = (v: unknown): v is Rec =>
+  isObj(v) && ['w', 'd', 'h'].every((k) => isNum(v[k]) && v[k] >= CUSTOM_MIN_CM && v[k] <= CUSTOM_MAX_CM);
 const clampCm = (v: unknown, dflt: number | null): number | null => {
   if (!isNum(v)) return dflt;
   return Math.min(CUSTOM_MAX_CM, Math.max(CUSTOM_MIN_CM, v));
@@ -534,6 +552,12 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
   for (const k of ['seatH', 'seat']) if (seatOk(raw[k])) o[k] = raw[k];
   if (raw.glassShelf === true) o.glassShelf = true;
   if (raw.spShelves === 1) o.spShelves = 1;
+  /* R1-03 / R1-04：同款的光参数、缺省离地、原件尺寸 */
+  if (inRange(raw.cct, ENTRY_CCT_K)) o.cct = raw.cct;
+  if (inRange(raw.lum, ENTRY_LUM)) o.lum = raw.lum;
+  if (raw.dimmable === true) o.dimmable = true;
+  if (inRange(raw.z, ENTRY_Z_CM)) o.z = raw.z;
+  if (baseOk(raw.base)) o.base = { w: raw.base.w, d: raw.base.d, h: raw.base.h };
   if (fix) {
     const has = (k: string) => raw[k] !== undefined && raw[k] !== null && raw[k] !== '';
     for (const k of [
@@ -554,8 +578,13 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
       'seat',
       'glassShelf',
       'spShelves',
+      'cct',
+      'lum',
+      'dimmable',
+      'z',
     ])
       if (has(k) && o[k] !== raw[k]) fix.n++;
+    if (has('base') && JSON.stringify(o.base) !== JSON.stringify(raw.base)) fix.n++;
     for (const k of ['cat', 'name'] as const) {
       const v = raw[k];
       if (has(k) && (!isStr(v) || !v.trim() || v.trim() !== o[k])) fix.n++;
@@ -569,16 +598,19 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
     超出 CUSTOM_MIN_CM–CUSTOM_MAX_CM / 不是数 = 拒收并说清（与 #cfAdd 同一个范围）。vitest 的遍历断言喂坏值走的就是这一条。 */
 export function customCmFromInput(
   raw: unknown,
-  unit: 'cm' | 'in'
+  unit: 'cm' | 'in',
+  minCm: number = CUSTOM_INPUT_MIN_CM
 ): { ok: true; cm: number } | { ok: false; why: string } {
+  /* 复核第 1 轮 R1-04：下限 = minCm（同款那一维原件比 5cm 薄时传原件那一维），只能落在存档下限与 5cm 之间 */
+  const min = Math.min(CUSTOM_INPUT_MIN_CM, Math.max(CUSTOM_MIN_CM, isNum(minCm) ? minCm : CUSTOM_INPUT_MIN_CM));
   const t = raw == null ? '' : String(raw).trim();
   const n = t ? Number(t) : NaN;
-  const lo = unit === 'in' ? Math.ceil((CUSTOM_MIN_CM / 2.54) * 10) / 10 : CUSTOM_MIN_CM;
+  const lo = unit === 'in' ? Math.ceil((min / 2.54) * 10) / 10 : min;
   const hi = unit === 'in' ? Math.floor((CUSTOM_MAX_CM / 2.54) * 10) / 10 : CUSTOM_MAX_CM;
   const why = '宽 / 深 / 高要在 ' + lo + '–' + hi + (unit === 'in' ? ' 英寸' : ' cm') + ' 之间';
   if (!Number.isFinite(n)) return { ok: false, why };
   const cm = Math.round((unit === 'in' ? n * 2.54 : n) * 10) / 10;
-  if (!(cm >= CUSTOM_MIN_CM && cm <= CUSTOM_MAX_CM)) return { ok: false, why };
+  if (!(cm >= min && cm <= CUSTOM_MAX_CM)) return { ok: false, why };
   return { ok: true, cm };
 }
 
@@ -686,6 +718,15 @@ export function validateCustomEntry(raw: unknown, path = 'customCat[0]', needId 
     if (raw[k] !== undefined && !seatOk(raw[k])) bad(k, '座高要在 ' + SEAT_CM[0] + '–' + SEAT_CM[1] + ' cm 之间');
   if (raw.glassShelf !== undefined && raw.glassShelf !== true) bad('glassShelf', '只认 true');
   if (raw.spShelves !== undefined && raw.spShelves !== 1) bad('spShelves', '只认 1');
+  if (raw.cct !== undefined && !inRange(raw.cct, ENTRY_CCT_K))
+    bad('cct', '色温要在 ' + ENTRY_CCT_K[0] + '–' + ENTRY_CCT_K[1] + 'K 之间');
+  if (raw.lum !== undefined && !inRange(raw.lum, ENTRY_LUM))
+    bad('lum', '亮度要在 ' + ENTRY_LUM[0] + '–' + ENTRY_LUM[1] + 'lm 之间');
+  if (raw.dimmable !== undefined && raw.dimmable !== true) bad('dimmable', '只认 true');
+  if (raw.z !== undefined && !inRange(raw.z, ENTRY_Z_CM))
+    bad('z', '缺省离地要在 ' + ENTRY_Z_CM[0] + '–' + ENTRY_Z_CM[1] + ' cm 之间');
+  if (raw.base !== undefined && !baseOk(raw.base))
+    bad('base', '原件尺寸要是 {w, d, h}（' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm）');
   return out;
 }
 
@@ -741,9 +782,10 @@ export function furnitureSchema(): Record<string, unknown> {
   const MONEY = { type: 'number', minimum: 0, exclusiveMaximum: 1e6 };
   const ID = { type: 'string', pattern: ID_RE.source };
   const SEAT = { type: 'number', minimum: SEAT_CM[0], maximum: SEAT_CM[1] };
+  const IMG_BAD = '<>\\u0000-\\u001f\\u007f';
   const entryProps = {
-    cat: { type: 'string', minLength: 1, maxLength: 60 },
-    name: { type: 'string', minLength: 1, maxLength: 140 },
+    cat: { type: 'string', minLength: 1, maxLength: 60, pattern: TRIMMED_PATTERN },
+    name: { type: 'string', minLength: 1, maxLength: 140, pattern: TRIMMED_PATTERN },
     w: CM,
     d: CM,
     h: CM,
@@ -752,7 +794,24 @@ export function furnitureSchema(): Record<string, unknown> {
     price: MONEY,
     priceCA: MONEY,
     url: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', maxLength: 2000 },
-    img: { anyOf: [{ type: 'null' }, { type: 'string' }] },
+    /* 与 imgOk 同一口径（复核第 1 轮 ADV1-11）：data:image/ 最长 1.5MB；带协议的只认 http(s) / file / blob；不带协议的 = 相对路径；不许尖括号 / 控制字符 */
+    img: {
+      anyOf: [
+        { type: 'null' },
+        { type: 'string', maxLength: 1500000, pattern: '^[Dd][Aa][Tt][Aa]:[Ii][Mm][Aa][Gg][Ee]/[^' + IMG_BAD + ']*$' },
+        {
+          type: 'string',
+          minLength: 1,
+          maxLength: 8192,
+          pattern:
+            '^(?:(?:[Hh][Tt][Tt][Pp][Ss]?|[Ff][Ii][Ll][Ee]|[Bb][Ll][Oo][Bb]):[^' +
+            IMG_BAD +
+            ']*|(?![A-Za-z][A-Za-z0-9+.-]*:)[^' +
+            IMG_BAD +
+            ']+)$',
+        },
+      ],
+    },
     note: { type: 'string', maxLength: 400 },
     model: ID,
     color2: S_HEX,
@@ -761,10 +820,18 @@ export function furnitureSchema(): Record<string, unknown> {
     seat: SEAT,
     glassShelf: { const: true },
     spShelves: { const: 1 },
+    cct: { type: 'number', minimum: ENTRY_CCT_K[0], maximum: ENTRY_CCT_K[1] },
+    lum: { type: 'number', minimum: ENTRY_LUM[0], maximum: ENTRY_LUM[1] },
+    dimmable: { const: true },
+    z: { type: 'number', minimum: ENTRY_Z_CM[0], maximum: ENTRY_Z_CM[1] },
+    base: { type: 'object', required: ['w', 'd', 'h'], properties: { w: CM, d: CM, h: CM } },
   };
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'MiniDen furniture archive (items + customCat)',
+    description:
+      'JSON Schema（draft-07）写不出来的跨字段规则由 validateItems / validateCustomCat 报、sanitizeItems / sanitizeCustomCat 改：' +
+      'items[].uid 不许重复（重复的重新编号）；customCat[].id 不许重复（只留第一条）',
     type: 'object',
     properties: {
       items: {

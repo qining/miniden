@@ -292,6 +292,13 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
       out.push({ path: p + '.budget', message: '预算要是 {v: 0–' + BUDGET_MAX + ', cur: usd | cad}' });
   });
   if (!isId(o.cur) || !seen.has(o.cur)) out.push({ path: 'lay.cur', message: '当前方案不在列表里' });
+  /* S28f-1 复核第 1 轮 ADV1-11：v / seq 也是 normalize 会改掉的（serialize 一律写 v = LAYOUTS_SCHEMA；seq 取整、至少比列表里最大的编号大 1、至少 2） */
+  if (o.v !== undefined && o.v !== LAYOUTS_SCHEMA) out.push({ path: 'lay.v', message: '版本只认 ' + LAYOUTS_SCHEMA });
+  if (o.seq !== undefined) {
+    const maxN = Math.max(0, ...[...seen].map(idNum));
+    if (!(typeof o.seq === 'number' && Number.isInteger(o.seq) && o.seq >= Math.max(2, maxN + 1)))
+      out.push({ path: 'lay.seq', message: '下一个编号要是整数、≥ 2 且大于列表里最大的编号（' + maxN + '）' });
+  }
   if (o.other !== undefined && (!o.other || typeof o.other !== 'object' || Array.isArray(o.other)))
     out.push({ path: 'lay.other', message: '不是对象' });
   else if (o.other)
@@ -304,6 +311,9 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
 export function layoutsSchema(): Record<string, unknown> {
   return {
     type: 'object',
+    description:
+      'JSON Schema（draft-07）写不出来的跨字段规则由 validateLayouts 报、normalizeLayouts 改：cur 必须是 list 里的一个 id（不在就补一套）；' +
+      'seq 要大于 list 里最大的编号（L<n>，小了就抬上去）；list[].id 不许重复（只留第一套）',
     required: ['cur', 'list'],
     properties: {
       v: { const: LAYOUTS_SCHEMA },
@@ -318,7 +328,7 @@ export function layoutsSchema(): Record<string, unknown> {
           required: ['id', 'name'],
           properties: {
             id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' },
-            name: { type: 'string', minLength: 1, maxLength: NAME_MAX },
+            name: { type: 'string', minLength: 1, maxLength: NAME_MAX, pattern: '^\\S([\\s\\S]*\\S)?$' },
             budget: {
               type: 'object',
               required: ['v', 'cur'],
