@@ -3612,6 +3612,141 @@ export const FLOWS = [
   },
 
   {
+    name: 's28f-owned-not-priced',
+    title:
+      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有',
+    run: async (t) => {
+      /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
+      const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
+      const chipNum = async () => {
+        const m = (await chip()).match(/合计约\s*≈?\s*US\$([\d,]+)/);
+        return m ? +m[1].replace(/,/g, '') : NaN;
+      };
+      const kiv = await t.eval(
+        `(()=>{const c=CATALOG.find(c=>/KIVIK/.test(c.name)&&c.cat==='沙发 / 单椅'&&c.price>0);return c?{id:c.id,name:c.name,price:c.price}:null;})()`
+      );
+      /* 相对量：个人入口在干净 profile 里会播种内置布局（起点就有一屋子家具），断言只看「加了这一件 / 标了这一件」的差 */
+      const n0 = await t.eval('state.items.length');
+      const base = await chipNum();
+      await t.step('搜 KIVIK、真点那张卡片摆进来', kiv && kiv.name);
+      await t.type('#catSearch', 'KIVIK');
+      const card = `#catList .catCard:has(.ph[data-thumb="${kiv.id}"])`;
+      await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 6000, '搜到 ' + kiv.name);
+      await t.click(card);
+      await t.waitFor(`state.items.length===${n0 + 1} && selected!=null`, 6000, '摆进来并选中');
+      const uid = await t.eval('selected');
+      const me = `state.items.find(i=>i.uid===${uid})`;
+      const before = await chipNum();
+      t.assert(
+        's28f-e2e-priced-first',
+        before === base + Math.round(kiv.price),
+        `芯片「${await chip()}」（加之前 ${base}）`
+      );
+
+      await t.step('检视面板真点「已有」');
+      await t.click('#pSt button[data-st="own"]');
+      await t.waitFor(`${me}.st==='own'`, 5000, '状态 = 已有');
+      const after = await chipNum();
+      t.assert(
+        's28f-e2e-own-not-counted',
+        after === base && (await t.eval(`!!document.querySelector('#pSt button[data-st="own"].on')`)),
+        `标已有后芯片「${await chip()}」（之前 ${before}，没摆它时 ${base}）`
+      );
+      await t.shot('s28f-own-inspector');
+
+      await t.step('清单页签：「已有」一节看得见');
+      await t.click('#tabList');
+      const ownHead = await t.rectOf('#plRows .plOwnHead');
+      t.assert(
+        's28f-e2e-list-own-section',
+        /已有 · 1 件/.test(ownHead.text),
+        `「${ownHead.text}」${Math.round(ownHead.w)}×${Math.round(ownHead.h)}px`
+      );
+
+      await t.step('「导出 CSV」：读真下载下来的文件');
+      const fs = await import('node:fs');
+      if (fs.existsSync(t.downloads))
+        for (const n of fs.readdirSync(t.downloads))
+          if (n.endsWith('.csv')) fs.rmSync(t.downloads + '/' + n, { force: true });
+      await t.click('#plCsv');
+      let csvPath = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && !csvPath) {
+        if (fs.existsSync(t.downloads)) {
+          const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
+          if (f) csvPath = t.downloads + '/' + f;
+        }
+        if (!csvPath) await new Promise((r) => setTimeout(r, 300));
+      }
+      const rows = (csvPath ? fs.readFileSync(csvPath, 'utf8') : '')
+        .replace(/^\uFEFF/, '')
+        .trim()
+        .split('\r\n')
+        .map((l) => l.slice(1, -1).split('","'));
+      const head = rows[0] || [];
+      const rK = rows.find((r) => r[4] === kiv.name && r[2] === '已有');
+      const rT = rows.find((r) => r[4] === '合计');
+      const listTotal = await t.eval('shoppingListNow().total');
+      t.assert(
+        's28f-e2e-csv-own',
+        !!csvPath &&
+          head[1] === '房间' &&
+          head[2] === '状态' &&
+          !!rK &&
+          !!rK[1] &&
+          rK[6] === '' &&
+          !!rT &&
+          Math.abs(+rT[7] - listTotal) < 0.01 &&
+          Math.round(listTotal) === base,
+        csvPath
+          ? `表头 ${head.slice(0, 5).join('/')} · ${kiv.name} 那一行 ${rK ? rK.slice(1, 8).join('|') : '没有'} · 合计行 ${rT ? rT.slice(4, 8).join('|') : '没有'}`
+          : '20s 内没有 CSV 下载文件'
+      );
+
+      await t.step('真键盘填预算 1500 + 回车 → 芯片「还剩」');
+      await t.type('#plBudgetIn', '1500');
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`(LAYOUTS.layoutById(LAY,LAY.cur).budget||{}).v===1500`, 5000, '预算存进这套方案');
+      const left = 1500 - (await t.eval('shoppingListNow().total'));
+      const want = (left < 0 ? '超出 ' : '还剩 ') + (await t.eval(`fmtMoney(${Math.abs(left)})`));
+      t.assert('s28f-e2e-budget-chip', (await chip()).indexOf(want) >= 0, `芯片「${await chip()}」（应含「${want}」）`);
+      await t.shot('s28f-budget-list');
+
+      await t.step('真实刷新：状态与预算都还在');
+      await t.reload();
+      await t.waitFor(`state.items.length===${n0 + 1} && !!${me}`, 8000, '家具读回来');
+      const kept = await t.eval(`({st:${me}.st, b:(LAYOUTS.layoutById(LAY,LAY.cur).budget||null)})`);
+      t.assert(
+        's28f-e2e-reload-kept',
+        kept.st === 'own' &&
+          !!kept.b &&
+          kept.b.v === 1500 &&
+          (await chipNum()) === base &&
+          (await chip()).indexOf(want) >= 0,
+        `刷新后状态 ${kept.st} · 预算 ${JSON.stringify(kept.b)} · 芯片「${await chip()}」`
+      );
+
+      await t.step('真点那件 → 检视面板真点「要买」→ 合计回来 → 真 Ctrl+Z 回到已有');
+      /* 点它的占地中心（个人入口里周围有别的家具：中心点上最上层的必须是它） */
+      const pos = await t.eval(`({x:${me}.x, y:${me}.y})`);
+      await t.click(await t.planPoint(pos.x, pos.y));
+      await t.waitFor(`selected===${uid}`, 5000, '选中这件');
+      await t.click('#tabInsp');
+      await t.click('#pSt button[data-st="buy"]');
+      await t.waitFor(`!${me}.st`, 5000, '状态 = 要买');
+      const buyAgain = await chipNum();
+      await t.eval(`(()=>{const a=document.activeElement;if(a&&a.blur)a.blur();})()`);
+      await t.key('z', 'KeyZ', 90, 2);
+      await t.waitFor(`${me}.st==='own'`, 5000, '撤销回到已有');
+      t.assert(
+        's28f-e2e-undo',
+        buyAgain === base + Math.round(kiv.price) && (await chipNum()) === base,
+        `标回要买 → 合计 ${buyAgain} · Ctrl+Z → 合计 ${await chipNum()}（状态 ${await t.eval(me + '.st')}）`
+      );
+    },
+  },
+
+  {
     name: 'catalog-pack',
     title: '导入目录包：真实文件选择 → 一次性确认（条目/建模/内置赢）→ 目录里能挑能摆 → 移除后如实说明',
     run: async (t) => {
