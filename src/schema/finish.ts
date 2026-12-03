@@ -496,18 +496,59 @@ export const ENTRY_CCT_K: readonly [number, number] = [1000, 10000];
 export const ENTRY_LUM: readonly [number, number] = [1, 100000];
 export const ENTRY_Z_CM: readonly [number, number] = [0, 300];
 const inRange = (v: unknown, r: readonly [number, number]): v is number => isNum(v) && v >= r[0] && v <= r[1];
-/* R1-04：同款记下原件的目录尺寸（base = {w, d, h}）—— 3D 用原件的模型按原件的尺寸建、再按「填的 ÷ 原件」缩放：尺寸没改 = 与原件逐顶点相同 */
+/* R1-04：同款记下原件的目录尺寸（base = {w, d, h}）—— 3D 用原件的模型按原件的尺寸建、再按「填的 ÷ 原件」缩放：尺寸没改 = 与原件逐顶点相同。
+   复核第 2 轮 R2-03：base 只认 w / d / h 三个键（多出来的键 sanitize 丢掉并计一处、validate 报、JSON Schema 不收） */
+const BASE_DIM_KEYS = ['w', 'd', 'h'] as const;
+const baseNumsOk = (v: unknown): v is Rec =>
+  isObj(v) && BASE_DIM_KEYS.every((k) => isNum(v[k]) && v[k] >= CUSTOM_MIN_CM && v[k] <= CUSTOM_MAX_CM);
 const baseOk = (v: unknown): v is Rec =>
-  isObj(v) && ['w', 'd', 'h'].every((k) => isNum(v[k]) && v[k] >= CUSTOM_MIN_CM && v[k] <= CUSTOM_MAX_CM);
+  baseNumsOk(v) && Object.keys(v).every((k) => (BASE_DIM_KEYS as readonly string[]).includes(k));
+/* 复核第 2 轮 R2-03 / N3：自定义条目认得的键（customCat 里的条目另有 id；旧版内嵌在家具上的 custom 没有 id）。
+   别的键：sanitize 丢掉并计一处「认不出」⇔ validate 报 ⇔ JSON Schema 不收（additionalProperties: false）；值是 undefined 的键 = 没有（JSON 写不出来） */
+export const ENTRY_KEYS = [
+  'cat',
+  'name',
+  'w',
+  'd',
+  'h',
+  'color',
+  'kind',
+  'price',
+  'priceCA',
+  'url',
+  'img',
+  'note',
+  'model',
+  'color2',
+  'wood',
+  'seatH',
+  'seat',
+  'glassShelf',
+  'spShelves',
+  'cct',
+  'lum',
+  'dimmable',
+  'z',
+  'base',
+] as const;
+const ENTRY_KEY_SET = new Set<string>(ENTRY_KEYS);
+const unknownKeys = (raw: Rec, withId: boolean): string[] =>
+  Object.keys(raw).filter((k) => raw[k] !== undefined && !ENTRY_KEY_SET.has(k) && !(withId && k === 'id'));
+/* 名字 / 分类的上限（sanitize 截、validate 报、JSON Schema 的 maxLength；表单的名字框 #cfName maxlength 同一个数） */
+export const CUSTOM_NAME_MAX = 140;
+export const CUSTOM_CAT_MAX = 60;
 const clampCm = (v: unknown, dflt: number | null): number | null => {
   if (!isNum(v)) return dflt;
   return Math.min(CUSTOM_MAX_CM, Math.max(CUSTOM_MIN_CM, v));
 };
+/* 复核第 2 轮 ADV2-06：截完再去掉尾部空白（截在空格 / 换行上时，留下的尾巴 validate 不收 —— sanitize 出来的东西必须过 validate） */
 const shortStr = (v: unknown, max: number): string | null => {
   if (!isStr(v)) return null;
   const t = v.trim();
-  return t ? t.slice(0, max) : null;
+  return t ? t.slice(0, max).trimEnd() : null;
 };
+/** 自定义家具的名字：表单「添加」与存档读回来同一条清洗规则（去首尾空白、截到 CUSTOM_NAME_MAX 再去尾部空白；空 = null） */
+export const cleanCustomName = (v: unknown): string | null => shortStr(v, CUSTOM_NAME_MAX);
 
 /** 自定义家具的图片地址（S28b 复核 R1-01）：用户在「自定义家具」里填的值与存档里读回来的值用同一条规则（#cfAdd 也调它）。
     放行 http(s) / file / blob / data:image 与相对路径（sofa.png、img/sofa.png）；括号、引号、空格都是合法网址里会有的（维基百科的文件名常见括号）——
@@ -532,8 +573,8 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
   if (w === null || d === null) return null;
   const o: Rec = {
     id: raw.id,
-    cat: shortStr(raw.cat, 60) || '自定义',
-    name: shortStr(raw.name, 140) || '自定义家具',
+    cat: shortStr(raw.cat, CUSTOM_CAT_MAX) || '自定义',
+    name: shortStr(raw.name, CUSTOM_NAME_MAX) || '自定义家具',
     w,
     d,
     h: clampCm(raw.h, 75) as number,
@@ -557,7 +598,7 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
   if (inRange(raw.lum, ENTRY_LUM)) o.lum = raw.lum;
   if (raw.dimmable === true) o.dimmable = true;
   if (inRange(raw.z, ENTRY_Z_CM)) o.z = raw.z;
-  if (baseOk(raw.base)) o.base = { w: raw.base.w, d: raw.base.d, h: raw.base.h };
+  if (baseNumsOk(raw.base)) o.base = { w: raw.base.w, d: raw.base.d, h: raw.base.h }; // 多出来的键丢掉、三个尺寸留着（复核第 2 轮 R2-03）
   if (fix) {
     const has = (k: string) => raw[k] !== undefined && raw[k] !== null && raw[k] !== '';
     for (const k of [
@@ -584,7 +625,13 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
       'z',
     ])
       if (has(k) && o[k] !== raw[k]) fix.n++;
-    if (has('base') && JSON.stringify(o.base) !== JSON.stringify(raw.base)) fix.n++;
+    /* 复核第 2 轮 R2-03：base 逐个比 w / d / h（以前按 JSON.stringify 比：只是键序不同也算一处「认不出」），多出来的键算一处 */
+    if (
+      has('base') &&
+      !(baseOk(raw.base) && o.base && BASE_DIM_KEYS.every((k) => (o.base as Rec)[k] === (raw.base as Rec)[k]))
+    )
+      fix.n++;
+    fix.n += unknownKeys(raw, true).length;
     for (const k of ['cat', 'name'] as const) {
       const v = raw[k];
       if (has(k) && (!isStr(v) || !v.trim() || v.trim() !== o[k])) fix.n++;
@@ -649,7 +696,9 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
       fix.n++;
     }
     if (o.custom !== undefined) {
-      const c = isObj(o.custom) ? sanitizeCustomEntry({ id: 'custom', ...o.custom }, fix) : null;
+      /* 复核第 2 轮 R2-03：旧版内嵌件没有 id —— 带了 id 是一个认不出的键（丢掉、计一处）；以前拿它当条目 id，认不出时整件 custom 被丢掉 */
+      const c = isObj(o.custom) ? sanitizeCustomEntry({ ...o.custom, id: 'custom' }, fix) : null;
+      if (c && isObj(o.custom) && o.custom.id !== undefined) fix.n++;
       if (c) {
         delete c.id;
         o.custom = c;
@@ -701,8 +750,8 @@ export function validateCustomEntry(raw: unknown, path = 'customCat[0]', needId 
   if (needId && !(isStr(raw.id) && ID_RE.test(raw.id))) bad('id', 'id 认不出');
   for (const k of ['w', 'd']) if (!cmOk(raw[k])) bad(k, '要在 ' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm 之间');
   if (raw.h !== undefined && !cmOk(raw.h)) bad('h', '要在 ' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm 之间');
-  if (raw.cat !== undefined && !strOk(raw.cat, 60)) bad('cat', '分类名空 / 超长');
-  if (raw.name !== undefined && !strOk(raw.name, 140)) bad('name', '名字空 / 超长');
+  if (raw.cat !== undefined && !strOk(raw.cat, CUSTOM_CAT_MAX)) bad('cat', '分类名空 / 超长');
+  if (raw.name !== undefined && !strOk(raw.name, CUSTOM_NAME_MAX)) bad('name', '名字空 / 超长');
   if (raw.color !== undefined && !hexOk(raw.color)) bad('color', '颜色不是 #hex');
   if (raw.kind !== undefined && !(isStr(raw.kind) && KIND_RE.test(raw.kind))) bad('kind', 'kind 认不出');
   for (const k of ['price', 'priceCA'])
@@ -726,7 +775,8 @@ export function validateCustomEntry(raw: unknown, path = 'customCat[0]', needId 
   if (raw.z !== undefined && !inRange(raw.z, ENTRY_Z_CM))
     bad('z', '缺省离地要在 ' + ENTRY_Z_CM[0] + '–' + ENTRY_Z_CM[1] + ' cm 之间');
   if (raw.base !== undefined && !baseOk(raw.base))
-    bad('base', '原件尺寸要是 {w, d, h}（' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm）');
+    bad('base', '原件尺寸要是 {w, d, h}（' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm，没有别的键）');
+  for (const k of unknownKeys(raw, needId)) bad(k, '认不出的字段（读进来时会被丢掉）');
   return out;
 }
 
@@ -784,8 +834,8 @@ export function furnitureSchema(): Record<string, unknown> {
   const SEAT = { type: 'number', minimum: SEAT_CM[0], maximum: SEAT_CM[1] };
   const IMG_BAD = '<>\\u0000-\\u001f\\u007f';
   const entryProps = {
-    cat: { type: 'string', minLength: 1, maxLength: 60, pattern: TRIMMED_PATTERN },
-    name: { type: 'string', minLength: 1, maxLength: 140, pattern: TRIMMED_PATTERN },
+    cat: { type: 'string', minLength: 1, maxLength: CUSTOM_CAT_MAX, pattern: TRIMMED_PATTERN },
+    name: { type: 'string', minLength: 1, maxLength: CUSTOM_NAME_MAX, pattern: TRIMMED_PATTERN },
     w: CM,
     d: CM,
     h: CM,
@@ -824,14 +874,21 @@ export function furnitureSchema(): Record<string, unknown> {
     lum: { type: 'number', minimum: ENTRY_LUM[0], maximum: ENTRY_LUM[1] },
     dimmable: { const: true },
     z: { type: 'number', minimum: ENTRY_Z_CM[0], maximum: ENTRY_Z_CM[1] },
-    base: { type: 'object', required: ['w', 'd', 'h'], properties: { w: CM, d: CM, h: CM } },
+    base: {
+      type: 'object',
+      required: ['w', 'd', 'h'],
+      properties: { w: CM, d: CM, h: CM },
+      additionalProperties: false,
+    },
   };
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
     title: 'MiniDen furniture archive (items + customCat)',
     description:
       'JSON Schema（draft-07）写不出来的跨字段规则由 validateItems / validateCustomCat 报、sanitizeItems / sanitizeCustomCat 改：' +
-      'items[].uid 不许重复（重复的重新编号）；customCat[].id 不许重复（只留第一条）',
+      'items[].uid 不许重复（重复的重新编号）；customCat[].id 不许重复（只留第一条）。' +
+      '自定义条目（customCat[] 与 items[].custom）和 base 只认列出来的键（additionalProperties: false）：别的键 sanitize 丢掉并计一处、validate 报；' +
+      'items[] 本身的其他键原样保留（sanitize 不动、validate 不报）',
     type: 'object',
     properties: {
       items: {
@@ -842,7 +899,7 @@ export function furnitureSchema(): Record<string, unknown> {
           properties: {
             uid: { type: 'number' },
             ref: ID,
-            custom: { type: 'object', required: ['w', 'd'], properties: entryProps },
+            custom: { type: 'object', required: ['w', 'd'], properties: entryProps, additionalProperties: false },
             x: { type: 'number' },
             y: { type: 'number' },
             rot: { type: 'number' },
@@ -854,7 +911,12 @@ export function furnitureSchema(): Record<string, unknown> {
       },
       customCat: {
         type: 'array',
-        items: { type: 'object', required: ['id', 'w', 'd'], properties: { id: ID, ...entryProps } },
+        items: {
+          type: 'object',
+          required: ['id', 'w', 'd'],
+          properties: { id: ID, ...entryProps },
+          additionalProperties: false,
+        },
       },
     },
   };

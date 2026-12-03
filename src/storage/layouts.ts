@@ -266,6 +266,13 @@ export interface LayoutIssue {
   message: string;
 }
 
+/* 复核第 2 轮 R2-03 / N3：normalizeLayouts → serializeLayouts 只留这些键（别的键丢掉）—— validate 报、JSON Schema 不收（additionalProperties: false） */
+const LAY_KEYS = ['v', 'cur', 'seq', 'list', 'other'];
+const LAY_ENTRY_KEYS = ['id', 'name', 'budget'];
+const BUDGET_KEYS = ['v', 'cur'];
+const extraKeys = (o: Record<string, unknown>, keys: string[]): string[] =>
+  Object.keys(o).filter((k) => o[k] !== undefined && !keys.includes(k));
+
 /** S28f：存档里的 lay 有没有 normalizeLayouts 会改掉 / 丢掉的东西（validate 一侧；与 normalize、layoutsSchema 读同一组常量）。
     不在场（undefined / null）= 只有缺省一套，合法。 */
 export function validateLayouts(raw: unknown): LayoutIssue[] {
@@ -274,6 +281,7 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
   if (typeof raw !== 'object' || Array.isArray(raw)) return [{ path: 'lay', message: '不是对象' }];
   const o = raw as Record<string, unknown>;
   if (!Array.isArray(o.list) || !o.list.length) return [{ path: 'lay.list', message: '没有方案列表' }];
+  for (const k of extraKeys(o, LAY_KEYS)) out.push({ path: 'lay.' + k, message: '认不出的字段（读进来时会被丢掉）' });
   if (o.list.length > MAX_LAYOUTS) out.push({ path: 'lay.list', message: '超过 ' + MAX_LAYOUTS + ' 套' });
   const seen = new Set<string>();
   (o.list as unknown[]).forEach((e, i) => {
@@ -290,6 +298,11 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
       out.push({ path: p + '.name', message: '名字空 / 超长 / 首尾有空格' });
     if (r.budget !== undefined && !cleanBudget(r.budget))
       out.push({ path: p + '.budget', message: '预算要是 {v: 0–' + BUDGET_MAX + ', cur: usd | cad}' });
+    else if (r.budget !== undefined)
+      for (const k of extraKeys(r.budget as Record<string, unknown>, BUDGET_KEYS))
+        out.push({ path: p + '.budget.' + k, message: '认不出的字段（读进来时会被丢掉）' });
+    for (const k of extraKeys(r, LAY_ENTRY_KEYS))
+      out.push({ path: p + '.' + k, message: '认不出的字段（读进来时会被丢掉）' });
   });
   if (!isId(o.cur) || !seen.has(o.cur)) out.push({ path: 'lay.cur', message: '当前方案不在列表里' });
   /* S28f-1 复核第 1 轮 ADV1-11：v / seq 也是 normalize 会改掉的（serialize 一律写 v = LAYOUTS_SCHEMA；seq 取整、至少比列表里最大的编号大 1、至少 2） */
@@ -302,8 +315,22 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
   if (o.other !== undefined && (!o.other || typeof o.other !== 'object' || Array.isArray(o.other)))
     out.push({ path: 'lay.other', message: '不是对象' });
   else if (o.other)
-    for (const [k, v] of Object.entries(o.other as Record<string, unknown>))
-      if (!Array.isArray(v)) out.push({ path: 'lay.other.' + k, message: '不是数组' });
+    for (const [k, v] of Object.entries(o.other as Record<string, unknown>)) {
+      if (!Array.isArray(v)) {
+        out.push({ path: 'lay.other.' + k, message: '不是数组' });
+        continue;
+      }
+      /* 复核第 2 轮 N3：normalize 只留列表里别的方案的那几份（当前方案的家具在存档的 items 里）、每份里只留对象（itemsOf） */
+      if (!seen.has(k) || k === o.cur)
+        out.push({
+          path: 'lay.other.' + k,
+          message: k === o.cur ? '当前方案的家具在 items 里，不在 other 里' : '列表里没有这套方案',
+        });
+      v.forEach((x, i) => {
+        if (!x || typeof x !== 'object' || Array.isArray(x))
+          out.push({ path: 'lay.other.' + k + '[' + i + ']', message: '不是对象' });
+      });
+    }
   return out;
 }
 
@@ -313,8 +340,10 @@ export function layoutsSchema(): Record<string, unknown> {
     type: 'object',
     description:
       'JSON Schema（draft-07）写不出来的跨字段规则由 validateLayouts 报、normalizeLayouts 改：cur 必须是 list 里的一个 id（不在就补一套）；' +
-      'seq 要大于 list 里最大的编号（L<n>，小了就抬上去）；list[].id 不许重复（只留第一套）',
+      'seq 要大于 list 里最大的编号（L<n>，小了就抬上去）；list[].id 不许重复（只留第一套）；' +
+      'other 的键只能是 list 里当前方案以外的 id（别的丢掉）。lay / list[] / budget 只认列出来的键（additionalProperties: false）',
     required: ['cur', 'list'],
+    additionalProperties: false,
     properties: {
       v: { const: LAYOUTS_SCHEMA },
       cur: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' },
@@ -326,12 +355,14 @@ export function layoutsSchema(): Record<string, unknown> {
         items: {
           type: 'object',
           required: ['id', 'name'],
+          additionalProperties: false,
           properties: {
             id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' },
             name: { type: 'string', minLength: 1, maxLength: NAME_MAX, pattern: '^\\S([\\s\\S]*\\S)?$' },
             budget: {
               type: 'object',
               required: ['v', 'cur'],
+              additionalProperties: false,
               properties: {
                 v: { type: 'number', exclusiveMinimum: 0, maximum: BUDGET_MAX },
                 cur: { enum: BUDGET_CURS.slice() },
@@ -340,7 +371,7 @@ export function layoutsSchema(): Record<string, unknown> {
           },
         },
       },
-      other: { type: 'object', additionalProperties: { type: 'array' } },
+      other: { type: 'object', additionalProperties: { type: 'array', items: { type: 'object' } } },
     },
   };
 }
