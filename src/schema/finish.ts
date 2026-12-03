@@ -468,6 +468,19 @@ export function sanitizeDoc(doc: unknown): FinishIssue[] {
 export const CUSTOM_MIN_CM = 5;
 export const CUSTOM_MAX_CM = 1200;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const KIND_RE = /^[a-z][A-Za-z0-9]{0,31}$/;
+
+/* S28-11（research/17 §2.2）：每件家具的状态 —— 要买（缺省，不写）/ 已有 / 候选。
+   缺省不写 ⇒ 旧存档一个字节不变、外观不变；只有这两个值是合法的（别的值 sanitize 丢掉、validate 报出来）。 */
+export const ITEM_STATUS = ['own', 'maybe'] as const;
+export type ItemStatus = (typeof ITEM_STATUS)[number];
+export const itemStatusOk = (v: unknown): v is ItemStatus => v === 'own' || v === 'maybe';
+
+/* S28-12：「做一件我家的同款」从目录件拷过来的外观参数（kind / model 照旧，见 sanitizeCustomEntry）——
+   只是让同款长得和原件一样；界面上能改的只有宽 / 深 / 高与「长得像」（不做部件配置 = 不做参数化家具，ADR-0006 §5）。 */
+export const SEAT_CM: readonly [number, number] = [5, 300];
+const WOOD_RE = /^[a-z]{2,16}$/;
+const seatOk = (v: unknown): v is number => isNum(v) && v >= SEAT_CM[0] && v <= SEAT_CM[1];
 const clampCm = (v: unknown, dflt: number | null): number | null => {
   if (!isNum(v)) return dflt;
   return Math.min(CUSTOM_MAX_CM, Math.max(CUSTOM_MIN_CM, v));
@@ -515,9 +528,33 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
   o.img = imgOk(raw.img) ? raw.img : null;
   if (isStr(raw.note) && raw.note.length <= 400) o.note = raw.note;
   if (isStr(raw.model) && ID_RE.test(raw.model)) o.model = raw.model;
+  /* S28-12：同款的外观参数（认不出就丢，不连坐整条） */
+  if (hexOk(raw.color2)) o.color2 = raw.color2;
+  if (isStr(raw.wood) && WOOD_RE.test(raw.wood)) o.wood = raw.wood;
+  for (const k of ['seatH', 'seat']) if (seatOk(raw[k])) o[k] = raw[k];
+  if (raw.glassShelf === true) o.glassShelf = true;
+  if (raw.spShelves === 1) o.spShelves = 1;
   if (fix) {
     const has = (k: string) => raw[k] !== undefined && raw[k] !== null && raw[k] !== '';
-    for (const k of ['w', 'd', 'h', 'color', 'kind', 'price', 'priceCA', 'url', 'img', 'note', 'model'])
+    for (const k of [
+      'w',
+      'd',
+      'h',
+      'color',
+      'kind',
+      'price',
+      'priceCA',
+      'url',
+      'img',
+      'note',
+      'model',
+      'color2',
+      'wood',
+      'seatH',
+      'seat',
+      'glassShelf',
+      'spShelves',
+    ])
       if (has(k) && o[k] !== raw[k]) fix.n++;
     for (const k of ['cat', 'name'] as const) {
       const v = raw[k];
@@ -525,6 +562,24 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
     }
   }
   return o;
+}
+
+/** S28-12：「宽 / 深 / 高」一个框的输入（检视面板里自定义件的尺寸，onchange 走这里）→ cm。
+    unit = 界面长度单位（cm / in：英尺单位下按英寸填，与「离地」同一个口径）；取到 0.1cm；
+    超出 CUSTOM_MIN_CM–CUSTOM_MAX_CM / 不是数 = 拒收并说清（与 #cfAdd 同一个范围）。vitest 的遍历断言喂坏值走的就是这一条。 */
+export function customCmFromInput(
+  raw: unknown,
+  unit: 'cm' | 'in'
+): { ok: true; cm: number } | { ok: false; why: string } {
+  const t = raw == null ? '' : String(raw).trim();
+  const n = t ? Number(t) : NaN;
+  const lo = unit === 'in' ? Math.ceil((CUSTOM_MIN_CM / 2.54) * 10) / 10 : CUSTOM_MIN_CM;
+  const hi = unit === 'in' ? Math.floor((CUSTOM_MAX_CM / 2.54) * 10) / 10 : CUSTOM_MAX_CM;
+  const why = '宽 / 深 / 高要在 ' + lo + '–' + hi + (unit === 'in' ? ' 英寸' : ' cm') + ' 之间';
+  if (!Number.isFinite(n)) return { ok: false, why };
+  const cm = Math.round((unit === 'in' ? n * 2.54 : n) * 10) / 10;
+  if (!(cm >= CUSTOM_MIN_CM && cm <= CUSTOM_MAX_CM)) return { ok: false, why };
+  return { ok: true, cm };
 }
 
 /** 自定义目录：丢掉 null / 认不出的、同 id 只留第一条。返回 {list, dropped, fixed}（fixed = 整条留着但洗掉 / 夹值的字段数，N1）。 */
@@ -583,11 +638,159 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
       delete o.lv;
       fix.n++;
     }
+    if (o.st !== undefined && !itemStatusOk(o.st)) {
+      delete o.st; // S28-11：认不出的状态 = 要买（缺省），这件照收
+      fix.n++;
+    }
     list.push(o);
   }
   let next = Math.max(0, ...used) + 1;
   for (const o of renumber) o.uid = next++;
   return { list, dropped: arr.length - list.length, fixed: fix.n };
+}
+
+/* ---------------------------------------------------------------------
+   S28f：家具存档（items / customCat）的 validate —— 与上面两个 sanitize、下面的 furnitureSchema 读同一组规则：
+   validate 报出来的 = sanitize 会改掉 / 丢掉的（缺省值补上不算：没写颜色就用缺省色、没写高就用 75cm 不是「坏」）。
+   用处：界面上每个改家具 / 自定义目录 / 预算的数值框走完 onchange 后，存档必须仍过这一关（bench 第 72 节遍历）。
+   --------------------------------------------------------------------- */
+const strOk = (v: unknown, max: number): boolean => isStr(v) && v.trim() === v && v.length > 0 && v.length <= max;
+const cmOk = (v: unknown): boolean => isNum(v) && v >= CUSTOM_MIN_CM && v <= CUSTOM_MAX_CM;
+const moneyOk = (v: unknown): boolean => isNum(v) && v >= 0 && v < 1e6;
+
+/** 一条自定义目录条目（也用在旧件内嵌的 custom 上：那时没有 id，传 needId=false） */
+export function validateCustomEntry(raw: unknown, path = 'customCat[0]', needId = true): FinishIssue[] {
+  const out: FinishIssue[] = [];
+  const bad = (k: string, message: string) => out.push({ path: path + (k ? '.' + k : ''), message });
+  if (!isObj(raw)) {
+    bad('', '不是对象');
+    return out;
+  }
+  if (needId && !(isStr(raw.id) && ID_RE.test(raw.id))) bad('id', 'id 认不出');
+  for (const k of ['w', 'd']) if (!cmOk(raw[k])) bad(k, '要在 ' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm 之间');
+  if (raw.h !== undefined && !cmOk(raw.h)) bad('h', '要在 ' + CUSTOM_MIN_CM + '–' + CUSTOM_MAX_CM + ' cm 之间');
+  if (raw.cat !== undefined && !strOk(raw.cat, 60)) bad('cat', '分类名空 / 超长');
+  if (raw.name !== undefined && !strOk(raw.name, 140)) bad('name', '名字空 / 超长');
+  if (raw.color !== undefined && !hexOk(raw.color)) bad('color', '颜色不是 #hex');
+  if (raw.kind !== undefined && !(isStr(raw.kind) && KIND_RE.test(raw.kind))) bad('kind', 'kind 认不出');
+  for (const k of ['price', 'priceCA'])
+    if (raw[k] !== undefined && !moneyOk(raw[k])) bad(k, '价格要在 0–1,000,000 之间');
+  if (raw.url !== undefined && !(isStr(raw.url) && /^https?:\/\//i.test(raw.url) && raw.url.length <= 2000))
+    bad('url', '链接只认 http(s)');
+  if (raw.img !== undefined && raw.img !== null && !imgOk(raw.img)) bad('img', '图片地址认不出');
+  if (raw.note !== undefined && !(isStr(raw.note) && raw.note.length <= 400)) bad('note', '备注不是文字 / 超长');
+  if (raw.model !== undefined && !(isStr(raw.model) && ID_RE.test(raw.model))) bad('model', 'model 认不出');
+  if (raw.color2 !== undefined && !hexOk(raw.color2)) bad('color2', '颜色不是 #hex');
+  if (raw.wood !== undefined && !(isStr(raw.wood) && WOOD_RE.test(raw.wood))) bad('wood', '木种认不出');
+  for (const k of ['seatH', 'seat'])
+    if (raw[k] !== undefined && !seatOk(raw[k])) bad(k, '座高要在 ' + SEAT_CM[0] + '–' + SEAT_CM[1] + ' cm 之间');
+  if (raw.glassShelf !== undefined && raw.glassShelf !== true) bad('glassShelf', '只认 true');
+  if (raw.spShelves !== undefined && raw.spShelves !== 1) bad('spShelves', '只认 1');
+  return out;
+}
+
+/** 自定义目录：不是数组 / 某条坏了 / 同 id 两条（sanitize 只留第一条）都报 */
+export function validateCustomCat(raw: unknown, base = 'customCat'): FinishIssue[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return [{ path: base, message: '不是数组' }];
+  const out: FinishIssue[] = [];
+  const seen = new Set<string>();
+  raw.forEach((c, i) => {
+    const p = base + '[' + i + ']';
+    out.push(...validateCustomEntry(c, p));
+    if (isObj(c) && isStr(c.id)) {
+      if (seen.has(c.id)) out.push({ path: p + '.id', message: 'id 重复（只留第一条）' });
+      seen.add(c.id);
+    }
+  });
+  return out;
+}
+
+/** 已摆的家具（某一套方案的 items）：sanitizeItems 会丢掉 / 改写的都报（含 S28-11 的状态） */
+export function validateItems(raw: unknown, base = 'items'): FinishIssue[] {
+  if (!Array.isArray(raw)) return [{ path: base, message: '不是数组' }];
+  const out: FinishIssue[] = [];
+  const uids = new Set<number>();
+  raw.forEach((it, i) => {
+    const p = base + '[' + i + ']';
+    if (!isObj(it)) {
+      out.push({ path: p, message: '不是对象' });
+      return;
+    }
+    if (!isNum(it.x) || !isNum(it.y)) out.push({ path: p, message: '没有坐标' });
+    if (!isNum(it.uid)) out.push({ path: p + '.uid', message: '编号不是数' });
+    else if (uids.has(it.uid)) out.push({ path: p + '.uid', message: '编号重复' });
+    else uids.add(it.uid);
+    if (it.ref !== undefined && !(isStr(it.ref) && ID_RE.test(it.ref)))
+      out.push({ path: p + '.ref', message: 'ref 认不出' });
+    if (it.custom !== undefined) out.push(...validateCustomEntry(it.custom, p + '.custom', false));
+    if (it.color !== undefined && !hexOk(it.color)) out.push({ path: p + '.color', message: '颜色不是 #hex' });
+    if (it.rot !== undefined && !isNum(it.rot)) out.push({ path: p + '.rot', message: '角度不是数' });
+    if (it.lv !== undefined && !(isStr(it.lv) && it.lv.length <= 64))
+      out.push({ path: p + '.lv', message: '楼层认不出' });
+    if (it.st !== undefined && !itemStatusOk(it.st))
+      out.push({ path: p + '.st', message: '状态只认 own（已有）/ maybe（候选）；不写 = 要买' });
+  });
+  return out;
+}
+
+/** S28f：家具存档的 JSON Schema（items + customCat；方案 lay 的那一段在 src/storage/layouts.ts 的 layoutsSchema）。
+    与上面 validate / sanitize 读同一组常量。 */
+export function furnitureSchema(): Record<string, unknown> {
+  const CM = { type: 'number', minimum: CUSTOM_MIN_CM, maximum: CUSTOM_MAX_CM };
+  const MONEY = { type: 'number', minimum: 0, exclusiveMaximum: 1e6 };
+  const ID = { type: 'string', pattern: ID_RE.source };
+  const SEAT = { type: 'number', minimum: SEAT_CM[0], maximum: SEAT_CM[1] };
+  const entryProps = {
+    cat: { type: 'string', minLength: 1, maxLength: 60 },
+    name: { type: 'string', minLength: 1, maxLength: 140 },
+    w: CM,
+    d: CM,
+    h: CM,
+    color: S_HEX,
+    kind: { type: 'string', pattern: KIND_RE.source },
+    price: MONEY,
+    priceCA: MONEY,
+    url: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', maxLength: 2000 },
+    img: { anyOf: [{ type: 'null' }, { type: 'string' }] },
+    note: { type: 'string', maxLength: 400 },
+    model: ID,
+    color2: S_HEX,
+    wood: { type: 'string', pattern: WOOD_RE.source },
+    seatH: SEAT,
+    seat: SEAT,
+    glassShelf: { const: true },
+    spShelves: { const: 1 },
+  };
+  return {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    title: 'MiniDen furniture archive (items + customCat)',
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['uid', 'x', 'y'],
+          properties: {
+            uid: { type: 'number' },
+            ref: ID,
+            custom: { type: 'object', required: ['w', 'd'], properties: entryProps },
+            x: { type: 'number' },
+            y: { type: 'number' },
+            rot: { type: 'number' },
+            color: S_HEX,
+            lv: { type: 'string', maxLength: 64 },
+            st: { enum: ITEM_STATUS.slice() },
+          },
+        },
+      },
+      customCat: {
+        type: 'array',
+        items: { type: 'object', required: ['id', 'w', 'd'], properties: { id: ID, ...entryProps } },
+      },
+    },
+  };
 }
 
 /* =====================================================================

@@ -11,7 +11,18 @@
      · 目录里没有的件单独成行、不计价、不进采购件数（尾巴里写件数）；
      · 汇率折算的单价算进合计，但标 ≈；caVar（加拿大在售的是另一配置）标 *；
      · 没价的件照样进采购件数（加元视图下「加拿大无售」与「无价」分开数）。
+
+   S28-11（research/17 §2.2 / §3.8）：每件家具有个状态 —— 要买（缺省）/ 已有 / 候选：
+     · 合计与采购件数只算「要买」；「已有」成行、不计价；「候选」成行、带单价，单独合计成「如果都买 +US$x」；
+     · 每行带房间（家具中心所在的房间，不在任何房间里 =「未分房间」），同一件摆在两个房间 = 两行；
+     · 按房间小计（只算要买）：CSV 在合计行之前一段，文本在每个房间的小标题上。
+   不传 status / room 的调用方（旧口径）输出与以前一致（房间小计也不出）。
    ===================================================================== */
+
+export type ShopStatus = 'buy' | 'own' | 'maybe';
+export const SHOP_STATUS_LABEL: Record<ShopStatus, string> = { buy: '要买', own: '已有', maybe: '候选' };
+/** 一层里的行序：要买 → 候选 → 已有 → 目录里没有 */
+const STATUS_RANK: Record<ShopStatus, number> = { buy: 0, maybe: 1, own: 2 };
 
 export interface ShopPrice {
   /** 当前币种下的单价 */
@@ -45,6 +56,21 @@ export interface ShopInput {
   caNA?: boolean;
   /** 额外备注（如 caVar 的说明文本） */
   note?: string;
+  /** S28-11：要买（缺省）/ 已有 / 候选；只对 kind='buy' 有意义 */
+  status?: ShopStatus;
+  /** S28-11：家具中心所在的房间名（「未分房间」由调用方给）；不传 = 不分房间（旧口径） */
+  room?: string;
+  /** 房间排序（同一层里） */
+  roomOrder?: number;
+}
+
+/** S28-11：一个房间（同一层）里「要买」的件数与小计 */
+export interface ShopRoomSum {
+  level: string;
+  room: string;
+  qty: number;
+  total: number;
+  approx: boolean;
 }
 
 export interface ShopRow {
@@ -65,6 +91,9 @@ export interface ShopRow {
   /** 额外备注 */
   extra: string;
   ghost: boolean;
+  /** S28-11 */
+  status: ShopStatus;
+  room: string;
 }
 
 export interface ShopList {
@@ -83,6 +112,14 @@ export interface ShopList {
   ghost: number;
   /** 出现了几个楼层（> 1 时文本输出按楼层分组） */
   levels: number;
+  /** S28-11：已有（不计价、不进采购件数） */
+  own: number;
+  /** S28-11：候选（不进合计、不进采购件数）；maybeTotal = 如果都买再加多少（有价的那些），maybeApprox = 其中按汇率折算的件数 */
+  maybe: number;
+  maybeTotal: number;
+  maybeApprox: number;
+  /** S28-11：按房间小计（只算要买；层序 → 房间序）。调用方没给房间时为空 */
+  rooms: ShopRoomSum[];
 }
 
 const num = (v: number) => +v.toFixed(1);
@@ -101,18 +138,32 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
     builtin: 0,
     ghost: 0,
     levels: 0,
+    own: 0,
+    maybe: 0,
+    maybeTotal: 0,
+    maybeApprox: 0,
+    rooms: [],
   };
-  const groups = new Map<string, { inp: ShopInput; qty: number }>();
+  const groups = new Map<string, { inp: ShopInput; qty: number; st: ShopStatus }>();
   const levelSet = new Set<string>();
+  const roomSums = new Map<string, ShopRoomSum & { lo: number; ro: number }>();
   for (const inp of inputs) {
     if (inp.kind === 'builtin') {
       out.builtin++;
       continue;
     }
     levelSet.add(inp.level);
+    const st: ShopStatus = inp.kind === 'buy' && (inp.status === 'own' || inp.status === 'maybe') ? inp.status : 'buy';
     const priced = inp.kind === 'buy' && !!inp.price && Number.isFinite(inp.price.v);
     if (inp.kind === 'ghost') out.ghost++;
-    else {
+    else if (st === 'own') out.own++;
+    else if (st === 'maybe') {
+      out.maybe++;
+      if (priced && inp.price) {
+        out.maybeTotal += inp.price.v;
+        if (!inp.price.exact) out.maybeApprox++;
+      }
+    } else {
       out.buy++;
       if (priced && inp.price) {
         out.total += inp.price.v;
@@ -120,25 +171,53 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
         if (inp.price.variant) out.variant++;
       } else if (inp.caNA) out.na++;
       else out.unknown++;
+      if (inp.room !== undefined) {
+        const rk = [inp.levelOrder, inp.level, inp.room].join('\u0000');
+        let r = roomSums.get(rk);
+        if (!r) {
+          r = {
+            level: inp.level,
+            room: inp.room,
+            qty: 0,
+            total: 0,
+            approx: false,
+            lo: inp.levelOrder,
+            ro: inp.roomOrder ?? 0,
+          };
+          roomSums.set(rk, r);
+        }
+        r.qty++;
+        if (priced && inp.price) {
+          r.total += inp.price.v;
+          if (!inp.price.exact) r.approx = true;
+        }
+      }
     }
-    const k = [inp.kind, inp.levelOrder, inp.level, inp.key].join('\u0000');
+    const k = [inp.kind, st, inp.levelOrder, inp.level, inp.roomOrder ?? 0, inp.room ?? '', inp.key].join('\u0000');
     const g = groups.get(k);
     if (g) g.qty++;
-    else groups.set(k, { inp, qty: 1 });
+    else groups.set(k, { inp, qty: 1, st });
   }
   out.levels = levelSet.size;
+  out.rooms = [...roomSums.values()]
+    .sort((a, b) => a.lo - b.lo || a.ro - b.ro || a.room.localeCompare(b.room))
+    .map(({ level, room, qty, total, approx }) => ({ level, room, qty, total, approx }));
+  const rank = (g: { inp: ShopInput; st: ShopStatus }) => (g.inp.kind === 'ghost' ? 3 : STATUS_RANK[g.st]);
   const list = [...groups.values()];
   list.sort(
     (a, b) =>
       a.inp.levelOrder - b.inp.levelOrder ||
-      (a.inp.kind === 'ghost' ? 1 : 0) - (b.inp.kind === 'ghost' ? 1 : 0) ||
+      rank(a) - rank(b) ||
+      (a.inp.roomOrder ?? 0) - (b.inp.roomOrder ?? 0) ||
+      (a.inp.room ?? '').localeCompare(b.inp.room ?? '') ||
       a.inp.catOrder - b.inp.catOrder ||
       a.inp.cat.localeCompare(b.inp.cat) ||
       a.inp.name.localeCompare(b.inp.name)
   );
-  for (const { inp, qty } of list) {
+  for (const { inp, qty, st } of list) {
     const ghost = inp.kind === 'ghost';
-    const p = !ghost && inp.price && Number.isFinite(inp.price.v) ? inp.price : null;
+    /* 已有：不计价（单价也不写，免得被当成要花的钱）；候选：照写单价与小计，但不进合计 */
+    const p = !ghost && st !== 'own' && inp.price && Number.isFinite(inp.price.v) ? inp.price : null;
     out.rows.push({
       level: inp.level,
       cat: inp.cat,
@@ -150,9 +229,19 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
       variant: !!p && !!p.variant,
       dims: dimStr(inp.dims),
       url: inp.url || '',
-      why: ghost ? '目录里没有这件（不计价）' : p ? '' : inp.caNA ? '加拿大无售' : inp.noPriceWhy || '无价',
+      why: ghost
+        ? '目录里没有这件（不计价）'
+        : st === 'own'
+          ? '已有，不计价'
+          : p
+            ? ''
+            : inp.caNA
+              ? '加拿大无售'
+              : inp.noPriceWhy || '无价',
       extra: inp.note || '',
       ghost,
+      status: st,
+      room: inp.room ?? '',
     });
   }
   return out;
@@ -167,7 +256,15 @@ export function shoppingTail(list: ShopList): string[] {
   if (list.unknown) tail.push(`${list.unknown} 件无价`);
   if (list.builtin) tail.push(`${list.builtin} 件房子自带的灯不计价`);
   if (list.ghost) tail.push(`${list.ghost} 件目录里没有（不计价）`);
+  if (list.own) tail.push(`${list.own} 件已有不计价`);
+  if (list.maybe) tail.push(`${list.maybe} 件候选不计入合计`);
   return tail;
+}
+
+/** S28-11：「如果候选都买」那一句（没有候选 = ''）——界面、文本、CSV 同一种写法 */
+export function shoppingMaybeLine(list: ShopList, money: (v: number) => string): string {
+  if (!list.maybe) return '';
+  return `候选 ${list.maybe} 件 · 如果都买 +${list.maybeApprox ? '≈' : ''}${money(list.maybeTotal)}`;
 }
 
 /** CSV 单元格：一律加引号、引号成对转义；`= + - @`（及制表 / 回车）开头的前面加 `'`，
@@ -223,8 +320,11 @@ export interface CsvOpts {
 
 /** CSV：带 BOM（Excel 打开中文不乱码）、CRLF 行尾；最后一行是合计（备注列 = 合计尾巴） */
 export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
+  /* S28-11：房间、状态两列（排在楼层之后）；按房间小计一段排在合计行之前；候选合计一行排在合计行之后 */
   const head = [
     '楼层',
+    '房间',
+    '状态',
     '分类',
     '名称',
     '数量',
@@ -236,14 +336,48 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
   ];
   const lines = [head.map(csvCell).join(',')];
   for (const r of list.rows) {
-    const note = [r.approx ? '≈ 按汇率折算' : '', r.variant ? '* 加拿大在售的是另一配置' : '', r.why, r.extra]
+    const note = [
+      r.status === 'maybe' ? '候选：不计入合计' : '',
+      r.approx ? '≈ 按汇率折算' : '',
+      r.variant ? '* 加拿大在售的是另一配置' : '',
+      r.why,
+      r.extra,
+    ]
       .filter(Boolean)
       .join('；');
-    lines.push([r.level, r.cat, r.name, r.qty, r.unit, r.subtotal, r.dims, r.url, note].map(csvCell).join(','));
+    lines.push(
+      [
+        r.level,
+        r.room,
+        r.ghost ? '' : SHOP_STATUS_LABEL[r.status],
+        r.cat,
+        r.name,
+        r.qty,
+        r.unit,
+        r.subtotal,
+        r.dims,
+        r.url,
+        note,
+      ]
+        .map(csvCell)
+        .join(',')
+    );
   }
   for (const f of opts.floors || [])
     lines.push(
-      ['', '地板', f.name, f.area, '', '', '', '', `按房间面积（${f.unit}），不含损耗；用在：${f.rooms.join('、')}`]
+      [
+        '',
+        '',
+        '',
+        '地板',
+        f.name,
+        f.area,
+        '',
+        '',
+        '',
+        '',
+        `按房间面积（${f.unit}），不含损耗；用在：${f.rooms.join('、')}`,
+      ]
         .map(csvCell)
         .join(',')
     );
@@ -251,6 +385,8 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
     lines.push(
       [
         d.level || '',
+        '',
+        '',
         d.cat,
         d.name,
         d.qty,
@@ -263,7 +399,45 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         .map(csvCell)
         .join(',')
     );
-  lines.push(['', '', '合计', list.buy, '', list.total, '', '', shoppingTail(list).join('；')].map(csvCell).join(','));
+  for (const rs of list.rooms)
+    lines.push(
+      [
+        rs.level,
+        rs.room,
+        '小计',
+        '',
+        '房间小计',
+        rs.qty,
+        '',
+        rs.total,
+        '',
+        '',
+        `只算要买的${rs.approx ? '；含按汇率折算的件' : ''}`,
+      ]
+        .map(csvCell)
+        .join(',')
+    );
+  lines.push(
+    ['', '', '', '', '合计', list.buy, '', list.total, '', '', shoppingTail(list).join('；')].map(csvCell).join(',')
+  );
+  if (list.maybe)
+    lines.push(
+      [
+        '',
+        '',
+        '候选',
+        '',
+        '如果候选都买',
+        list.maybe,
+        '',
+        list.maybeTotal,
+        '',
+        '',
+        `不计入合计${list.maybeApprox ? '；含按汇率折算的件' : ''}`,
+      ]
+        .map(csvCell)
+        .join(',')
+    );
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
@@ -281,10 +455,24 @@ export interface TextOpts {
 export function shoppingText(list: ShopList, opts: TextOpts): string {
   const L: string[] = [opts.title];
   let lastLevel: string | null = null;
+  /* S28-11：要买的件分了不止一个房间 → 每个房间一个小标题（带小计）；候选 / 已有各一个小标题。只有一个房间（或调用方没给房间）= 不加，与以前一致 */
+  const byRoom = list.rooms.length > 1;
+  const roomSum = new Map(list.rooms.map((r) => [r.level + '\u0000' + r.room, r]));
+  let lastGroup: string | null = null;
   for (const r of list.rows) {
     if (list.levels > 1 && r.level !== lastLevel) {
       L.push('', `【${r.level || '未分层'}】`);
       lastLevel = r.level;
+      lastGroup = null;
+    }
+    const grp = r.ghost ? 'ghost' : r.status === 'buy' ? 'buy\u0000' + r.room : r.status;
+    if (grp !== lastGroup) {
+      if (r.status === 'buy' && !r.ghost && byRoom) {
+        const rs = roomSum.get(r.level + '\u0000' + r.room);
+        L.push(`〔${r.room}${rs ? ` · ${rs.qty} 件 · 小计 ${rs.approx ? '≈' : ''}${opts.money(rs.total)}` : ''}〕`);
+      } else if (!r.ghost && r.status === 'maybe') L.push('〔候选 · 不计入合计〕');
+      else if (!r.ghost && r.status === 'own') L.push('〔已有 · 不计价〕');
+      lastGroup = grp;
     }
     const pre = r.approx ? '≈' : '';
     const star = r.variant ? '*' : '';
@@ -293,14 +481,17 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
       price =
         ' — ' + pre + opts.money(r.unit) + star + (r.qty > 1 ? ` × ${r.qty} = ${pre}${opts.money(r.subtotal)}` : '');
     else if (r.qty > 1) price = ` × ${r.qty}`;
-    const note = [r.why, r.extra].filter(Boolean).join('；');
+    const where = r.status !== 'buy' && r.room && !r.ghost ? r.room : '';
+    const note = [where, r.status === 'own' ? '' : r.why, r.extra].filter(Boolean).join('；');
     L.push(`· ${r.name}${price}${note ? `（${note}）` : ''}${r.url ? ' ' + r.url : ''}`);
   }
   const tail = shoppingTail(list);
+  const maybe = shoppingMaybeLine(list, opts.money);
   L.push(
     '',
     `采购 ${list.buy} 件 · 合计约 ${list.approx ? '≈' : ''}${opts.money(list.total)}` +
-      (tail.length ? `（${tail.join('、')}）` : '')
+      (tail.length ? `（${tail.join('、')}）` : '') +
+      (maybe ? ' · ' + maybe : '')
   );
   if (opts.floors && opts.floors.length) {
     L.push('', '地面用量（按房间面积，不含损耗）');

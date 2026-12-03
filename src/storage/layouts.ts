@@ -11,8 +11,10 @@
    存放：都在这份户型的家具存档里（planner_v1:<planId>）——
        { geo, items, customCat, unit, lay? }
      items = **当前方案**的家具（与 S24c 之前的格式逐字一致：旧版本读到的就是当前这一套）；
-     lay   = { v:1, cur, seq, list:[{id,name}], other:{ <id>: items[] } }（other 不含 cur）。
-   只有一套、而且还是缺省的「方案 1」时不写 lay ⇒ 存档与 S24c 之前逐字节相同。
+     lay   = { v:1, cur, seq, list:[{id,name,budget?}], other:{ <id>: items[] } }（other 不含 cur）。
+   只有一套、而且还是缺省的「方案 1」（也没设预算）时不写 lay ⇒ 存档与 S24c 之前逐字节相同。
+   S28f（S28-11）：预算存在方案里（list[i].budget = {v, cur}）—— 每套方案各有各的预算；按填的那个币种存，
+   另一个币种下由界面按汇率折算（标 ≈）。可选字段：坏了只丢预算（normalizeLayouts），其余照收。
    为什么不拆成每套一个键：整图缩放 / 移动这一层 / 删楼层要同时改所有方案的家具 ——
    一个键 = 一次写，要么全成要么全不成；家具存档是 KB 级，十几套也远低于镜像上限。
 
@@ -30,9 +32,31 @@ export const NAME_MAX = 40;
 
 export const layoutName = (n: number): string => '方案 ' + n;
 
+/** S28-11：这套方案的预算。v = 金额（> 0、≤ BUDGET_MAX），cur = 填的时候的币种 */
+export interface LayoutBudget {
+  v: number;
+  cur: 'usd' | 'cad';
+}
+
 export interface LayoutMeta {
   id: string;
   name: string;
+  /** S28-11：可选；没有 = 不限 */
+  budget?: LayoutBudget;
+}
+
+/** 预算上限：一千万（任何币种）。再大的多半是笔误（多打了几个 0），拒收比让芯片显示「还剩 9,999,999,000」好 */
+export const BUDGET_MAX = 10_000_000;
+export const BUDGET_CURS: readonly LayoutBudget['cur'][] = ['usd', 'cad'];
+
+/** 预算的唯一判据（normalize / validate / JSON Schema 读同一组常量）：认不出 = null */
+export function cleanBudget(v: unknown): LayoutBudget | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const n = o.v;
+  if (typeof n !== 'number' || !Number.isFinite(n) || !(n > 0) || n > BUDGET_MAX) return null;
+  if (o.cur !== 'usd' && o.cur !== 'cad') return null;
+  return { v: n, cur: o.cur };
 }
 
 export interface LayoutSet {
@@ -80,7 +104,8 @@ export function normalizeLayouts(raw: unknown): LayoutSet {
     const name = cleanName(r.name);
     if (!isId(r.id) || !name || seen.has(r.id)) continue;
     seen.add(r.id);
-    list.push({ id: r.id, name });
+    const b = cleanBudget(r.budget); // S28-11：预算坏了只丢预算，方案照收
+    list.push(b ? { id: r.id, name, budget: b } : { id: r.id, name });
     if (list.length >= MAX_LAYOUTS) break;
   }
   let cur = isId(o.cur) ? o.cur : '';
@@ -100,9 +125,14 @@ export function normalizeLayouts(raw: unknown): LayoutSet {
   return { cur, seq, list, other };
 }
 
-/** 是不是「只有缺省的方案 1」（这时存档里不写 lay，与 S24c 之前逐字节相同） */
+/** 是不是「只有缺省的方案 1」（这时存档里不写 lay，与 S24c 之前逐字节相同）。设了预算的不算（S28-11：不写 lay 预算就丢了） */
 export function isDefaultLayouts(set: LayoutSet): boolean {
-  return set.list.length === 1 && set.list[0].id === DEFAULT_LAYOUT_ID && set.list[0].name === layoutName(1);
+  return (
+    set.list.length === 1 &&
+    set.list[0].id === DEFAULT_LAYOUT_ID &&
+    set.list[0].name === layoutName(1) &&
+    !set.list[0].budget
+  );
 }
 
 /** 存档里的 lay 字段；null = 不写 */
@@ -114,7 +144,9 @@ export function serializeLayouts(set: LayoutSet): Record<string, unknown> | null
     v: LAYOUTS_SCHEMA,
     cur: set.cur,
     seq: set.seq,
-    list: set.list.map((l) => ({ id: l.id, name: l.name })),
+    list: set.list.map((l) =>
+      l.budget ? { id: l.id, name: l.name, budget: { ...l.budget } } : { id: l.id, name: l.name }
+    ),
     other,
   };
 }
@@ -146,19 +178,21 @@ export function nextLayoutName(set: LayoutSet): string {
   return uniqueName(set.list, layoutName(set.list.length + 1));
 }
 
-/** 新建一套方案并切过去。items = 新方案的家具（复制当前 = 调用方传一份深拷贝；空白 = []）。满了返回 null。 */
+/** 新建一套方案并切过去。items = 新方案的家具（复制当前 = 调用方传一份深拷贝；空白 = []）。满了返回 null。
+    S28-11：budget = 新方案的预算（复制当前方案 / 导入带预算的方案文件时传；认不出就不带） */
 export function addLayout(
   set: LayoutSet,
   curItems: unknown[],
-  opt: { name?: string; items: unknown[] }
+  opt: { name?: string; items: unknown[]; budget?: unknown }
 ): LayoutMove | null {
   if (set.list.length >= MAX_LAYOUTS) return null;
   const id = 'L' + set.seq;
   const name = uniqueName(set.list, cleanName(opt.name) || nextLayoutName(set));
   const other = { ...set.other, [set.cur]: curItems };
   delete other[id];
+  const b = cleanBudget(opt.budget);
   return {
-    set: { cur: id, seq: set.seq + 1, list: [...set.list, { id, name }], other },
+    set: { cur: id, seq: set.seq + 1, list: [...set.list, b ? { id, name, budget: b } : { id, name }], other },
     items: itemsOf(opt.items),
   };
 }
@@ -192,4 +226,111 @@ export function renameLayout(set: LayoutSet, id: string, name: string): LayoutSe
   if (!n || !layoutById(set, id)) return null;
   if (set.list.some((l) => l.id !== id && l.name === n)) return null;
   return { ...set, list: set.list.map((l) => (l.id === id ? { ...l, name: n } : l)) };
+}
+
+/** S28-11：清单顶部「预算」框的输入（onchange 走这里）→ 预算。空 = 清掉（不限）；不是数 / ≤ 0 / 超过上限 = 拒收并说清。
+    金额取到分；cur = 现在的币种（填的是哪个币种就按哪个存）。vitest 的遍历断言喂坏值走的就是这一条。 */
+export function budgetFromInput(
+  raw: unknown,
+  cur: LayoutBudget['cur']
+): { ok: true; budget: LayoutBudget | null } | { ok: false; why: string } {
+  const t = raw == null ? '' : String(raw).trim();
+  if (!t) return { ok: true, budget: null };
+  const n = Number(t);
+  if (!Number.isFinite(n) || !(n > 0)) return { ok: false, why: '预算要填大于 0 的数（空着 = 不限）' };
+  if (n > BUDGET_MAX)
+    return { ok: false, why: '预算最多 ' + BUDGET_MAX.toLocaleString('en-US') + '（多打了几个 0？）' };
+  if (cur !== 'usd' && cur !== 'cad') return { ok: false, why: '币种认不出' };
+  const v = Math.round(n * 100) / 100; // 取到分：0.004 这种取整后是 0，照样拒收（不然写进去的是一个 validate 不收的 0）
+  if (!(v > 0)) return { ok: false, why: '预算要填大于 0 的数（空着 = 不限）' };
+  return { ok: true, budget: { v, cur } };
+}
+
+/** S28-11：设 / 清一套方案的预算。budget = null → 清掉；认不出的预算 / 没有这套方案 → null（调用方说出原因） */
+export function setLayoutBudget(set: LayoutSet, id: string, budget: unknown): LayoutSet | null {
+  if (!layoutById(set, id)) return null;
+  const b = budget === null ? null : cleanBudget(budget);
+  if (budget !== null && !b) return null;
+  return {
+    ...set,
+    list: set.list.map((l) => {
+      if (l.id !== id) return l;
+      const { budget: _old, ...rest } = l;
+      return b ? { ...rest, budget: b } : rest;
+    }),
+  };
+}
+
+export interface LayoutIssue {
+  path: string;
+  message: string;
+}
+
+/** S28f：存档里的 lay 有没有 normalizeLayouts 会改掉 / 丢掉的东西（validate 一侧；与 normalize、layoutsSchema 读同一组常量）。
+    不在场（undefined / null）= 只有缺省一套，合法。 */
+export function validateLayouts(raw: unknown): LayoutIssue[] {
+  const out: LayoutIssue[] = [];
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return [{ path: 'lay', message: '不是对象' }];
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.list) || !o.list.length) return [{ path: 'lay.list', message: '没有方案列表' }];
+  if (o.list.length > MAX_LAYOUTS) out.push({ path: 'lay.list', message: '超过 ' + MAX_LAYOUTS + ' 套' });
+  const seen = new Set<string>();
+  (o.list as unknown[]).forEach((e, i) => {
+    const p = 'lay.list[' + i + ']';
+    if (!e || typeof e !== 'object' || Array.isArray(e)) {
+      out.push({ path: p, message: '不是对象' });
+      return;
+    }
+    const r = e as Record<string, unknown>;
+    if (!isId(r.id)) out.push({ path: p + '.id', message: 'id 认不出' });
+    else if (seen.has(r.id)) out.push({ path: p + '.id', message: 'id 重复' });
+    else seen.add(r.id);
+    if (!cleanName(r.name) || r.name !== cleanName(r.name))
+      out.push({ path: p + '.name', message: '名字空 / 超长 / 首尾有空格' });
+    if (r.budget !== undefined && !cleanBudget(r.budget))
+      out.push({ path: p + '.budget', message: '预算要是 {v: 0–' + BUDGET_MAX + ', cur: usd | cad}' });
+  });
+  if (!isId(o.cur) || !seen.has(o.cur)) out.push({ path: 'lay.cur', message: '当前方案不在列表里' });
+  if (o.other !== undefined && (!o.other || typeof o.other !== 'object' || Array.isArray(o.other)))
+    out.push({ path: 'lay.other', message: '不是对象' });
+  else if (o.other)
+    for (const [k, v] of Object.entries(o.other as Record<string, unknown>))
+      if (!Array.isArray(v)) out.push({ path: 'lay.other.' + k, message: '不是数组' });
+  return out;
+}
+
+/** S28f：lay 的 JSON Schema（与 validateLayouts / cleanBudget 读同一组常量） */
+export function layoutsSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    required: ['cur', 'list'],
+    properties: {
+      v: { const: LAYOUTS_SCHEMA },
+      cur: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' },
+      seq: { type: 'integer', minimum: 2 },
+      list: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_LAYOUTS,
+        items: {
+          type: 'object',
+          required: ['id', 'name'],
+          properties: {
+            id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' },
+            name: { type: 'string', minLength: 1, maxLength: NAME_MAX },
+            budget: {
+              type: 'object',
+              required: ['v', 'cur'],
+              properties: {
+                v: { type: 'number', exclusiveMinimum: 0, maximum: BUDGET_MAX },
+                cur: { enum: BUDGET_CURS.slice() },
+              },
+            },
+          },
+        },
+      },
+      other: { type: 'object', additionalProperties: { type: 'array' } },
+    },
+  };
 }
