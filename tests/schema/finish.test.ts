@@ -382,7 +382,7 @@ describe('自定义目录 / 已摆家具（S28-25 ③）', () => {
     })!;
     expect(e.name).toBe(XSS);
     expect(e.cat).toBe('自定义');
-    expect([e.w, e.d, e.h]).toEqual([1200, 5, 5]);
+    expect([e.w, e.d, e.h]).toEqual([1200, 1, 1]); // S28f-1 复核第 1 轮 R1-04 / F2：存档的下限 = 目录条目的下限 1cm（以前 5cm）
     expect(e.color).toBe('#8a7d6b');
     expect(e.url).toBeUndefined();
     expect(e.img).toBe(null);

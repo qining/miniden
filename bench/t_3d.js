@@ -6111,6 +6111,101 @@ async function run3DTest() {
         );
       }
 
+      /* e8b · S28f-1 复核第 1 轮 R1-06 / ADV1-01：自己加的家具（「做一件我家的同款」= 目录模型、「长得像」= 通用建模、改过尺寸的同款）
+         在 3D 里增删 20 次、改色 20 次，renderer.info.memory.geometries 同样不涨（±2）（以前拷几何时连 userData.shared 一起拷，
+         副本永远不释放：同款每重建一次 +1 份、长得像 13 类每轮 +40） */
+      {
+        const keepCC = state.customCat,
+          keepIt = state.items;
+        const looks = [
+          'sofa',
+          'sofaL',
+          'bed',
+          'tableRect',
+          'tableRound',
+          'desk',
+          'chair',
+          'armchair',
+          'dresser',
+          'bookcase',
+          'tvBench',
+          'coffeeTable',
+          'box',
+        ];
+        const cc = types.slice(0, 8).map((c, i) => ({
+          id: 'custom_e8b_c' + i,
+          cat: c.cat,
+          name: c.name + '（我家的）',
+          w: i === 7 ? Math.round(c.w * 1.15 * 10) / 10 : c.w,
+          d: c.d,
+          h: c.h,
+          color: c.color,
+          kind: c.kind,
+          img: null,
+          model: c.model || c.id,
+          base: { w: c.w, d: c.d, h: c.h },
+        }));
+        looks.forEach((k, i) =>
+          cc.push({
+            id: 'custom_e8b_l' + i,
+            cat: '自定义',
+            name: '长得像 ' + k,
+            w: 150,
+            d: 90,
+            h: 80,
+            color: '#8a7d6b',
+            kind: k,
+            img: null,
+          })
+        );
+        state.customCat = cc;
+        const gridC = () =>
+          cc.map((c, i) => ({
+            uid: uidSeq++,
+            ref: c.id,
+            x: Math.round((CX3 - 9 + (i % 7) * 3) * 4) / 4,
+            y: Math.round((CY3 - 6 + Math.floor(i / 7) * 4) * 4) / 4,
+            rot: 0,
+          }));
+        state.items = gridC();
+        drawFurniture();
+        rend();
+        const H0 = three.renderer.info.memory.geometries;
+        for (let k = 0; k < 20; k++) {
+          state.items = [];
+          drawFurniture();
+          rend();
+          state.items = gridC();
+          drawFurniture();
+          rend();
+        }
+        const H1 = three.renderer.info.memory.geometries;
+        for (let k = 0; k < 20; k++) {
+          for (const it of state.items) it.color = k % 2 ? '#a8553a' : '#3a5aa8';
+          drawFurniture();
+          rend();
+        }
+        const H2 = three.renderer.info.memory.geometries;
+        T(
+          's28f-r1-custom-geometries-flat',
+          state.items.length === cc.length && Math.abs(H1 - H0) <= 2 && Math.abs(H2 - H0) <= 2,
+          cc.length +
+            ' 件自己加的（同款 8 件含 1 件改过宽、长得像 13 类）· 几何：摆好 ' +
+            H0 +
+            ' · 增删 20 次 ' +
+            H1 +
+            ' · 改色 20 次 ' +
+            H2
+        );
+        state.items = [];
+        drawFurniture();
+        rend();
+        state.customCat = keepCC;
+        state.items = keepIt;
+        drawFurniture();
+        rend();
+      }
+
       /* e9 · S28-50：itemSpec 不再每次现拼一遍目录（catalogAll）；2D 拖动中不跑 fitBlockLabels、松手后跑一次；
          3D 拖动中不重画藏着的 2D 平面图、松手后补画 */
       {

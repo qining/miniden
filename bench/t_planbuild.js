@@ -25834,7 +25834,10 @@ async function runPBTest() {
       }
       try {
         /* 72.11 遍历：每个新的数值框（预算、自定义件的宽 / 深 / 高）喂超范围 / 不是数的值 → 走完 onchange，家具存档（内存与存进去的）仍过 validate。
-           vitest（tests/schema/s28f-fields.test.ts）守着这张表与页面上的框一致，并对同一段纯函数逻辑再遍历一次 */
+           vitest（tests/schema/s28f-fields.test.ts）守着这张表与页面上的框一致，并对同一段纯函数逻辑再遍历一次。
+           复核第 1 轮 R1-10：① 喂之前先设好预算（1500）/ 尺寸，每喂一个值都核对设过的值还在（只有「真空着」清掉预算、合法的数照收）——
+           以前没设预算就喂，「打错一个数把预算清掉」照样是绿的；② 不成数的字（abc / NaN / 12abc）脚本赋给数字框会被浏览器洗成 ''，
+           真键盘打出来时是 value = '' 且 validity.badInput = true：喂这几个值时照这个样子模拟（真键盘那一半在 E2E s28f-owned-not-priced） */
         state.items = [];
         state.customCat = [];
         Q('#cfName').value = '遍历用';
@@ -25866,7 +25869,27 @@ async function runPBTest() {
           'NaN',
           '12abc',
         ];
-        const bad72 = [];
+        /* 独立写死的期望（不拿实现的函数算）：预算 —— 空着 = 清掉、4.9 / 1200.1 照收，其余拒收；尺寸 —— cm 下全拒（5–1200cm 以外 / 不是数），
+           英寸下 4.9″ = 12.4cm 照收，其余拒 */
+        const wantBudget72 = { '': null, ' ': null, 4.9: 4.9, 1200.1: 1200.1 };
+        const wantDimFt72 = { 4.9: 12.4 };
+        const budgetV72 = () => (LAYOUTS.layoutById(LAY, LAY.cur).budget || { v: null }).v;
+        const dimK72 = { pW: 'w', pD: 'd', pH: 'h' };
+        const feedTyped72 = async (sel, v) => {
+          const e = Q(sel);
+          e.focus();
+          e.value = v;
+          const typedBad = e.type === 'number' && e.value === '' && String(v).trim() !== '';
+          if (typedBad)
+            Object.defineProperty(e, 'validity', { configurable: true, get: () => ({ badInput: true, valid: false }) });
+          e.dispatchEvent(new Event('input', { bubbles: true }));
+          e.dispatchEvent(new Event('change', { bubbles: true }));
+          e.blur();
+          if (typedBad) delete e.validity;
+          await tick();
+        };
+        const bad72 = [],
+          lost72 = [];
         let fed72 = 0;
         for (const id of Object.keys(S28F_NUM_INPUTS)) {
           for (const u of ['cm', 'ft']) {
@@ -25874,10 +25897,25 @@ async function runPBTest() {
             for (const v of vals72) {
               S28F_NUM_INPUTS[id].pick();
               drawFurniture();
-              await feed72('#' + id, v);
+              if (id === 'plBudgetIn' && budgetV72() !== 1500) await feed72('#plBudgetIn', '1500');
+              const before = id === 'plBudgetIn' ? budgetV72() : itemSpec(iT)[dimK72[id]];
+              await feedTyped72('#' + id, v);
               fed72++;
               const e = archErr72();
               if (e.length) bad72.push('#' + id + '(' + u + ')=' + JSON.stringify(v) + ' → ' + e[0]);
+              const now = id === 'plBudgetIn' ? budgetV72() : itemSpec(iT)[dimK72[id]];
+              const want =
+                id === 'plBudgetIn'
+                  ? v in wantBudget72
+                    ? wantBudget72[v]
+                    : before
+                  : u === 'ft' && v in wantDimFt72
+                    ? wantDimFt72[v]
+                    : before;
+              if (now !== want)
+                lost72.push(
+                  '#' + id + '(' + u + ')=' + JSON.stringify(v) + '：' + before + ' → ' + now + '（应 ' + want + '）'
+                );
             }
           }
         }
@@ -25885,11 +25923,12 @@ async function runPBTest() {
         showPropsTab('insp');
         T(
           'pb-s28f-num-inputs-validate',
-          !bad72.length && fed72 === 4 * 2 * vals72.length && !!iT,
+          !bad72.length && !lost72.length && fed72 === 4 * 2 * vals72.length && !!iT,
           '喂了 ' +
             fed72 +
-            ' 个值（4 个框 × cm / ft）' +
-            (bad72.length ? ' · 不过: ' + bad72.slice(0, 3).join(' | ') : '')
+            ' 个值（4 个框 × cm / ft；预算每次先设 1500）' +
+            (bad72.length ? ' · 不过 validate: ' + bad72.slice(0, 3).join(' | ') : '') +
+            (lost72.length ? ' · 设过的值不对: ' + lost72.slice(0, 4).join(' | ') : '')
         );
       } catch (e) {
         T('pb-s28f-num-inputs-validate', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
@@ -25899,19 +25938,32 @@ async function runPBTest() {
            芯片与以前同一句（没有「还剩」「候选」），清单里没有「已有 / 候选」两节 */
         LAY = LAYOUTS.defaultLayouts();
         state.customCat = [];
+        const uK72 = uidSeq++,
+          uA72 = uidSeq++;
         state.items = [
-          { uid: uidSeq++, ref: kiv.id, x: 3, y: 3, rot: 0 },
-          { uid: uidSeq++, ref: tA.id, x: 6, y: 3, rot: 90 },
+          { uid: uK72, ref: kiv.id, x: 3, y: 3, rot: 0 },
+          { uid: uA72, ref: tA.id, x: 6, y: 3, rot: 90 },
         ];
         selOnly(null);
         drawFurniture();
         save();
         await tick();
-        const want72 = JSON.stringify({ geo: GEO_VERSION, items: state.items, customCat: [], unit: state.unit });
+        /* 复核第 1 轮 R1-10：期望值用写死的两件字面量（以前拿 save 之后的 state.items 现拼：实现往 items 里写了 st:'buy' 期望也跟着带上） */
+        const want72 = JSON.stringify({
+          geo: GEO_VERSION,
+          items: [
+            { uid: uK72, ref: kiv.id, x: 3, y: 3, rot: 0 },
+            { uid: uA72, ref: tA.id, x: 6, y: 3, rot: 90 },
+          ],
+          customCat: [],
+          unit: state.unit,
+        });
+        const noSt72 = JSON.parse(STORE.get(ITEMS_KEY)).items.every((i) => !('st' in i) && !('lay' in i));
         const txt72 = Q('#plRows').textContent;
         T(
           'pb-s28f-old-archive-same',
           STORE.get(ITEMS_KEY) === want72 &&
+            noSt72 &&
             chip72() === '清单 2 件 · 合计约 ' + fmtMoney(kiv.price + tA.price) + ' ›' &&
             txt72.indexOf('已有 ·') < 0 &&
             txt72.indexOf('候选 ·') < 0 &&
@@ -25932,6 +25984,843 @@ async function runPBTest() {
         drawFurniture();
         save();
         if (PLAN_ID !== plan72) switchPlan(plan72, true);
+        await tick();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
+    }
+
+    /* ===== 73. S28f-1 复核第 1 轮（三位审查者的发现，先在修复之前的 4628da8 上红）：
+       「长得像」的分类表、整组换一件带房子自带的灯、同款的保真（光参数 / 缺省离地 / 薄件不夹 / 模型按比例 / 镜子探针 / 改尺寸 3D 跟着变）、
+       缩略图跟着撤销、预算框的错字与撤销、粘贴 / 导入时同 id 不同内容、换一件收起后目录复原与候选排序、同款没人用了回收、
+       「圆桌」宽深不等画椭圆、旧档内嵌件、共享几何不被拷出带 shared 的副本 ===== */
+    {
+      const plan73 = PLAN_ID;
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        if (state.view !== '2d') setView('2d');
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        if (curNow() !== 'usd') setCurrency('usd');
+      } catch (_e) {
+        /* 下面的断言会说清楚 */
+      }
+      await tick();
+      const keepItems73 = JSON.parse(JSON.stringify(state.items));
+      const keepCat73 = JSON.parse(JSON.stringify(state.customCat));
+      const keepLay73 = JSON.parse(JSON.stringify(LAY));
+      const keepRing73 = undoRing.slice(),
+        keepRedo73 = redoRing.slice();
+      const vis73 = (sel) => {
+        const e = Q(sel);
+        return !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
+      };
+      const feed73 = async (sel, v) => {
+        const e = Q(sel);
+        e.focus();
+        e.value = v;
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+        e.blur();
+        await tick();
+      };
+      const byUid73 = (u) => state.items.find((i) => i.uid === u) || {}; // 撤销换掉了整份 state.items：按 uid 重新取
+      const toast73 = () => ((Q('#toast') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      const reset73 = async () => {
+        if (catSwap) swapEnd();
+        LAY = LAYOUTS.defaultLayouts();
+        state.items = [];
+        state.customCat = [];
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        await tick();
+      };
+      /* 表单加一件（真的点「＋ 加一件目录里没有的」那个表单的「添加」） */
+      const formAdd73 = async (name, w, d, h, kind) => {
+        Q('#cfName').value = name;
+        Q('#cfW').value = String(w);
+        Q('#cfD').value = String(d);
+        Q('#cfH').value = String(h);
+        Q('#cfKind').value = kind;
+        Q('#cfAdd').click();
+        await tick();
+        return state.items[state.items.length - 1];
+      };
+      const cardSpecs73 = () => {
+        const all = catalogAll();
+        return [...document.querySelectorAll('#catList .catCard')].map((cd) => {
+          const el = cd.querySelector('[data-thumb]');
+          return { cd, sp: el ? all.find((c) => c.id === el.dataset.thumb) : null };
+        });
+      };
+      const fp73 = floorPts();
+      const CX73 = (Math.min(...fp73.map((p) => p[0])) + Math.max(...fp73.map((p) => p[0]))) / 2,
+        CY73 = (Math.min(...fp73.map((p) => p[1])) + Math.max(...fp73.map((p) => p[1]))) / 2;
+      const priced73 = (c) => c && !isBuiltIn(c) && c.price > 0 && !c.sourcePack;
+      /* 3D 读数：组放回原点、不转（只比形状） */
+      const g3d73 = (sp, extra) => {
+        const g = furn3D(Object.assign({ uid: -73, ref: sp.id, x: 0, y: 0, rot: 0 }, extra || {}), sp);
+        g.position.set(0, 0, 0);
+        g.rotation.set(0, 0, 0);
+        g.updateMatrixWorld(true);
+        return g;
+      };
+      const bb73 = (g) => new THREE.Box3().setFromObject(g, true);
+      const lights73 = (g) => {
+        const out = [];
+        g.traverse((o) => {
+          if (!o.isLight) return;
+          const p = o.getWorldPosition(new THREE.Vector3());
+          out.push({ t: o.type, i: o.intensity, c: o.color.getHexString(), y: p.y, x: p.x, z: p.z });
+        });
+        return out.sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z);
+      };
+      const mirrors73 = (g) => {
+        const out = [];
+        g.traverse((o) => {
+          if (!o.isMesh || !o.userData.mirrorFurn) return;
+          const p = o.getWorldPosition(new THREE.Vector3()),
+            d = o.getWorldDirection(new THREE.Vector3());
+          out.push([p.x, p.y, p.z, d.x, d.y, d.z]);
+        });
+        return out;
+      };
+      const vtx73 = (g) => {
+        let n = 0;
+        g.traverse((o) => {
+          if (o.isMesh && o.geometry && o.geometry.attributes.position) n += o.geometry.attributes.position.count;
+        });
+        return n;
+      };
+      try {
+        await reset73();
+      } catch (e) {
+        T('pb-s28f-r1-setup', false, 'EXC ' + e.message);
+      }
+
+      try {
+        /* 73.1 R1-01 / ADV1-02：「长得像」第三列（换一件时当成哪个分类）必须是目录里真有这一类家具的那个分类；
+           自己加的「电视柜」换一件 → 只看「收纳 / 搁架」、候选里有电视柜（以前归到「电视 / 家电」，只剩壁挂电视） */
+        const badMap = LOOKALIKE.filter(
+          (l) => l[2] && !CATALOG.some((c) => c.cat === l[2] && c.kind === l[0] && !isBuiltIn(c))
+        );
+        const iTv = await formAdd73('我家的电视柜', 160, 42, 55, 'tvBench');
+        selOnly(iTv.uid);
+        drawFurniture();
+        updateProps();
+        Q('#pSwap').click();
+        await tick();
+        const cs = cardSpecs73();
+        const catOk =
+          !!catSwap &&
+          catSwap.cat === '收纳 / 搁架' &&
+          cs.length > 0 &&
+          cs.every((x) => x.sp && x.sp.cat === '收纳 / 搁架');
+        const nTvb = cs.filter((x) => x.sp && x.sp.kind === 'tvBench').length;
+        const first = cs[0] && cs[0].sp;
+        key('Escape', document.body);
+        await tick();
+        T(
+          'pb-s28f-r1-lookalike-cat',
+          !badMap.length && catOk && nTvb > 0 && !!first && first.kind === 'tvBench' && !catSwap,
+          '对不上的映射 ' +
+            (badMap.map((l) => l[0] + '→' + l[2]).join('、') || '无') +
+            ' · 换一件的分类「' +
+            (catSwap ? catSwap.cat : cs.length ? cs[0].sp && cs[0].sp.cat : '?') +
+            '」' +
+            cs.length +
+            ' 张卡、其中电视柜 ' +
+            nTvb +
+            ' 张 · 第一张 ' +
+            (first ? first.name + '（' + first.kind + '）' : '无')
+        );
+      } catch (e) {
+        T('pb-s28f-r1-lookalike-cat', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.2 R1-02：多选里带一盏房子自带的灯，整组「换一件…」照样进入（灯不换、提示条说清楚）；点卡片 = 只换那把椅子、一步撤销；
+           组里只有灯 → 整组按钮不出 */
+        await reset73();
+        const chairs = CATALOG.filter((c) => priced73(c) && c.cat === '餐椅 / 吧凳').sort(
+          (a, b) => b.w * b.d - a.w * a.d
+        );
+        let big = null,
+          to = null;
+        for (const b of chairs) {
+          const t2 = chairs.find((c) => c.id !== b.id && c.w <= b.w && c.d <= b.d);
+          if (t2) {
+            big = b;
+            to = t2;
+            break;
+          }
+        }
+        const lamp = CATALOG.find((c) => isBuiltIn(c));
+        const uC = uidSeq++,
+          uL = uidSeq++,
+          uL2 = uidSeq++;
+        state.items.push({ uid: uC, ref: big.id, x: CX73 - 1.5, y: CY73, rot: 0 });
+        state.items.push({ uid: uL, ref: lamp.id, x: CX73 + 1.5, y: CY73, rot: 0 });
+        state.items.push({ uid: uL2, ref: lamp.id, x: CX73 + 3.5, y: CY73, rot: 0 });
+        selSetMany([uC, uL], uC);
+        drawFurniture();
+        updateProps();
+        await tick();
+        const btnVis = vis73('#pgSwap');
+        Q('#pgSwap').click();
+        await tick();
+        const on = !!catSwap && catSwap.uids.length === 1 && catSwap.uids[0] === uC && vis73('#catSwapBar');
+        const barTxt = (Q('#catSwapBar') || {}).textContent || '';
+        const r0 = undoRing.length;
+        const card = cardSpecs73().find((x) => x.sp && x.sp.id === to.id);
+        if (card) card.cd.click();
+        await tick();
+        const swapped =
+          byUid73(uC).ref === to.id && byUid73(uL).ref === lamp.id && undoRing.length === r0 + 1 && !catSwap;
+        undoStep();
+        await tick();
+        const back = byUid73(uC).ref === big.id;
+        selSetMany([uL, uL2], uL);
+        drawFurniture();
+        updateProps();
+        await tick();
+        const onlyLights = !vis73('#pgSwap');
+        T(
+          'pb-s28f-r1-group-swap-with-light',
+          btnVis && on && /灯/.test(barTxt) && !!card && swapped && back && onlyLights,
+          '整组按钮可见=' +
+            btnVis +
+            ' · 点了进入换一件（只换椅子）=' +
+            on +
+            ' · 提示条「' +
+            barTxt.slice(0, 80) +
+            '」· 点卡片只换椅子、灯不动、一步=' +
+            swapped +
+            ' · 撤销回原款=' +
+            back +
+            ' · 组里只有灯时按钮不出=' +
+            onlyLights
+        );
+        selOnly(null);
+      } catch (e) {
+        T('pb-s28f-r1-group-swap-with-light', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.3 R1-03 / R1-04 / R1-05 / F2 / ADV1-04 / ADV1-06：目录里每一件（不是房子自带的灯）真点「做一件我家的同款」的那个函数（makeOwnCopy）：
+           同款的宽深高 = 原件（不夹到 5cm）、lum / cct / dimmable / z 照原件；3D 外包框、顶点数、光源（强度 / 颜色 / 位置）、
+           镜面（位置 / 朝向）都与原件一样（尺寸没改 = 与原件逐顶点相同） */
+        await reset73();
+        const cands = CATALOG.filter((c) => !isBuiltIn(c));
+        const bad = { dims: [], fields: [], bbox: [], vtx: [], light: [], mirror: [], none: [] };
+        let nLamp = 0,
+          nMir = 0;
+        const near = (a, b, tol) => Math.abs(a - b) <= tol;
+        for (const c of cands) {
+          state.customCat = [];
+          const it = { uid: uidSeq++, ref: c.id, x: CX73, y: CY73, rot: 0 };
+          state.items = [it];
+          const cp = makeOwnCopy(it);
+          if (!cp) {
+            bad.none.push(c.id);
+            continue;
+          }
+          if (!(cp.w === c.w && cp.d === c.d && cp.h === c.h))
+            bad.dims.push(c.id + ' ' + [c.w, c.d, c.h].join('×') + '→' + [cp.w, cp.d, cp.h].join('×'));
+          for (const k of ['lum', 'cct', 'dimmable', 'z'])
+            if (c[k] !== undefined && cp[k] !== c[k]) bad.fields.push(c.id + '.' + k + ' ' + c[k] + '→' + cp[k]);
+          const g0 = g3d73(c),
+            g1 = g3d73(cp);
+          const b0 = bb73(g0),
+            b1 = bb73(g1);
+          const s0 = b0.getSize(new THREE.Vector3()),
+            s1 = b1.getSize(new THREE.Vector3());
+          const c0 = b0.getCenter(new THREE.Vector3()),
+            c1 = b1.getCenter(new THREE.Vector3());
+          if (!(
+            near(s0.x, s1.x, 0.003) &&
+            near(s0.y, s1.y, 0.003) &&
+            near(s0.z, s1.z, 0.003) &&
+            c0.distanceTo(c1) < 0.003
+          ))
+            bad.bbox.push(
+              c.id +
+                ' ' +
+                [s0.x, s0.y, s0.z].map((v) => (v * 30.48).toFixed(1)).join('×') +
+                '→' +
+                [s1.x, s1.y, s1.z].map((v) => (v * 30.48).toFixed(1)).join('×')
+            );
+          if (vtx73(g0) !== vtx73(g1)) bad.vtx.push(c.id + ' ' + vtx73(g0) + '→' + vtx73(g1));
+          const l0 = lights73(g0),
+            l1 = lights73(g1);
+          if (l0.length) nLamp++;
+          if (
+            l0.length !== l1.length ||
+            l0.some(
+              (a, i) =>
+                a.t !== l1[i].t ||
+                !near(a.i, l1[i].i, 1e-6 + a.i * 1e-6) ||
+                a.c !== l1[i].c ||
+                !near(a.y, l1[i].y, 0.003) ||
+                !near(a.x, l1[i].x, 0.003) ||
+                !near(a.z, l1[i].z, 0.003)
+            )
+          )
+            bad.light.push(
+              c.id +
+                ' ' +
+                l0.map((a) => a.i.toFixed(1) + '#' + a.c).join(',') +
+                '→' +
+                l1.map((a) => a.i.toFixed(1) + '#' + a.c).join(',')
+            );
+          const m0 = mirrors73(g0),
+            m1 = mirrors73(g1);
+          if (m0.length) nMir++;
+          if (m0.length !== m1.length || m0.some((a, i) => a.some((v, k) => !near(v, m1[i][k], 0.003))))
+            bad.mirror.push(
+              c.id +
+                ' ' +
+                m0.map((a) => a.map((v) => v.toFixed(2)).join(',')).join(';') +
+                '→' +
+                m1.map((a) => a.map((v) => v.toFixed(2)).join(',')).join(';')
+            );
+          disposeOwned(g0);
+          disposeOwned(g1);
+        }
+        undoRing.length = 0;
+        undoRing.push(...keepRing73);
+        redoRing.length = 0;
+        redoRing.push(...keepRedo73);
+        /* 可调光的落地灯：同款的检视面板照样有「色温 / 亮度」两行 */
+        state.customCat = [];
+        const dimLamp = CATALOG.find((c) => !isBuiltIn(c) && c.dimmable && c.lum);
+        const itL = { uid: uidSeq++, ref: dimLamp.id, x: CX73, y: CY73, rot: 0 };
+        state.items = [itL];
+        selOnly(itL.uid);
+        const cpL = makeOwnCopy(itL);
+        updateProps();
+        await tick();
+        const lightRow =
+          vis73('#pLightRow') &&
+          /lm/.test(Q('#pDimv').textContent) &&
+          Q('#pDimv').textContent.indexOf(String(dimLamp.lum)) >= 0;
+        const nBad = Object.values(bad).reduce((s, a) => s + a.length, 0);
+        T(
+          'pb-s28f-r1-own-copy-faithful',
+          nBad === 0 && cands.length > 200 && nLamp > 0 && nMir > 0 && !!cpL && lightRow,
+          cands.length +
+            ' 件（带光源 ' +
+            nLamp +
+            '、带镜面 ' +
+            nMir +
+            '）· 尺寸被改 ' +
+            bad.dims.length +
+            (bad.dims.length ? '（' + bad.dims.slice(0, 3).join('，') + '）' : '') +
+            ' · 光参数 / 离地没带上 ' +
+            bad.fields.length +
+            (bad.fields.length ? '（' + bad.fields.slice(0, 3).join('，') + '）' : '') +
+            ' · 外包框不同 ' +
+            bad.bbox.length +
+            (bad.bbox.length ? '（' + bad.bbox.slice(0, 3).join('，') + '）' : '') +
+            ' · 顶点数不同 ' +
+            bad.vtx.length +
+            ' · 光源不同 ' +
+            bad.light.length +
+            (bad.light.length ? '（' + bad.light.slice(0, 2).join('，') + '）' : '') +
+            ' · 镜面不同 ' +
+            bad.mirror.length +
+            (bad.mirror.length ? '（' + bad.mirror.slice(0, 1).join('，') + '）' : '') +
+            ' · 没做成 ' +
+            bad.none.length +
+            ' · ' +
+            (dimLamp && dimLamp.name) +
+            ' 同款的色温 / 亮度两行=' +
+            lightRow +
+            '（' +
+            Q('#pDimv').textContent +
+            '）'
+        );
+      } catch (e) {
+        T('pb-s28f-r1-own-copy-faithful', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.4 F1 / ADV1-05：同款改了尺寸，3D 按「填的 ÷ 原件」跟着缩放 —— 沙发加宽 20%、落地灯降低 30%（灯头的光源一起往下挪）；
+           检视面板 / 2D 用的就是填的尺寸 */
+        await reset73();
+        const kiv = CATALOG.find((c) => priced73(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅');
+        const lampC = CATALOG.find((c) => {
+          if (isBuiltIn(c) || c.kind !== 'lamp' || !c.model) return false;
+          const g = g3d73(c),
+            n = lights73(g).length;
+          disposeOwned(g);
+          return n > 0;
+        });
+        const res = [];
+        for (const [src, k, f] of [
+          [kiv, 'w', 1.2],
+          [lampC, 'h', 0.7],
+        ]) {
+          state.customCat = [];
+          const it = { uid: uidSeq++, ref: src.id, x: CX73, y: CY73, rot: 0 };
+          state.items = [it];
+          selOnly(it.uid);
+          const cp = makeOwnCopy(it);
+          updateProps();
+          await tick();
+          const want = Math.round(src[k] * f * 10) / 10;
+          await feed73({ w: '#pW', d: '#pD', h: '#pH' }[k], String(want));
+          const g0 = g3d73(src),
+            g1 = g3d73(cp);
+          const s0 = bb73(g0).getSize(new THREE.Vector3()),
+            s1 = bb73(g1).getSize(new THREE.Vector3());
+          const ax = { w: 'x', h: 'y', d: 'z' }[k],
+            r = want / src[k];
+          const sizeOk =
+            cp[k] === want &&
+            Math.abs(s1[ax] - s0[ax] * r) <= s0[ax] * r * 0.01 &&
+            ['x', 'y', 'z'].filter((a) => a !== ax).every((a) => Math.abs(s1[a] - s0[a]) <= s0[a] * 0.01);
+          const L0 = lights73(g0),
+            L1 = lights73(g1);
+          const lightOk =
+            L0.length === L1.length &&
+            L0.every((a, i) => Math.abs(L1[i].y - a.y * (k === 'h' ? r : 1)) < 0.01 && Math.abs(L1[i].i - a.i) < 1e-6);
+          res.push({ name: src.name, k, want, sizeOk, lightOk, s0: s0[ax] * 30.48, s1: s1[ax] * 30.48, nL: L0.length });
+          disposeOwned(g0);
+          disposeOwned(g1);
+        }
+        T(
+          'pb-s28f-r1-own-copy-resize-3d',
+          res.length === 2 && res.every((x) => x.sizeOk && x.lightOk) && res[1].nL > 0,
+          res
+            .map(
+              (x) =>
+                x.name +
+                ' 改 ' +
+                x.k +
+                '=' +
+                x.want +
+                '：3D ' +
+                x.s0.toFixed(1) +
+                '→' +
+                x.s1.toFixed(1) +
+                ' cm（按比例=' +
+                x.sizeOk +
+                '）· 光源 ' +
+                x.nL +
+                ' 个跟着挪=' +
+                x.lightOk
+            )
+            .join(' ｜ ')
+        );
+      } catch (e) {
+        T('pb-s28f-r1-own-copy-resize-3d', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.5 R1-07 / ADV1-07：自定义件的目录缩略图按内容记：「长得像」沙发 → 换成床 → 撤销，卡片回到沙发的样子（以前按 id 记、停在床） */
+        await reset73();
+        const iS = await formAdd73('我家的旧沙发', 210, 92, 85, 'sofa');
+        selOnly(iS.uid);
+        updateProps();
+        const urlSofa = furnThumb(itemSpec(iS));
+        Q('#pKind').value = 'bed';
+        Q('#pKind').dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const isBed = itemSpec(byUid73(iS.uid)).kind === 'bed';
+        const urlBed = furnThumb(itemSpec(byUid73(iS.uid)));
+        undoStep();
+        await tick();
+        const sp2 = itemSpec(byUid73(iS.uid));
+        const urlBack = furnThumb(sp2);
+        T(
+          'pb-s28f-r1-thumb-undo',
+          isBed && sp2.kind === 'sofa' && !!urlSofa && !!urlBed && urlSofa !== urlBed && urlBack === urlSofa,
+          '换成床=' +
+            isBed +
+            ' · 撤销后 kind=' +
+            sp2.kind +
+            ' · 缩略图 = 沙发那张=' +
+            (urlBack === urlSofa) +
+            '（= 床那张=' +
+            (urlBack === urlBed) +
+            '）'
+        );
+      } catch (e) {
+        T('pb-s28f-r1-thumb-undo', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.6 R1-08 / F3：预算框里打了个不成数的错字（「1500-」：浏览器判 badInput、value = ''）回车 = 拒收（预算还在、不占一步撤销）；
+           只有框真的空着才是「不限」。ADV1-09：焦点停在预算框里按 Ctrl+Z，框里跟着显示撤销后的预算 */
+        await reset73();
+        showPropsTab('list');
+        await feed73('#plBudgetIn', '1500');
+        const set1500 = (LAYOUTS.layoutById(LAY, LAY.cur).budget || {}).v === 1500;
+        const inp = Q('#plBudgetIn');
+        const r0 = undoRing.length;
+        Object.defineProperty(inp, 'validity', { configurable: true, get: () => ({ badInput: true, valid: false }) });
+        inp.focus();
+        inp.value = '';
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        inp.blur();
+        delete inp.validity;
+        await tick();
+        const kept =
+          (LAYOUTS.layoutById(LAY, LAY.cur).budget || {}).v === 1500 && undoRing.length === r0 && inp.value === '1500';
+        const t1 = toast73();
+        /* 真的空着 = 不限（对照组） */
+        await feed73('#plBudgetIn', '');
+        const cleared = !LAYOUTS.layoutById(LAY, LAY.cur).budget;
+        /* 焦点在框里按 Ctrl+Z（不打字）：撤掉「清空」→ 预算回到 1500，框里也是 1500 */
+        inp.focus();
+        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+        await tick();
+        const undone = (LAYOUTS.layoutById(LAY, LAY.cur).budget || {}).v === 1500;
+        const boxShows = inp.value;
+        inp.blur();
+        T(
+          'pb-s28f-r1-budget-typo-and-undo',
+          set1500 && kept && /不是|认不出|数/.test(t1) && cleared && undone && boxShows === '1500',
+          '设 1500=' +
+            set1500 +
+            ' · 错字回车后预算还在、不占步、框回到 1500=' +
+            kept +
+            '（toast「' +
+            t1.slice(0, 40) +
+            '」）· 真空着 = 不限=' +
+            cleared +
+            ' · 焦点在框里 Ctrl+Z → 预算 ' +
+            JSON.stringify(LAYOUTS.layoutById(LAY, LAY.cur).budget || null) +
+            '、框里「' +
+            boxShows +
+            '」'
+        );
+        showPropsTab('insp');
+      } catch (e) {
+        T('pb-s28f-r1-budget-typo-and-undo', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.7 R1-09：自定义条目现在能改尺寸了 —— 剪贴板里那一款与这份户型里同 id 的那一款内容不同时，粘上的按剪贴板里的另存一款（换新 id）、
+           toast 说清；导入方案（新建一套 / 替换当前这套）同理：别的方案还在用的那一款不被文件里的同 id 条目改掉 */
+        await reset73();
+        const iB = await formAdd73('我家的书架', 210, 40, 200, 'bookcase');
+        const idB = iB.ref;
+        selOnly(iB.uid);
+        updateProps();
+        clipCopy([iB]);
+        await feed73('#pW', '230');
+        const w230 = itemSpec(byUid73(iB.uid)).w === 230;
+        /* 真按 Ctrl+V（焦点不在输入框里）：走键盘处理器，toast 是它写的 */
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', ctrlKey: true, bubbles: true, cancelable: true })
+        );
+        await tick();
+        const tPaste = toast73();
+        const pasted = state.items[state.items.length - 1];
+        const wPasted = pasted && itemSpec(pasted) ? itemSpec(pasted).w : null,
+          wOrig = itemSpec(byUid73(iB.uid)).w;
+        const pasteOk =
+          !!pasted &&
+          pasted.uid !== iB.uid &&
+          wPasted === 210 &&
+          wOrig === 230 &&
+          pasted.ref !== idB &&
+          state.customCat.filter((c) => c.id === idB).length === 1 &&
+          /另存/.test(tPaste);
+        /* 导入方案：当前这套非空 → 新建一套；文件里 idB 宽 250 → 新的那套里那件宽 250，这一套的那件照旧 230 */
+        const file = {
+          name: '书架换宽',
+          items: [{ uid: 1, ref: idB, x: CX73, y: CY73, rot: 0 }],
+          customCat: [
+            Object.assign(
+              {},
+              state.customCat.find((c) => c.id === idB),
+              { w: 250 }
+            ),
+          ],
+        };
+        const nL = LAY.list.length,
+          firstId = LAY.cur;
+        const dt = new DataTransfer();
+        dt.items.add(new File([JSON.stringify(file)], '方案-书架.json', { type: 'application/json' }));
+        const fi = Q('#fileJson');
+        fi.files = dt.files;
+        fi.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let k = 0; k < 20 && LAY.list.length === nL; k++) await tick();
+        const newIt = state.items[0];
+        const otherItems = LAY.other[firstId] || [];
+        const firstB = otherItems.find((i) => i.uid === iB.uid);
+        const importOk =
+          LAY.list.length === nL + 1 &&
+          !!newIt &&
+          itemSpec(newIt).w === 250 &&
+          !!firstB &&
+          firstB.ref === idB &&
+          state.customCat.find((c) => c.id === idB).w === 230;
+        T(
+          'pb-s28f-r1-paste-import-diverged',
+          w230 && pasteOk && importOk,
+          '改宽后=' +
+            w230 +
+            ' · 粘上的那件宽 ' +
+            wPasted +
+            '（原来那件 ' +
+            wOrig +
+            '，另存一款=' +
+            (!!pasted && pasted.ref !== idB) +
+            '）· 粘贴的 toast「' +
+            tPaste.slice(0, 90) +
+            '」· 导入成新方案的那件宽 ' +
+            (newIt && itemSpec(newIt) ? itemSpec(newIt).w : '?') +
+            '、第一套那件仍用原来那一款=' +
+            (!!firstB && firstB.ref === idB)
+        );
+      } catch (e) {
+        T('pb-s28f-r1-paste-import-diverged', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.8 F4：「换一件」收起后目录复原 —— 尺寸筛选那一行开始前是收着的就收回去、左栏开始前是收起的就收回去；
+           F5：候选按「同一类（kind）在前、尺寸与原件接近的在前」排（三人沙发换一件，第一张是沙发、不是单椅） */
+        await reset73();
+        const sofa = CATALOG.filter((c) => priced73(c) && c.cat === '沙发 / 单椅' && c.kind === 'sofa').sort(
+          (a, b) => b.w - a.w
+        )[0];
+        const box = Q('#catSize');
+        box.style.display = 'none';
+        Q('#catFilterBtn').setAttribute('aria-expanded', 'false');
+        setPanel('cat', true);
+        const u = uidSeq++;
+        state.items.push({ uid: u, ref: sofa.id, x: CX73, y: CY73, rot: 0 });
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+        Q('#pSwap').click();
+        await tick();
+        const opened = !!catSwap && !panelState().catHid && box.style.display !== 'none';
+        const csAll = cardSpecs73().filter((x) => x.sp);
+        const lastIsSelf = csAll.length > 0 && csAll[csAll.length - 1].sp.id === sofa.id; // 选中的就是这一款：排最后
+        const cs = csAll.filter((x) => x.sp.id !== sofa.id);
+        const kinds = cs.map((x) => x.sp.kind);
+        const firstOther = kinds.findIndex((k) => k !== sofa.kind);
+        const sameFirst =
+          kinds.length > 0 &&
+          kinds[0] === sofa.kind &&
+          (firstOther < 0 || kinds.slice(firstOther).every((k) => k !== sofa.kind));
+        const dist = (sp) => Math.abs(sp.w - sofa.w) + Math.abs(sp.d - sofa.d);
+        const same = cs.filter((x) => x.sp.kind === sofa.kind).map((x) => dist(x.sp));
+        const closeFirst = same.every((d, i) => i === 0 || d >= same[i - 1] - 1e-9);
+        key('Escape', document.body);
+        await tick();
+        const restored = !catSwap && box.style.display === 'none' && panelState().catHid === true && selected === u;
+        setPanel('cat', false);
+        await tick();
+        T(
+          'pb-s28f-r1-swap-restore-and-order',
+          opened && restored && sameFirst && closeFirst && lastIsSelf,
+          '进入时左栏展开、筛选行出来=' +
+            opened +
+            ' · Esc 后筛选行收回、左栏收回、选择还在=' +
+            restored +
+            ' · 候选 ' +
+            cs.length +
+            ' 张：前几张 ' +
+            kinds.slice(0, 6).join('/') +
+            '（同一类在前=' +
+            sameFirst +
+            '、尺寸接近的在前=' +
+            closeFirst +
+            '、它自己排最后=' +
+            lastIsSelf +
+            '）'
+        );
+        selOnly(null);
+      } catch (e) {
+        T('pb-s28f-r1-swap-restore-and-order', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.9 F6：同款没有任何方案在用了（删掉 / 换掉那件）就从目录里回收（撤销找得回来）；表单加的自定义件照旧留着 */
+        await reset73();
+        const kiv = CATALOG.find((c) => priced73(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅');
+        const u = uidSeq++;
+        state.items.push({ uid: u, ref: kiv.id, x: CX73, y: CY73, rot: 0 });
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+        Q('#pOwnCopy').click();
+        await tick();
+        const cpId = byUid73(u).ref;
+        const made = cpId !== kiv.id && state.customCat.some((c) => c.id === cpId);
+        const iF = await formAdd73('表单加的柜子', 120, 40, 200, 'dresser');
+        const idF = iF.ref;
+        selOnly(u);
+        updateProps();
+        Q('#pDel').click();
+        await tick();
+        selOnly(iF.uid);
+        updateProps();
+        Q('#pDel').click();
+        await tick();
+        const arch = JSON.parse(STORE.get(ITEMS_KEY));
+        const gone =
+          !state.customCat.some((c) => c.id === cpId) &&
+          !arch.customCat.some((c) => c.id === cpId) &&
+          !document.querySelector('#catList [data-thumb="' + cpId + '"]');
+        const formKept = state.customCat.some((c) => c.id === idF);
+        undoStep();
+        await tick();
+        undoStep();
+        await tick();
+        const back = byUid73(u).ref === cpId && state.customCat.some((c) => c.id === cpId);
+        T(
+          'pb-s28f-r1-own-copy-gc',
+          made && gone && formKept && back,
+          '做成同款=' +
+            made +
+            ' · 删掉那件后同款条目回收（内存 / 存档 / 目录卡片）=' +
+            gone +
+            ' · 表单加的照旧留着=' +
+            formKept +
+            ' · 撤销两步回来=' +
+            back
+        );
+      } catch (e) {
+        T('pb-s28f-r1-own-copy-gc', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.10 ADV1-03：「长得像 = 圆桌」宽 ≠ 深时 2D 画椭圆（rx = 宽 / 2、ry = 深 / 2），不画直径 = 宽的圆；碰撞框 = 宽 × 深 */
+        await reset73();
+        const iR = await formAdd73('我家的椭圆桌', 160, 90, 75, 'tableRound');
+        const sp = itemSpec(iR);
+        const sh = furnShape({ uid: -74, x: 0, y: 0, rot: 0 }, sp);
+        const el = sh.querySelector('ellipse');
+        const rx = el ? +el.getAttribute('rx') : 0,
+          ry = el ? +el.getAttribute('ry') : 0;
+        const wantX = (cm2ft(160) * S) / 2,
+          wantY = (cm2ft(90) * S) / 2;
+        const bigCircle = [...sh.querySelectorAll('circle')].some((c) => +c.getAttribute('r') > wantY + 0.5);
+        const oc = obbCorners({ x: 0, y: 0, rot: 0 }, sp);
+        const ocOk =
+          Math.abs(Math.max(...oc.map((p) => p[0])) - cm2ft(80)) < 1e-6 &&
+          Math.abs(Math.max(...oc.map((p) => p[1])) - cm2ft(45)) < 1e-6;
+        /* 对照组：宽 = 深 的目录圆桌照旧画圆 */
+        const dk = CATALOG.find((c) => c.kind === 'tableRound' && c.w === c.d);
+        const dkSh = furnShape({ uid: -75, x: 0, y: 0, rot: 0 }, dk);
+        const dkCircle = !!dkSh.querySelector('circle') && !dkSh.querySelector('ellipse');
+        T(
+          'pb-s28f-r1-round-table-ellipse',
+          !!el && Math.abs(rx - wantX) < 0.01 && Math.abs(ry - wantY) < 0.01 && !bigCircle && ocOk && dkCircle,
+          '椭圆 rx ' +
+            rx.toFixed(2) +
+            ' / ry ' +
+            ry.toFixed(2) +
+            '（应 ' +
+            wantX.toFixed(2) +
+            ' / ' +
+            wantY.toFixed(2) +
+            '）· 直径 = 宽的圆=' +
+            bigCircle +
+            ' · 碰撞框 160×90=' +
+            ocOk +
+            ' · 目录圆桌照旧画圆=' +
+            dkCircle
+        );
+      } catch (e) {
+        T('pb-s28f-r1-round-table-ellipse', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.11 ADV1-10：旧档里内嵌的自定义件（只有 custom、没有 ref）也是「自己加的」：尺寸框能改（一步撤销），不出「做一件我家的同款」 */
+        await reset73();
+        const u = uidSeq++;
+        state.items.push({
+          uid: u,
+          custom: { name: '旧盒子', w: 120, d: 60, h: 75, color: '#888888', cat: '自定义', kind: 'box', img: null },
+          x: CX73,
+          y: CY73,
+          rot: 0,
+        });
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+        const editable = vis73('#pDimsEdit') && !vis73('#pDims') && !vis73('#pOwnCopy');
+        const r0 = undoRing.length;
+        await feed73('#pW', '150');
+        const w150 = byUid73(u).custom && byUid73(u).custom.w === 150 && undoRing.length === r0 + 1;
+        undoStep();
+        await tick();
+        const w120 = byUid73(u).custom && byUid73(u).custom.w === 120;
+        T(
+          'pb-s28f-r1-inline-custom',
+          editable && w150 && w120,
+          '尺寸框可改、没有「同款」=' + editable + ' · 改宽 150（一步）=' + w150 + ' · 撤销回 120=' + w120
+        );
+      } catch (e) {
+        T('pb-s28f-r1-inline-custom', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 73.12 R1-06 / ADV1-01：自己加的家具（同款 / 长得像）的 3D 组里，带 shared 标记的几何只能是圆角盒缓存里的那几个对象本身
+           （以前拷几何时连 userData 一起拷 —— 副本也带 shared，丢弃时 disposeOwned 跳过它 = 每重建一次漏一份显存） */
+        await reset73();
+        const cache = new Set(Object.values(_rboxCache));
+        const kiv = CATALOG.find((c) => priced73(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅');
+        const it = { uid: uidSeq++, ref: kiv.id, x: CX73, y: CY73, rot: 0 };
+        state.items = [it];
+        const cp = makeOwnCopy(it);
+        const iS = await formAdd73('长得像的沙发', 210, 92, 85, 'sofa');
+        const bad = [];
+        let nShared = 0;
+        for (const sp of [kiv, cp, itemSpec(iS)]) {
+          const g = g3d73(sp);
+          g.traverse((o) => {
+            const geo = o.geometry;
+            if (!geo || !geo.userData || !geo.userData.shared) return;
+            nShared++;
+            if (!cache.has(geo)) bad.push(sp.name);
+          });
+          disposeOwned(g);
+        }
+        const stillShared = [...cache].every((g) => g.userData.shared === true);
+        T(
+          'pb-s28f-r1-no-shared-clones',
+          !bad.length && nShared > 0 && stillShared,
+          '带 shared 的几何 ' +
+            nShared +
+            ' 个，不是缓存对象本身的 ' +
+            bad.length +
+            (bad.length ? '（' + [...new Set(bad)].join('、') + '）' : '') +
+            ' · 缓存仍都带标记=' +
+            stillShared
+        );
+      } catch (e) {
+        T('pb-s28f-r1-no-shared-clones', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        if (catSwap) swapEnd();
+        setPanel('cat', false);
+        state.unit = 'cm';
+        LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay73) || undefined);
+        state.items = keepItems73;
+        state.customCat = keepCat73;
+        undoRing.length = 0;
+        undoRing.push(...keepRing73);
+        redoRing.length = 0;
+        redoRing.push(...keepRedo73);
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        if (PLAN_ID !== plan73) switchPlan(plan73, true);
         await tick();
       } catch (_e) {
         /* 收尾失败不影响结果 */

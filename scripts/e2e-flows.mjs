@@ -3614,7 +3614,7 @@ export const FLOWS = [
   {
     name: 's28f-owned-not-priced',
     title:
-      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有',
+      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有',
     run: async (t) => {
       /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
       const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
@@ -3711,6 +3711,35 @@ export const FLOWS = [
       const want = (left < 0 ? '超出 ' : '还剩 ') + (await t.eval(`fmtMoney(${Math.abs(left)})`));
       t.assert('s28f-e2e-budget-chip', (await chip()).indexOf(want) >= 0, `芯片「${await chip()}」（应含「${want}」）`);
       await t.shot('s28f-budget-list');
+
+      /* 复核第 1 轮 R1-08 / F3：数字框里打一个不成数的错字（浏览器判 badInput、value = ''）回车 = 拒收 —— 以前当成「清空 = 不限」把预算清掉 */
+      await t.step('真键盘在预算框里打错字「1500-」+ 回车 → 拒收：预算还是 1500、芯片不变、不占一步撤销');
+      const ring0 = await t.eval('undoRing.length');
+      /* 像人那样改：真点进框里、全选（不先用脚本清空 —— 脚本赋值会把 change 的比较基准一起改掉）、真打字 */
+      {
+        const r = await t.rectOf('#plBudgetIn');
+        await t.click({ x: r.x, y: r.y });
+        await t.eval(`(document.querySelector('#plBudgetIn').select(), true)`);
+        await t.cdp('Input.insertText', { text: '1500-' });
+      }
+      const typed = await t.eval(
+        `(()=>{const e=document.querySelector('#plBudgetIn');return {v:e.value, bad:!!(e.validity&&e.validity.badInput)};})()`
+      );
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`document.activeElement!==document.querySelector('#plBudgetIn')`, 3000, '回车后提交');
+      const typo = await t.eval(
+        `({b:(LAYOUTS.layoutById(LAY,LAY.cur).budget||null), ring:undoRing.length, box:document.querySelector('#plBudgetIn').value, toast:((document.querySelector('#toast')||{}).textContent||'').trim()})`
+      );
+      t.assert(
+        's28f-e2e-budget-typo-rejected',
+        typed.bad &&
+          !!typo.b &&
+          typo.b.v === 1500 &&
+          typo.ring === ring0 &&
+          typo.box === '1500' &&
+          (await chip()).indexOf(want) >= 0,
+        `打完框里 value=${JSON.stringify(typed.v)} badInput=${typed.bad} → 回车后预算 ${JSON.stringify(typo.b)} · 撤销环 ${ring0}→${typo.ring} · 框里「${typo.box}」· toast「${typo.toast.slice(0, 40)}」· 芯片「${await chip()}」`
+      );
 
       await t.step('真实刷新：状态与预算都还在');
       await t.reload();
