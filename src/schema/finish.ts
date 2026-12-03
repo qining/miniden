@@ -537,15 +537,38 @@ const unknownKeys = (raw: Rec, withId: boolean): string[] =>
 /* 名字 / 分类的上限（sanitize 截、validate 报、JSON Schema 的 maxLength；表单的名字框 #cfName maxlength 同一个数） */
 export const CUSTOM_NAME_MAX = 140;
 export const CUSTOM_CAT_MAX = 60;
+/* S28f-1 复核第 3 轮 R3-04：家具存档（furnitureSchema）里的字符串长度一律按码点数 —— BMP 以外的字（emoji）算 1 个，不是 2 个 UTF-16 码元，
+   与 JSON Schema 的 maxLength 同一个口径；截断按码点截，不把代理对劈开（以前 slice 按码元：名字截在 emoji 中间，留下一个落单的高代理，
+   140 个 emoji 的名字 sanitize 截成 70 个、validate 报超长、JSON Schema 却收下）。表单 / 方案名输入框的 maxlength 按码元数，比这里严，不冲突 */
+const isHiSur = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLoSur = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+/** 码点数（落单的代理各算 1 个，与 [...s].length 相同） */
+export function cpLen(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++, n++)
+    if (isHiSur(s.charCodeAt(i)) && i + 1 < s.length && isLoSur(s.charCodeAt(i + 1))) i++;
+  return n;
+}
+/** 不超过 max 个码点（码元数 ≤ max 时一定不超过：1.5MB 的 data: 图片不用逐字数） */
+export const cpFits = (s: string, max: number): boolean => s.length <= max || (s.length <= 2 * max && cpLen(s) <= max);
+/** 前 max 个码点 */
+export function cpSlice(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let i = 0;
+  for (let n = 0; n < max && i < s.length; n++)
+    i += isHiSur(s.charCodeAt(i)) && i + 1 < s.length && isLoSur(s.charCodeAt(i + 1)) ? 2 : 1;
+  return s.slice(0, i);
+}
 const clampCm = (v: unknown, dflt: number | null): number | null => {
   if (!isNum(v)) return dflt;
   return Math.min(CUSTOM_MAX_CM, Math.max(CUSTOM_MIN_CM, v));
 };
-/* 复核第 2 轮 ADV2-06：截完再去掉尾部空白（截在空格 / 换行上时，留下的尾巴 validate 不收 —— sanitize 出来的东西必须过 validate） */
+/* 复核第 2 轮 ADV2-06：截完再去掉尾部空白（截在空格 / 换行上时，留下的尾巴 validate 不收 —— sanitize 出来的东西必须过 validate）。
+   复核第 3 轮 R3-04：按码点截（cpSlice） */
 const shortStr = (v: unknown, max: number): string | null => {
   if (!isStr(v)) return null;
   const t = v.trim();
-  return t ? t.slice(0, max).trimEnd() : null;
+  return t ? cpSlice(t, max).trimEnd() : null;
 };
 /** 自定义家具的名字：表单「添加」与存档读回来同一条清洗规则（去首尾空白、截到 CUSTOM_NAME_MAX 再去尾部空白；空 = null） */
 export const cleanCustomName = (v: unknown): string | null => shortStr(v, CUSTOM_NAME_MAX);
@@ -556,7 +579,7 @@ export const cleanCustomName = (v: unknown): string | null => shortStr(v, CUSTOM
     超长（data: 图上限 1.5MB = 存储镜像上限量级；其余 8KB）。 */
 export function imgOk(v: unknown): v is string {
   if (!isStr(v) || !v) return false;
-  if (v.length > (/^data:/i.test(v) ? 1500000 : 8192)) return false;
+  if (!cpFits(v, /^data:/i.test(v) ? 1500000 : 8192)) return false; // 复核第 3 轮 R3-04：按码点
   if (/[<>\u0000-\u001f\u007f]/.test(v)) return false;
   /* 带协议的只认这几种；不带协议的是相对路径（与 app.html 同一个文件夹里的 sofa.png 也算） */
   if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return /^(https?:|file:|data:image\/|blob:)/i.test(v);
@@ -583,9 +606,9 @@ export function sanitizeCustomEntry(raw: unknown, fix?: { n: number }): Rec | nu
   };
   for (const k of ['price', 'priceCA'])
     if (isNum(raw[k]) && (raw[k] as number) >= 0 && (raw[k] as number) < 1e6) o[k] = raw[k];
-  if (isStr(raw.url) && /^https?:\/\//i.test(raw.url) && raw.url.length <= 2000) o.url = raw.url;
+  if (isStr(raw.url) && /^https?:\/\//i.test(raw.url) && cpFits(raw.url, 2000)) o.url = raw.url;
   o.img = imgOk(raw.img) ? raw.img : null;
-  if (isStr(raw.note) && raw.note.length <= 400) o.note = raw.note;
+  if (isStr(raw.note) && cpFits(raw.note, 400)) o.note = raw.note;
   if (isStr(raw.model) && ID_RE.test(raw.model)) o.model = raw.model;
   /* S28-12：同款的外观参数（认不出就丢，不连坐整条） */
   if (hexOk(raw.color2)) o.color2 = raw.color2;
@@ -715,7 +738,7 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
       o.rot = 0;
       fix.n++;
     }
-    if (o.lv !== undefined && !(isStr(o.lv) && o.lv.length <= 64)) {
+    if (o.lv !== undefined && !(isStr(o.lv) && cpFits(o.lv, 64))) {
       delete o.lv;
       fix.n++;
     }
@@ -735,7 +758,7 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
    validate 报出来的 = sanitize 会改掉 / 丢掉的（缺省值补上不算：没写颜色就用缺省色、没写高就用 75cm 不是「坏」）。
    用处：界面上每个改家具 / 自定义目录 / 预算的数值框走完 onchange 后，存档必须仍过这一关（bench 第 72 节遍历）。
    --------------------------------------------------------------------- */
-const strOk = (v: unknown, max: number): boolean => isStr(v) && v.trim() === v && v.length > 0 && v.length <= max;
+const strOk = (v: unknown, max: number): boolean => isStr(v) && v.trim() === v && v.length > 0 && cpFits(v, max);
 const cmOk = (v: unknown): boolean => isNum(v) && v >= CUSTOM_MIN_CM && v <= CUSTOM_MAX_CM;
 const moneyOk = (v: unknown): boolean => isNum(v) && v >= 0 && v < 1e6;
 
@@ -756,10 +779,10 @@ export function validateCustomEntry(raw: unknown, path = 'customCat[0]', needId 
   if (raw.kind !== undefined && !(isStr(raw.kind) && KIND_RE.test(raw.kind))) bad('kind', 'kind 认不出');
   for (const k of ['price', 'priceCA'])
     if (raw[k] !== undefined && !moneyOk(raw[k])) bad(k, '价格要在 0–1,000,000 之间');
-  if (raw.url !== undefined && !(isStr(raw.url) && /^https?:\/\//i.test(raw.url) && raw.url.length <= 2000))
+  if (raw.url !== undefined && !(isStr(raw.url) && /^https?:\/\//i.test(raw.url) && cpFits(raw.url, 2000)))
     bad('url', '链接只认 http(s)');
   if (raw.img !== undefined && raw.img !== null && !imgOk(raw.img)) bad('img', '图片地址认不出');
-  if (raw.note !== undefined && !(isStr(raw.note) && raw.note.length <= 400)) bad('note', '备注不是文字 / 超长');
+  if (raw.note !== undefined && !(isStr(raw.note) && cpFits(raw.note, 400))) bad('note', '备注不是文字 / 超长');
   if (raw.model !== undefined && !(isStr(raw.model) && ID_RE.test(raw.model))) bad('model', 'model 认不出');
   if (raw.color2 !== undefined && !hexOk(raw.color2)) bad('color2', '颜色不是 #hex');
   if (raw.wood !== undefined && !(isStr(raw.wood) && WOOD_RE.test(raw.wood))) bad('wood', '木种认不出');
@@ -817,7 +840,7 @@ export function validateItems(raw: unknown, base = 'items'): FinishIssue[] {
     if (it.custom !== undefined) out.push(...validateCustomEntry(it.custom, p + '.custom', false));
     if (it.color !== undefined && !hexOk(it.color)) out.push({ path: p + '.color', message: '颜色不是 #hex' });
     if (it.rot !== undefined && !isNum(it.rot)) out.push({ path: p + '.rot', message: '角度不是数' });
-    if (it.lv !== undefined && !(isStr(it.lv) && it.lv.length <= 64))
+    if (it.lv !== undefined && !(isStr(it.lv) && cpFits(it.lv, 64)))
       out.push({ path: p + '.lv', message: '楼层认不出' });
     if (it.st !== undefined && !itemStatusOk(it.st))
       out.push({ path: p + '.st', message: '状态只认 own（已有）/ maybe（候选）；不写 = 要买' });
@@ -888,7 +911,8 @@ export function furnitureSchema(): Record<string, unknown> {
       'JSON Schema（draft-07）写不出来的跨字段规则由 validateItems / validateCustomCat 报、sanitizeItems / sanitizeCustomCat 改：' +
       'items[].uid 不许重复（重复的重新编号）；customCat[].id 不许重复（只留第一条）。' +
       '自定义条目（customCat[] 与 items[].custom）和 base 只认列出来的键（additionalProperties: false）：别的键 sanitize 丢掉并计一处、validate 报；' +
-      'items[] 本身的其他键原样保留（sanitize 不动、validate 不报）',
+      'items[] 本身的其他键原样保留（sanitize 不动、validate 不报）。' +
+      '字符串长度（maxLength）按码点数，sanitize 按码点截（emoji 算 1 个字，不劈开代理对）',
     type: 'object',
     properties: {
       items: {

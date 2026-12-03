@@ -17,7 +17,12 @@
      · 每行带房间（家具中心所在的房间，不在任何房间里 =「未分房间」），同一件摆在两个房间 = 两行；
      · 按房间小计（只算要买）：CSV 在合计行之前一段，文本在每个房间的小标题上。
    不传 status / room 的调用方（旧口径）输出与以前一致（房间小计也不出）。
+   S28f-1 复核第 3 轮 R3ADV-05：一件都不在有名字的房间里（空白户型：全是 ROOM_NONE）= 不分房间，与不传 room 同一个输出 ——
+   与清单页签同一个判据（那里不出房间标签、不出按房间小计）；以前 CSV 多一行「未分房间 · 房间小计」（= 合计）、文本里每件已有 / 候选后面挂「（未分房间）」。
    ===================================================================== */
+
+/** S28-11：不在任何房间里的件写这个名字（app.html 的清单页签与导出都用它） */
+export const ROOM_NONE = '未分房间';
 
 export type ShopStatus = 'buy' | 'own' | 'maybe';
 export const SHOP_STATUS_LABEL: Record<ShopStatus, string> = { buy: '要买', own: '已有', maybe: '候选' };
@@ -147,7 +152,12 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
   const groups = new Map<string, { inp: ShopInput; qty: number; st: ShopStatus }>();
   const levelSet = new Set<string>();
   const roomSums = new Map<string, ShopRoomSum & { lo: number; ro: number }>();
-  for (const inp of inputs) {
+  /* R3ADV-05：有一件在有名字的房间里才分房间（全是「未分房间」= 空白户型，当作没给房间） */
+  const named = inputs.some((i) => i.kind === 'buy' && i.room !== undefined && i.room !== ROOM_NONE);
+  const src = named
+    ? inputs
+    : inputs.map((i) => (i.room === undefined ? i : { ...i, room: undefined, roomOrder: undefined }));
+  for (const inp of src) {
     if (inp.kind === 'builtin') {
       out.builtin++;
       continue;

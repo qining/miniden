@@ -75,10 +75,14 @@ export interface LayoutMove {
 }
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,24}$/.test(v);
+/* S28f-1 复核第 3 轮 R3-04：方案名的长度按码点数（emoji 算 1 个字），与 layoutsSchema 的 maxLength 同一个口径
+   （与 src/schema/finish.ts 的 cpLen 同一种数法；两个包各自编译，不互相 import）。以前按 UTF-16 码元：25 个 emoji 的方案名
+   normalize 整套丢掉、validate 报超长，JSON Schema 却收下 */
+const cpLen = (s: string): number => [...s].length;
 export const cleanName = (v: unknown): string | null => {
   if (typeof v !== 'string') return null;
   const s = v.trim();
-  return s.length > 0 && s.length <= NAME_MAX ? s : null;
+  return s.length > 0 && (s.length <= NAME_MAX || cpLen(s) <= NAME_MAX) ? s : null;
 };
 const itemsOf = (v: unknown): unknown[] =>
   Array.isArray(v) ? v.filter((x) => !!x && typeof x === 'object' && !Array.isArray(x)) : [];
@@ -161,11 +165,13 @@ export function layoutItems(set: LayoutSet, curItems: unknown[], id: string): un
   return set.other[id] || [];
 }
 
+/* 复核第 3 轮 R3-04：重名时加「 (2)」后超长 → 留后 NAME_MAX 个码点（不劈开代理对），截完打头是空白就去掉（不然 validate 不收） */
 function uniqueName(list: LayoutMeta[], want: string): string {
   const taken = new Set(list.map((l) => l.name));
   if (!taken.has(want)) return want;
   for (let k = 2; k < 1000; k++) {
-    const s = (want + ' (' + k + ')').slice(-NAME_MAX);
+    const full = [...(want + ' (' + k + ')')];
+    const s = full.slice(-NAME_MAX).join('').trimStart();
     if (!taken.has(s)) return s;
   }
   return want;
@@ -244,6 +250,23 @@ export function budgetFromInput(
   const v = Math.round(n * 100) / 100; // 取到分：0.004 这种取整后是 0，照样拒收（不然写进去的是一个 validate 不收的 0）
   if (!(v > 0)) return { ok: false, why: '预算要填大于 0 的数（空着 = 不限）' };
   return { ok: true, budget: { v, cur } };
+}
+
+/** S28f-1 复核第 3 轮 R3-02：预算还剩 / 超出 / 正好用完 —— 判定与显示同一个精度：界面上的金额取整（fmtMoney 的 Math.round），
+    差额取整后是 0 = 正好用完（以前按分判超出、按整数显示：照芯片上的合计填预算，芯片说「超出 ≈CA$0」还标红）。amount = 差额的绝对值（调用方取整显示） */
+export function budgetGap(budget: number, sum: number): { state: 'left' | 'over' | 'even'; amount: number } {
+  const d = budget - sum;
+  if (Math.round(Math.abs(d)) === 0) return { state: 'even', amount: Math.abs(d) };
+  return { state: d < 0 ? 'over' : 'left', amount: Math.abs(d) };
+}
+
+/** S28f-1 复核第 3 轮 R3-03：方案文件里的预算读进来时被洗掉的处数（导入时并进「N 处设置认不出」）：没有 = 0；认不出（整个丢掉）= 1；
+    认得出、但带了认不出的键（洗掉那几个键）= 1 */
+export function budgetUnknown(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0;
+  const b = cleanBudget(raw);
+  if (!b) return 1;
+  return extraKeys(raw as Record<string, unknown>, BUDGET_KEYS).length ? 1 : 0;
 }
 
 /** S28-11：设 / 清一套方案的预算。budget = null → 清掉；认不出的预算 / 没有这套方案 → null（调用方说出原因） */
@@ -334,6 +357,12 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
   return out;
 }
 
+/** S28f-1 复核第 3 轮 R3-03：完整备份里的 lay 读进来时 normalizeLayouts 会改掉 / 丢掉的处数（导入时并进「N 处设置认不出」）——
+    就是 validateLayouts 报的条数，只是 other 里每一件家具自己不是对象的那几条不算（调用方用 sanitizeItems 洗那几份家具时已经计过） */
+export function layoutsUnknown(raw: unknown): number {
+  return validateLayouts(raw).filter((x) => !/^lay\.other\.[^.[]+\[\d+\]$/.test(x.path)).length;
+}
+
 /** S28f：lay 的 JSON Schema（与 validateLayouts / cleanBudget 读同一组常量） */
 export function layoutsSchema(): Record<string, unknown> {
   return {
@@ -341,7 +370,8 @@ export function layoutsSchema(): Record<string, unknown> {
     description:
       'JSON Schema（draft-07）写不出来的跨字段规则由 validateLayouts 报、normalizeLayouts 改：cur 必须是 list 里的一个 id（不在就补一套）；' +
       'seq 要大于 list 里最大的编号（L<n>，小了就抬上去）；list[].id 不许重复（只留第一套）；' +
-      'other 的键只能是 list 里当前方案以外的 id（别的丢掉）。lay / list[] / budget 只认列出来的键（additionalProperties: false）',
+      'other 的键只能是 list 里当前方案以外的 id（别的丢掉）。lay / list[] / budget 只认列出来的键（additionalProperties: false）。' +
+      '方案名的长度（maxLength）按码点数（emoji 算 1 个字）',
     required: ['cur', 'list'],
     additionalProperties: false,
     properties: {
