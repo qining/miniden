@@ -19,6 +19,9 @@
    不传 status / room 的调用方（旧口径）输出与以前一致（房间小计也不出）。
    S28f-1 复核第 3 轮 R3ADV-05：一件都不在有名字的房间里（空白户型：全是 ROOM_NONE）= 不分房间，与不传 room 同一个输出 ——
    与清单页签同一个判据（那里不出房间标签、不出按房间小计）；以前 CSV 多一行「未分房间 · 房间小计」（= 合计）、文本里每件已有 / 候选后面挂「（未分房间）」。
+   S28f-2 · S28-48（research/17 §2 / §3.8）：CSV 在「数量」之后多一列「单位」（家具 / 小计 / 合计 = 件；地板 = m² / sq ft；装修 = L / gal / 卷 / m² / ft² / m / ft），
+   以前地板与装修的用量放在「数量」列而单位只写在备注里，表格里没法直接加；地板行填上楼层（ShopFloor.level，多层户型由调用方逐层给）；
+   文本合计里有汇率折算的件时写「合计 ≈US$x」（以前「合计约 ≈US$x」两个「约」叠在一起）。
    ===================================================================== */
 
 /** S28-11：不在任何房间里的件写这个名字（app.html 的清单页签与导出都用它） */
@@ -297,6 +300,8 @@ export interface ShopFloor {
   areaText: string;
   /** 用在哪几间 */
   rooms: string[];
+  /** S28-48：哪一层（单层户型 = 空 / 缺省）——CSV 的楼层列；纯文本多层时每行带【层名】 */
+  level?: string;
 }
 
 /** S27d：装修用量的一行（涂料 / 墙纸 / 墙砖 / 护墙板 / 踢脚线）——估算、不含损耗、不计价 */
@@ -338,6 +343,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
     '分类',
     '名称',
     '数量',
+    '单位',
     `单价（${opts.currency}）`,
     `小计（${opts.currency}）`,
     '尺寸（cm，宽×深×高）',
@@ -363,6 +369,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         r.cat,
         r.name,
         r.qty,
+        '件',
         r.unit,
         r.subtotal,
         r.dims,
@@ -376,12 +383,13 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
   for (const f of opts.floors || [])
     lines.push(
       [
-        '',
+        f.level || '',
         '',
         '',
         '地板',
         f.name,
         f.area,
+        f.unit,
         '',
         '',
         '',
@@ -400,6 +408,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         d.cat,
         d.name,
         d.qty,
+        d.unit,
         '',
         '',
         '',
@@ -418,6 +427,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         '',
         '房间小计',
         rs.qty,
+        '件',
         '',
         rs.total,
         '',
@@ -428,7 +438,9 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         .join(',')
     );
   lines.push(
-    ['', '', '', '', '合计', list.buy, '', list.total, '', '', shoppingTail(list).join('；')].map(csvCell).join(',')
+    ['', '', '', '', '合计', list.buy, '件', '', list.total, '', '', shoppingTail(list).join('；')]
+      .map(csvCell)
+      .join(',')
   );
   if (list.maybe)
     lines.push(
@@ -439,6 +451,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         '',
         '如果候选都买',
         list.maybe,
+        '件',
         '',
         list.maybeTotal,
         '',
@@ -499,13 +512,14 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
   const maybe = shoppingMaybeLine(list, opts.money);
   L.push(
     '',
-    `采购 ${list.buy} 件 · 合计约 ${list.approx ? '≈' : ''}${opts.money(list.total)}` +
+    `采购 ${list.buy} 件 · 合计${list.approx ? ' ≈' : '约 '}${opts.money(list.total)}` +
       (tail.length ? `（${tail.join('、')}）` : '') +
       (maybe ? ' · ' + maybe : '')
   );
   if (opts.floors && opts.floors.length) {
     L.push('', '地面用量（按房间面积，不含损耗）');
-    for (const f of opts.floors) L.push(`· ${f.name} — ${f.areaText}（${f.rooms.join('、')}）`);
+    for (const f of opts.floors)
+      L.push(`· ${f.level ? `【${f.level}】` : ''}${f.name} — ${f.areaText}（${f.rooms.join('、')}）`);
   }
   if (opts.deco && opts.deco.length) {
     L.push('', DECO_USAGE_TITLE);
