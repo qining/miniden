@@ -28538,6 +28538,570 @@ async function runPBTest() {
       } catch (_e) {
         /* 收尾失败不影响结果 */
       }
+    }
+
+    /* ===== 76. S28f-1 复核第 4 轮（独立代码审查 R4-01–03，先在修复之前的 669245d 上红）：
+       方案的撤销环「还给不还给」按环里的快照判、不只按收环那一刻的目录（R4-01，两个方向：别处加了又删掉的表单件 / 这边撤掉、别处 ⌘V 带回来又改过的同款）；
+       这套方案自己历史里的条目照旧不作废（对照）；检视面板「长得像」下拉跟着选中的件走（R4-02）；宽 / 深 / 高框里填的数提交到聚焦时的那个条目（R4-03） ===== */
+    {
+      const plan76 = PLAN_ID;
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        if (state.view !== '2d') setView('2d');
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        if (curNow() !== 'usd') setCurrency('usd');
+      } catch (_e) {
+        /* 下面的断言会说清楚 */
+      }
+      await tick();
+      const keepItems76 = JSON.parse(JSON.stringify(state.items));
+      const keepCat76 = JSON.parse(JSON.stringify(state.customCat));
+      const keepLay76 = JSON.parse(JSON.stringify(LAY));
+      const keepRing76 = undoRing.slice(),
+        keepRedo76 = redoRing.slice();
+      const toast76 = () => ((Q('#toast') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      const byUid76 = (u) => state.items.find((i) => i.uid === u) || {};
+      const priced76 = (c) => c && !isBuiltIn(c) && c.price > 0 && !c.sourcePack;
+      const kiv76 = CATALOG.find(
+        (c) => priced76(c) && /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅' && c.kind === 'sofa'
+      );
+      const shelf76 = CATALOG.find((c) => priced76(c) && c.cat === '收纳 / 搁架');
+      const fp76 = floorPts();
+      const CX76 = (Math.min(...fp76.map((p) => p[0])) + Math.max(...fp76.map((p) => p[0]))) / 2,
+        CY76 = (Math.min(...fp76.map((p) => p[1])) + Math.max(...fp76.map((p) => p[1]))) / 2;
+      const keyMod76 = async (k, shift) => {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && ae.blur) ae.blur();
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: k,
+            code: 'Key' + k.toUpperCase(),
+            ctrlKey: true,
+            shiftKey: !!shift,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await tick();
+      };
+      /* 像人那样改一个数字框：聚焦、全选、真插入（execCommand insertText —— 直接赋值不算用户编辑）；不回车、不失焦 */
+      const typeIn76 = async (sel, v) => {
+        const e = Q(sel);
+        if (document.activeElement !== e) e.focus();
+        e.select();
+        document.execCommand('insertText', false, v);
+        await tick();
+      };
+      const feed76 = async (sel, v) => {
+        await typeIn76(sel, v);
+        Q(sel).blur();
+        await tick();
+      };
+      const newest76 = () => state.items[state.items.length - 1].uid;
+      const select76 = async (u) => {
+        selOnly(u);
+        drawFurniture();
+        updateProps();
+        await tick();
+      };
+      const reset76 = async () => {
+        if (catSwap) swapEnd();
+        if (curNow() !== 'usd') setCurrency('usd');
+        LAY = LAYOUTS.defaultLayouts();
+        state.items = [];
+        state.customCat = [];
+        resetUndoRings();
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        showPropsTab('insp', true);
+        await tick();
+      };
+      const formAdd76 = async (name, w, d, h, kind) => {
+        Q('#cfName').value = name;
+        Q('#cfW').value = String(w);
+        Q('#cfD').value = String(d);
+        Q('#cfH').value = String(h);
+        Q('#cfKind').value = kind;
+        Q('#cfAdd').click();
+        await tick();
+        return state.items[state.items.length - 1];
+      };
+      const catW76 = (id) => (state.customCat.find((c) => c && c.id === id) || {}).w ?? null;
+      const archW76 = (id) => {
+        const a = JSON.parse(STORE.get(ITEMS_KEY));
+        const c = (a.customCat || []).find((x) => x && x.id === id);
+        return c ? c.w : null;
+      };
+      const archHas76 = (id) => archW76(id) !== null;
+      const otherW76 = (lid, id) => {
+        const it = (LAY.other[lid] || []).find((i) => i.ref === id);
+        const s = it && itemSpec(it);
+        return s ? s.w : null;
+      };
+      /* 平面图上点一下（合成 pointerdown / pointerup，命中测试找真正接事件的元素）；焦点不动 —— 和真浏览器里 pointerdown 处理器跑的那一刻一样 */
+      const tapAt76 = async (fx, fy) => {
+        await tap(fx, fy);
+        await tick();
+      };
+      try {
+        await reset76();
+      } catch (e) {
+        T('pb-s28f-r4-setup', false, 'EXC ' + e.message);
+      }
+
+      try {
+        /* 76.1 R4-01 ①（p6）：方案 1 有 2 步 → 新建空白方案 2、表单加一件「我家的鞋柜」F → 回方案 1（环照旧：F 有方案 2 在用）→ 回方案 2 把那件删掉
+           （表单件不回收：F 看得见、谁都没在用了）→ 回方案 1：方案 1 环里的快照全都没有 F，一撤销 F 就会从目录和存档里没了、方案 2 的撤销记录跟着作废
+           → 这一回如实作废方案 1 的环（toast 说「自定义目录」）；⌘Z 什么都不动：F 在内存 / 存档 / 目录卡片里都还在；再进方案 2：它的环照旧、⌘Z 把那件找回来。
+           以前（复核第 3 轮）只和收环那一刻的目录比：那一刻 F 已经在了 → 环还回去 → ⌘Z 把 F 删了 */
+        await reset76();
+        addItem(shelf76.id);
+        await tick();
+        const uS = newest76();
+        await select76(uS);
+        Q('#pRot90').click();
+        await tick();
+        const L1 = LAY.cur,
+          ring1 = undoRing.length;
+        addLayoutUI(false);
+        await tick();
+        const L2 = LAY.cur;
+        const iF = await formAdd76('我家的鞋柜', 80, 30, 100, 'dresser');
+        const F = iF.ref,
+          ring2 = undoRing.length;
+        switchLayoutUI(L1);
+        await tick();
+        const tA = toast76(),
+          ring1a = undoRing.length;
+        switchLayoutUI(L2);
+        await tick();
+        const ring2a = undoRing.length;
+        await select76(iF.uid);
+        Q('#pDel').click();
+        await tick();
+        const ring2b = undoRing.length;
+        const cardStill = !!document.querySelector('#catList [data-thumb="' + F + '"]');
+        switchLayoutUI(L1);
+        await tick();
+        const tB = toast76(),
+          ring1b = undoRing.length;
+        await keyMod76('z');
+        const inMem = state.customCat.some((c) => c && c.id === F),
+          inArch = archHas76(F),
+          card = !!document.querySelector('#catList [data-thumb="' + F + '"]'),
+          rotKept = (byUid76(uS).rot || 0) === 90;
+        switchLayoutUI(L2);
+        await tick();
+        const tC = toast76(),
+          ring2c = undoRing.length;
+        await keyMod76('z');
+        const back = state.items.some((i) => i.ref === F && !!itemSpec(i));
+        T(
+          'pb-s28f-r4-ring-vs-snapshots-foreign-form-entry',
+          ring1 === 2 &&
+            ring2 > 0 &&
+            ring1a === 2 &&
+            !/作废/.test(tA) &&
+            ring2a === ring2 &&
+            ring2b > ring2 &&
+            cardStill &&
+            ring1b === 0 &&
+            /自定义目录/.test(tB) &&
+            inMem &&
+            inArch &&
+            card &&
+            rotKept &&
+            ring2c === ring2b &&
+            !/作废/.test(tC) &&
+            back,
+          '方案 1 环 ' +
+            ring1 +
+            ' → 方案 2 表单加一件（环 ' +
+            ring2 +
+            '）→ 回方案 1 环 ' +
+            ring1a +
+            '（「' +
+            tA.slice(0, 30) +
+            '」）→ 回方案 2 环 ' +
+            ring2a +
+            '、删掉那件后 ' +
+            ring2b +
+            '（卡片还在=' +
+            cardStill +
+            '）→ 回方案 1 环 ' +
+            ring1b +
+            '（「' +
+            tB.slice(0, 70) +
+            '」）· ⌘Z 后条目 内存=' +
+            inMem +
+            ' 存档=' +
+            inArch +
+            ' 卡片=' +
+            card +
+            '、转向还是 90°=' +
+            rotKept +
+            ' → 进方案 2 环 ' +
+            ring2c +
+            '（「' +
+            tC.slice(0, 40) +
+            '」）· ⌘Z 找回那件=' +
+            back
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r4-ring-vs-snapshots-foreign-form-entry',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 76.2 R4-01 ②（p1）：方案 1 摆 KIVIK、做同款 E → ⌘C → ⌘Z 撤掉做同款（E 从内存里没了，重做环的快照里还有它、宽 228）
+           → 新建空白方案 2 → ⌘V（E 按原 id 带回来）→ 宽改 150 → 回方案 1：重做环里那份快照带着 E 的旧内容、E 有方案 2 在用
+           → 如实作废（toast 说「自定义目录」）；⌘⇧Z 什么都不动：E 的宽在内存 / 存档 / 方案 2 那件上都还是 150。
+           以前：收环那一刻 E 不在目录里 → 回来时 E 算「别处新加、别的方案在用」→ 环还回去 → ⌘⇧Z 把 E 改回 228，方案 2 那件跟着变 */
+        await reset76();
+        addItem(kiv76.id);
+        await tick();
+        const uK = newest76();
+        await select76(uK);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid76(uK).ref,
+          w0 = catW76(E);
+        await select76(uK);
+        await keyMod76('c');
+        selOnly(null);
+        drawFurniture();
+        await tick();
+        await keyMod76('z');
+        const gone = !state.customCat.some((c) => c && c.id === E),
+          redo1 = redoRing.length,
+          ring1 = undoRing.length,
+          L1 = LAY.cur;
+        addLayoutUI(false);
+        await tick();
+        const L2 = LAY.cur;
+        await keyMod76('v');
+        const pasted = state.items.find((i) => i.ref === E);
+        if (pasted) await select76(pasted.uid);
+        await feed76('#pW', '150');
+        const w2 = catW76(E);
+        switchLayoutUI(L1);
+        await tick();
+        const tB = toast76(),
+          ring1b = undoRing.length,
+          redo1b = redoRing.length;
+        await keyMod76('Z', true);
+        const wMem = catW76(E),
+          wArch = archW76(E),
+          l2w = otherW76(L2, E);
+        T(
+          'pb-s28f-r4-ring-vs-snapshots-foreign-redo-content',
+          w0 > 150 &&
+            gone &&
+            redo1 === 1 &&
+            ring1 === 1 &&
+            !!pasted &&
+            w2 === 150 &&
+            ring1b === 0 &&
+            redo1b === 0 &&
+            /自定义目录/.test(tB) &&
+            wMem === 150 &&
+            wArch === 150 &&
+            l2w === 150,
+          '做同款 E（宽 ' +
+            w0 +
+            '）→ ⌘C → ⌘Z：E 从内存里没了=' +
+            gone +
+            '、撤销 / 重做环 ' +
+            ring1 +
+            ' / ' +
+            redo1 +
+            ' → 方案 2 ⌘V 带回来=' +
+            !!pasted +
+            '、宽改 ' +
+            w2 +
+            ' → 回方案 1 环 ' +
+            ring1b +
+            ' / ' +
+            redo1b +
+            '（「' +
+            tB.slice(0, 70) +
+            '」）· ⌘⇧Z 后 E 的宽 内存 ' +
+            wMem +
+            ' / 存档 ' +
+            wArch +
+            ' / 方案 2 那件 ' +
+            l2w
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r4-ring-vs-snapshots-foreign-redo-content',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 76.3 对照（修法不许多作废）：这套方案自己历史里的条目，环里的快照「有一份没有它 / 有一份内容不一样」是这边自己改出来的，撤回去是这边自己的事 ——
+           ① 方案 1 表单加一件再删掉（条目看得见、没人用）→ 去方案 2 看一眼回来：环照旧、⌘Z 把那件找回来；
+           ② 方案 1 做同款 E → 复制成方案 2（两套都在用 E）→ 回方案 1 把 E 改宽 → 去方案 2 看一眼回来：环照旧、⌘Z 把宽改回去（两套那件一起，共用一款本来就这样）。
+           审查者给的字面判据（「别的方案在用的，哪份快照内容不同就作废；看得见没人用的，哪份快照没有它就作废」）会把 ② 作废、toast 还说「在别的方案里改过」
+           （p7 探针：HEAD + patch2 环 3 → 0）；① 两种判据都保住（表单先把条目放进目录、再 addItem 拍快照 —— 它之前的快照里就有这条），这里只守「自己历史里的条目不作废」 */
+        await reset76();
+        const iF = await formAdd76('我家的鞋柜', 80, 30, 100, 'dresser');
+        const F = iF.ref;
+        await select76(iF.uid);
+        Q('#pDel').click();
+        await tick();
+        const N1 = LAY.cur,
+          ringN = undoRing.length;
+        addLayoutUI(false);
+        await tick();
+        switchLayoutUI(N1);
+        await tick();
+        const tN = toast76(),
+          ringNb = undoRing.length;
+        await keyMod76('z');
+        const backN = state.items.some((i) => i.ref === F && !!itemSpec(i));
+        const okA = ringN >= 2 && ringNb === ringN && !/作废/.test(tN) && backN;
+        await reset76();
+        addItem(kiv76.id);
+        await tick();
+        const uK = newest76();
+        await select76(uK);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid76(uK).ref,
+          w0 = catW76(E),
+          M1 = LAY.cur;
+        addLayoutUI(true);
+        await tick();
+        const M2 = LAY.cur;
+        switchLayoutUI(M1);
+        await tick();
+        await select76(uK);
+        await feed76('#pW', '150');
+        const w1 = catW76(E),
+          ringM = undoRing.length;
+        switchLayoutUI(M2);
+        await tick();
+        switchLayoutUI(M1);
+        await tick();
+        const tM = toast76(),
+          ringMb = undoRing.length;
+        await keyMod76('z');
+        const wBack = catW76(E),
+          l2Back = otherW76(M2, E);
+        const okB = w1 === 150 && ringM === 3 && ringMb === 3 && !/作废/.test(tM) && wBack === w0 && l2Back === w0;
+        T(
+          'pb-s28f-r4-own-history-keeps-ring',
+          okA && okB,
+          '① 表单加一件再删掉 → 去方案 2 回来：环 ' +
+            ringN +
+            ' → ' +
+            ringNb +
+            '（「' +
+            tN.slice(0, 40) +
+            '」）· ⌘Z 找回那件=' +
+            backN +
+            ' ｜ ② 同款 E 两套在用、方案 1 改宽 ' +
+            w0 +
+            ' → ' +
+            w1 +
+            ' → 去方案 2 回来：环 ' +
+            ringM +
+            ' → ' +
+            ringMb +
+            '（「' +
+            tM.slice(0, 40) +
+            '」）· ⌘Z 后宽 内存 ' +
+            wBack +
+            ' / 方案 2 那件 ' +
+            l2Back
+        );
+      } catch (e) {
+        T('pb-s28f-r4-own-history-keeps-ring', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      try {
+        /* 76.4 R4-02（p3）：两件表单加的自定义件 A（沙发）、B（书桌）。选中 A，在「长得像」下拉里换成「扶手椅」（焦点还在下拉上）→ 点平面图上的 B：
+           检视面板标题是 B，下拉显示的也必须是 B 的那一类「书桌」（以前停在「扶手椅」—— 焦点在下拉上就不回填，只有选项串变了才重建）；
+           接着给 B 选「扶手椅」：按浏览器的口径，下拉的值没变就不发 change —— 以前因此不生效 */
+        await reset76();
+        const A = await formAdd76('我家的沙发', 200, 90, 80, 'sofa');
+        const B = await formAdd76('我家的书桌', 120, 60, 75, 'desk');
+        A.x = CX76 - 4;
+        A.y = CY76;
+        B.x = CX76 + 4;
+        B.y = CY76;
+        selOnly(null);
+        drawFurniture();
+        save();
+        await tick();
+        await select76(A.uid);
+        const sel = Q('#pKind');
+        sel.focus();
+        sel.value = 'armchair';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const kA = (itemSpec(A) || {}).kind,
+          focusA = document.activeElement === sel;
+        await tapAt76(B.x, B.y);
+        const selB = selected === B.uid,
+          title = (Q('#pTitle').textContent || '').trim(),
+          shownB = sel.value,
+          shownTxt = (sel.selectedOptions[0] || {}).textContent || '';
+        const changed = sel.value !== 'armchair';
+        sel.value = 'armchair';
+        if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        const kB = (itemSpec(B) || {}).kind,
+          kA2 = (itemSpec(A) || {}).kind;
+        sel.blur();
+        T(
+          'pb-s28f-r4-kind-select-follows-selection',
+          kA === 'armchair' &&
+            focusA &&
+            selB &&
+            /书桌/.test(title) &&
+            shownB === 'desk' &&
+            kB === 'armchair' &&
+            kA2 === 'armchair',
+          'A 换成扶手椅：kind=' +
+            kA +
+            '（焦点在下拉上=' +
+            focusA +
+            '）→ 点 B：选中=' +
+            selB +
+            '、标题「' +
+            title +
+            '」、下拉显示「' +
+            shownTxt +
+            '」(' +
+            shownB +
+            ') → 给 B 选扶手椅（值变了才发 change=' +
+            changed +
+            '）：B.kind=' +
+            kB +
+            '、A.kind=' +
+            kA2
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r4-kind-select-follows-selection',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        /* 76.5 R4-03（p4）：KIVIK → 「做一件我家的同款…」（焦点自动进「宽」框）→ 真打 150 不回车 → ① 点平面图空白处：数提交到同款 E（以前悄悄丢掉：change 时已经没有选中的件）；
+           ② 再选中它、真打 170 → 点另一件自定义件 B（书桌）：改的是 E、不是 B，框里回填成 B 的宽，toast 说的是 E（以前按 selected 找条目：改到 B 上） */
+        await reset76();
+        addItem(kiv76.id);
+        await tick();
+        const A = byUid76(newest76());
+        const B = await formAdd76('我家的书桌', 120, 60, 75, 'desk');
+        A.x = CX76 - 4;
+        A.y = CY76;
+        B.x = CX76 + 5;
+        B.y = CY76;
+        selOnly(null);
+        drawFurniture();
+        save();
+        await tick();
+        await select76(A.uid);
+        Q('#pOwnCopy').click();
+        await tick();
+        const E = byUid76(A.uid).ref,
+          w0 = catW76(E),
+          focus1 = document.activeElement === Q('#pW');
+        await typeIn76('#pW', '150');
+        const typed = Q('#pW').value;
+        await tapAt76(CX76, CY76 + 6);
+        const selNone = selected === null;
+        Q('#pW').blur();
+        await tick();
+        const wE1 = catW76(E),
+          t1 = toast76();
+        await select76(A.uid);
+        await typeIn76('#pW', '170');
+        await tapAt76(B.x, B.y);
+        const selB = selected === B.uid,
+          boxB = Q('#pW').value;
+        Q('#pW').blur();
+        await tick();
+        const wE2 = catW76(E),
+          wB = (itemSpec(B) || {}).w,
+          t2 = toast76();
+        T(
+          'pb-s28f-r4-dim-input-commits-to-focused-entry',
+          w0 > 170 &&
+            focus1 &&
+            typed === '150' &&
+            selNone &&
+            wE1 === 150 &&
+            /我家的）」现在 150 ×/.test(t1) &&
+            selB &&
+            boxB === '120' &&
+            wE2 === 170 &&
+            wB === 120 &&
+            /我家的）」现在 170 ×/.test(t2),
+          '做同款（宽 ' +
+            w0 +
+            '）后焦点在「宽」框=' +
+            focus1 +
+            '、打了「' +
+            typed +
+            '」→ 点空白处（没选中=' +
+            selNone +
+            '）：同款的宽 ' +
+            wE1 +
+            '、toast「' +
+            t1.slice(0, 50) +
+            '」｜ 再打 170 → 点书桌（选中=' +
+            selB +
+            '、框里 ' +
+            boxB +
+            '）：同款的宽 ' +
+            wE2 +
+            '、书桌的宽 ' +
+            wB +
+            '、toast「' +
+            t2.slice(0, 50) +
+            '」'
+        );
+      } catch (e) {
+        T(
+          'pb-s28f-r4-dim-input-commits-to-focused-entry',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      try {
+        if (catSwap) swapEnd();
+        if (curNow() !== 'usd') setCurrency('usd');
+        state.unit = 'cm';
+        LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay76) || undefined);
+        state.items = keepItems76;
+        state.customCat = keepCat76;
+        resetUndoRings();
+        undoRing.push(...keepRing76);
+        redoRing.push(...keepRedo76);
+        selOnly(null);
+        buildCatalog('');
+        drawFurniture();
+        save();
+        if (PLAN_ID !== plan76) switchPlan(plan76, true);
+        await tick();
+      } catch (_e) {
+        /* 收尾失败不影响结果 */
+      }
       I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 320000 / 340000）');
     }
 

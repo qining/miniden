@@ -3614,7 +3614,7 @@ export const FLOWS = [
   {
     name: 's28f-owned-not-priced',
     title:
-      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有 →（复核第 2 轮）「换一件」里真双击一张候选卡片只换一次、不另加一件 →（复核第 3 轮）真双击「换一件」提示条上的「取消」只收起、不另加一件',
+      'S28-11 已有家具不计价：搜 KIVIK 真点卡片摆进来 → 检视面板真点「已有」→ 芯片合计扣掉它、清单里「已有」一节、真下载的 CSV 里它那一行状态 = 已有且合计不含它 → 真键盘填预算 + 回车 → 芯片「还剩」→ 真键盘打错字「1500-」+ 回车预算还在 → 真实刷新后状态与预算都在 → 真点「要买」再真 Ctrl+Z 回到已有 →（复核第 2 轮）「换一件」里真双击一张候选卡片只换一次、不另加一件 →（复核第 3 轮）真双击「换一件」提示条上的「取消」只收起、不另加一件 →（复核第 4 轮）真点「做一件我家的同款…」、「宽」框里真打 150 不回车、真点平面图空白处：同款的宽 = 150、不丢',
     run: async (t) => {
       /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
       const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
@@ -3836,6 +3836,56 @@ export const FLOWS = [
           's28f-e2e-swap-dblclick',
           sw.n === nSw && sw.ring === ringSw + 1 && !sw.open,
           `真双击候选「${cand.id}」：件数 ${nSw} → ${sw.n} · 撤销环 +${sw.ring - ringSw} · 换一件收起=${!sw.open}`
+        );
+      }
+
+      /* S28f-1 复核第 4 轮 R4-03：「做一件我家的同款…」做完焦点自动进「宽」框 → 真打 150、不回车 → 真点平面图空白处。
+         以前 change 发出来时已经没有选中的件，这个数悄悄丢掉（点另一件自定义件则改到那一件上、toast 说的也是它）；
+         现在提交到聚焦时记下的那个条目。真实输入才有「pointerdown 处理器先跑、焦点再离开、change 再发」这个顺序 */
+      await t.step(
+        '检视面板真点「做一件我家的同款…」→「宽」框里真打 150、不回车 → 真点平面图空白处：同款的宽 = 150、不丢'
+      );
+      if (!(await t.eval(`selected===${uid}`))) {
+        await t.click(await t.planPoint(pos.x, pos.y));
+        await t.waitFor(`selected===${uid}`, 5000, '选中这件');
+      }
+      await t.click('#tabInsp');
+      await t.click('#pOwnCopy');
+      await t.waitFor(
+        `isCustomSpec(itemSpec(${me})) && document.activeElement===document.querySelector('#pW')`,
+        5000,
+        '做成同款、焦点在「宽」框里'
+      );
+      const own = await t.eval(`(()=>{const s=itemSpec(${me});return {id:s.id, w:s.w, name:s.name};})()`);
+      await t.eval(`(document.querySelector('#pW').select(), true)`);
+      await t.cdp('Input.insertText', { text: '150' });
+      const boxW = await t.eval(`document.querySelector('#pW').value`);
+      /* 平面图上没有家具的一点（屏幕坐标）：地板范围里按固定序列找第一个最上层不是家具的点（个人入口有一屋子家具） */
+      const empty = await t.eval(
+        `(()=>{const s=document.querySelector('#svg2d'),ctm=s.getScreenCTM(),fp=floorPts();
+          const x0=Math.min(...fp.map(p=>p[0])),x1=Math.max(...fp.map(p=>p[0])),y0=Math.min(...fp.map(p=>p[1])),y1=Math.max(...fp.map(p=>p[1]));
+          for(let k=1;k<400;k++){const fx=x0+(x1-x0)*((k*0.618)%1),fy=y0+(y1-y0)*((k*0.382+0.1)%1);
+            const q=new DOMPoint(fx*S,fy*S).matrixTransform(ctm);const e=document.elementFromPoint(q.x,q.y);
+            if(e&&s.contains(e)&&!e.closest('.furn')&&!e.closest('.rotHandle'))return {x:q.x,y:q.y};}
+          return null;})()`
+      );
+      if (!empty) t.assert('s28f-e2e-owncopy-width-kept-on-blur', false, '平面图上找不到没有家具的空白点');
+      else {
+        await t.click(empty);
+        await t.waitFor('selected===null', 3000, '点空白处 = 没选中');
+        await new Promise((r) => setTimeout(r, 300));
+        const got = await t.eval(
+          `(()=>{const id=${JSON.stringify(own.id)};const c=state.customCat.find(c=>c.id===id);const a=(JSON.parse(STORE.get(ITEMS_KEY)).customCat||[]).find(c=>c.id===id);
+            return {w:c?c.w:null, arch:a?a.w:null, toast:((document.querySelector('#toast')||{}).textContent||'').trim().slice(0,80), focus:document.activeElement&&(document.activeElement.id||document.activeElement.tagName)};})()`
+        );
+        t.assert(
+          's28f-e2e-owncopy-width-kept-on-blur',
+          boxW === '150' &&
+            got.w === 150 &&
+            got.arch === 150 &&
+            got.toast.indexOf(own.name) >= 0 &&
+            /150/.test(got.toast),
+          `同款「${own.name}」宽 ${own.w} → 框里真打「${boxW}」→ 真点空白处：内存 ${got.w} / 存档 ${got.arch} · toast「${got.toast.slice(0, 60)}」· 焦点 ${got.focus}`
         );
       }
     },
