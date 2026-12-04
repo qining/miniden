@@ -110,21 +110,21 @@ describe('S28-11 房间列与按房间小计', () => {
     const rows = shoppingCSV(l, { currency: 'US$' }).slice(1).trim().split('\r\n');
     expect(rows[0].startsWith('"楼层","房间","状态","分类","名称","数量"')).toBe(true);
     expect(rows).toContain(
-      '"","客厅","要买","沙发 / 单椅","KIVIK 三人沙发","1","899","899","228×95×83","https://www.ikea.com/x",""'
+      '"","客厅","要买","沙发 / 单椅","KIVIK 三人沙发","1","件","899","899","228×95×83","https://www.ikea.com/x",""' // S28-48：数量之后多「单位」列
     );
-    expect(rows.some((r) => r.startsWith('"","卧室1","已有","沙发 / 单椅","旧衣柜","1","",""'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('"","卧室1","已有","沙发 / 单椅","旧衣柜","1","件","",""'))).toBe(true);
     expect(rows.find((r) => r.includes('"旧衣柜"'))).toContain('"已有，不计价"');
-    expect(rows.some((r) => r.startsWith('"","客厅","候选",') && r.includes('"候选灯","1","40","40"'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('"","客厅","候选",') && r.includes('"候选灯","1","件","40","40"'))).toBe(true);
     const iSum = rows.findIndex((r) => r.includes('"合计"'));
     const sub = rows.filter((r) => r.includes('"房间小计"'));
     expect(sub).toEqual([
-      '"","客厅","小计","","房间小计","2","","923.99","","","只算要买的"',
-      '"","卧室1","小计","","房间小计","1","","24.99","","","只算要买的"',
-      '"","未分房间","小计","","房间小计","1","","50","","","只算要买的"',
+      '"","客厅","小计","","房间小计","2","件","","923.99","","","只算要买的"',
+      '"","卧室1","小计","","房间小计","1","件","","24.99","","","只算要买的"',
+      '"","未分房间","小计","","房间小计","1","件","","50","","","只算要买的"',
     ]);
     expect(rows.indexOf(sub[2])).toBe(iSum - 1);
-    expect(rows[iSum]).toContain('"合计","4","","998.98"');
-    expect(rows[iSum + 1]).toBe('"","","候选","","如果候选都买","1","","40","","","不计入合计"');
+    expect(rows[iSum]).toContain('"合计","4","件","","998.98"');
+    expect(rows[iSum + 1]).toBe('"","","候选","","如果候选都买","1","件","","40","","","不计入合计"');
   });
   it('纯文本：不止一个房间 → 每个房间一个小标题（带小计）；候选 / 已有各一个小标题；合计行带候选那一句', () => {
     const l = buildShoppingList([

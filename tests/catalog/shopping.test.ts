@@ -127,16 +127,16 @@ describe('CSV', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     const lines = csv.slice(1).split('\r\n');
     expect(lines[lines.length - 1]).toBe('');
-    /* S28-11：楼层之后加「房间」「状态」两列（不传房间的旧口径：房间列空、状态 = 要买） */
+    /* S28-11：楼层之后加「房间」「状态」两列（不传房间的旧口径：房间列空、状态 = 要买）；S28-48：数量之后加「单位」列（家具 = 件） */
     expect(lines[0]).toBe(
-      '"楼层","房间","状态","分类","名称","数量","单价（US$）","小计（US$）","尺寸（cm，宽×深×高）","链接","备注"'
+      '"楼层","房间","状态","分类","名称","数量","单位","单价（US$）","小计（US$）","尺寸（cm，宽×深×高）","链接","备注"'
     );
     expect(lines[1]).toBe(
-      '"","","要买","沙发 / 单椅","KIVIK 三人沙发","2","899","1798","228×95×83","https://www.ikea.com/x",""'
+      '"","","要买","沙发 / 单椅","KIVIK 三人沙发","2","件","899","1798","228×95×83","https://www.ikea.com/x",""'
     );
-    expect(lines[2]).toContain('"自定义柜","1","",""');
+    expect(lines[2]).toContain('"自定义柜","1","件","",""');
     expect(lines[2]).toContain('"无价"');
-    expect(lines[3]).toBe('"","","","","合计","3","","1798","","","1 件无价"');
+    expect(lines[3]).toBe('"","","","","合计","3","件","","1798","","","1 件无价"');
   });
 
   it('备注列把 ≈ / * / 没价原因 / 额外说明拼在一起', () => {
@@ -176,7 +176,7 @@ describe('纯文本', () => {
       '【二层】',
       '· 床 — US$899.00',
       '',
-      '采购 2 件 · 合计约 ≈US$999.00（1 件按汇率折算）',
+      '采购 2 件 · 合计 ≈US$999.00（1 件按汇率折算）', // S28-48：不再「合计约 ≈」
     ]);
   });
 
@@ -194,13 +194,14 @@ describe('地板用量（E19 轮㊲：界面上是同一张清单的最后一节
   it('CSV：合计行之前，每种地板一行（分类 =「地板」、数量 = 面积、备注写单位与用在哪几间）；合计行不变', () => {
     const l = buildShoppingList([buy()]);
     const lines = shoppingCSV(l, { currency: 'US$', floors }).slice(1).split('\r\n');
+    /* S28-48：数量之后多一列「单位」（地板行 = 面积单位） */
     expect(lines[2]).toBe(
-      '"","","","地板","自然橡木 · 人字拼","10.43","","","","","按房间面积（m²），不含损耗；用在：客厅、卧室"'
+      '"","","","地板","自然橡木 · 人字拼","10.43","m²","","","","","按房间面积（m²），不含损耗；用在：客厅、卧室"'
     );
     expect(lines[3]).toBe(
-      '"","","","地板","白色哑光砖 60×60","5.9","","","","","按房间面积（m²），不含损耗；用在：卫生间"'
+      '"","","","地板","白色哑光砖 60×60","5.9","m²","","","","","按房间面积（m²），不含损耗；用在：卫生间"'
     );
-    expect(lines[4]).toBe('"","","","","合计","1","","899","","",""');
+    expect(lines[4]).toBe('"","","","","合计","1","件","","899","","",""');
   });
   it('纯文本：合计行之后单独一节，标题与界面同一说法', () => {
     const t = shoppingText(buildShoppingList([buy()]), { title: 'T', money, floors }).split('\n');
@@ -235,11 +236,11 @@ describe('S27d 装修用量：纯文本 / CSV 带上这一节，不进合计', (
     const list = buildShoppingList([buy()]);
     const rows = shoppingCSV(list, { currency: 'US$', deco }).trim().split('\r\n');
     const last = rows[rows.length - 1];
-    expect(rows.some((r) => r.startsWith('"","","","涂料","雾蓝","9",'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('"","","","涂料","雾蓝","9","L",'))).toBe(true); // S28-48：单位列
     expect(rows.findIndex((r) => r.startsWith('"","","","墙纸",'))).toBeGreaterThan(0);
     expect(rows.findIndex((r) => r.startsWith('"","","","墙纸",'))).toBeLessThan(rows.length - 1);
     expect(last).toContain('合计');
-    expect(last.split(',')[7]).toBe('"' + String(+list.total.toFixed(2)) + '"');
+    expect(last.split(',')[8]).toBe('"' + String(+list.total.toFixed(2)) + '"'); // S28-48：多了单位列，小计挪到第 9 列
   });
   /* S28-01：多层户型的装修用量按层算 —— 每行带楼层，CSV 的楼层列填上，纯文本按层分组 */
   const decoLv = [

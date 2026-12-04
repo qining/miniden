@@ -3694,12 +3694,13 @@ export const FLOWS = [
           head[2] === '状态' &&
           !!rK &&
           !!rK[1] &&
-          rK[6] === '' &&
+          rK[6] === '件' /* S28f-2 · S28-48：数量之后多了「单位」列，单价挪到第 8 列 */ &&
+          rK[7] === '' &&
           !!rT &&
-          Math.abs(+rT[7] - listTotal) < 0.01 &&
+          Math.abs(+rT[8] - listTotal) < 0.01 &&
           Math.round(listTotal) === base,
         csvPath
-          ? `表头 ${head.slice(0, 5).join('/')} · ${kiv.name} 那一行 ${rK ? rK.slice(1, 8).join('|') : '没有'} · 合计行 ${rT ? rT.slice(4, 8).join('|') : '没有'}`
+          ? `表头 ${head.slice(0, 5).join('/')} · ${kiv.name} 那一行 ${rK ? rK.slice(1, 8).join('|') : '没有'} · 合计行 ${rT ? rT.slice(4, 9).join('|') : '没有'}`
           : '20s 内没有 CSV 下载文件'
       );
 
@@ -6665,6 +6666,153 @@ export const FLOWS = [
         reg.n === 1 && reg.active === reg.builtin,
         `户型列表剩 ${reg.n} 份（内置），当前 = ${reg.active}`
       );
+    },
+  },
+
+  {
+    name: 'print-preview',
+    title:
+      'S28-10 打印预览：摆一件并选中 → 文件 ▾ 真点「打印 / 存成 PDF…」→ 每层一页的白底出图页（房间名 + 面积、比例尺、标题块，没有选中框 / 冲突框）→ 模拟 print media 截图（编辑界面全藏起来、只剩纸）→ Page.printToPDF 页数 = 预览页数 → 真 Esc 关闭 → 真点「导出平面图图片」读真下载的 PNG（文件名带户型名）',
+    run: async (t) => {
+      /* research/17 §3.8 门禁「E2E 加一条打印流程：模拟 print media 截图，检查页数和内容」。两个入口都跑（个人入口的出图页不碰 WebGL）。 */
+      const fs = await import('node:fs');
+      const n0 = await t.eval('state.items.length');
+      const kiv = await t.eval(
+        `(()=>{const c=CATALOG.find(c=>/KIVIK/.test(c.name)&&c.cat==='沙发 / 单椅'&&c.price>0);return c?c.id:null;})()`
+      );
+      await t.step('搜 KIVIK、真点卡片摆进来（出图页里不许带它的选中框）');
+      await t.type('#catSearch', 'KIVIK');
+      const card = `#catList .catCard:has(.ph[data-thumb="${kiv}"])`;
+      await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 6000, '搜到 KIVIK');
+      await t.click(card);
+      await t.waitFor(`state.items.length===${n0 + 1} && selected!=null`, 6000, '摆进来并选中');
+      const uid = await t.eval('selected');
+
+      await t.step('文件 ▾ → 真点「打印 / 存成 PDF…」');
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#printModal')).display==='flex'`,
+        10000,
+        '打印预览打开'
+      );
+      const info = await t.eval(
+        `(()=>{const pages=[...document.querySelectorAll('#printPages .ppage')];const plan=pages.filter(p=>p.classList.contains('plan'));
+          const sv=plan[0]&&plan[0].querySelector('svg.sheet');const nLv=hasLevelsNow()?LV.sortedLevels(DOC).length:1;
+          const r=sv?sv.getBoundingClientRect():null;
+          return {pages:pages.length, plan:plan.length, nLv, sheetW:r?Math.round(r.width):0, sheetH:r?Math.round(r.height):0,
+            labels:sv?[...sv.querySelectorAll('.roomlabel')].map(x=>x.textContent.replace(/\\s+/g,' ')):[],
+            area:sv?[...sv.querySelectorAll('.roomlabel tspan.dim')].some(x=>/m²|sq ft/.test(x.textContent)):false,
+            scale:sv?sv.querySelectorAll('.sheetScale rect').length:0,
+            title:sv?[...sv.querySelectorAll('text.tt,text.ts')].map(x=>x.textContent).join(' | '):'',
+            bad:sv?['.selBox','.sel','.hov','.overlap','#trace','#ctxDims','#wedit','#meas','.rotHandle','.selGroupBox'].reduce((a,s)=>a+sv.querySelectorAll(s).length,0):-1,
+            bg:sv?(sv.querySelector('rect.sheetBg')||{}).getAttribute('fill'):'', wall:sv&&sv.querySelector('.wallp')?sv.querySelector('.wallp').getAttribute('fill')+'×'+sv.querySelectorAll('.wallp').length:'',
+            furn:sv?sv.querySelectorAll('.furn').length:0, sel:selected, printing:document.body.classList.contains('printing'),
+            rules:[...document.styleSheets].flatMap(ss=>{try{return [...ss.cssRules]}catch(e){return []}}).filter(r=>r.media&&/print/.test(r.media.mediaText)).length,
+            name:currentDoc().name};})()`
+      );
+      t.assert(
+        'print-pages-per-level',
+        info.plan === info.nLv && info.pages >= info.plan && info.sheetW > 400 && info.sheetH > 200,
+        `平面图 ${info.plan} 页 = 楼层 ${info.nLv}（共 ${info.pages} 页，含清单），纸 ${info.sheetW}×${info.sheetH}px`
+      );
+      t.assert(
+        'print-sheet-content',
+        info.labels.length >= 1 &&
+          info.area &&
+          info.scale === 5 &&
+          /面积 .*(m²|sq ft)/.test(info.title) &&
+          /比例约 1:\d+/.test(info.title) &&
+          info.title.indexOf(info.name) >= 0,
+        `房间标签 ${JSON.stringify(info.labels.slice(0, 3))} 带面积=${info.area} · 比例尺 ${info.scale} 格 · 标题「${info.title}」`
+      );
+      t.assert(
+        'print-sheet-clean-white',
+        info.bad === 0 &&
+          info.bg === '#ffffff' &&
+          /^#111111×[1-9]/.test(info.wall) &&
+          info.furn >= 1 &&
+          info.sel === uid &&
+          info.printing &&
+          info.rules > 0,
+        `不该有的元素 ${info.bad} · 底 ${info.bg} · 墙 ${info.wall} · 家具 ${info.furn} · 选中还是 ${info.sel === uid} · @media print 规则 ${info.rules}`
+      );
+      await t.shot('print-preview');
+
+      await t.step('模拟 print media：编辑界面全藏起来，只剩这些纸');
+      await t.cdp('Emulation.setEmulatedMedia', { media: 'print' });
+      const pm = await t.eval(
+        `({main:getComputedStyle(document.querySelector('#main')).display, top:getComputedStyle(document.querySelector('#topbar')).display,
+           modal:getComputedStyle(document.querySelector('#printModal')).position, head:getComputedStyle(document.querySelector('#printDlg .pvHead')).display,
+           page:Math.round(document.querySelector('#printPages .ppage.plan').getBoundingClientRect().width)})`
+      );
+      await t.shot('print-media');
+      t.assert(
+        'print-media-only-pages',
+        pm.main === 'none' && pm.top === 'none' && pm.modal === 'static' && pm.head === 'none' && pm.page > 0,
+        `print media 下 #main=${pm.main} #topbar=${pm.top} 对话框 position=${pm.modal} 工具行=${pm.head} 纸宽 ${pm.page}px`
+      );
+      let pdfPages = null;
+      try {
+        const r = await t.cdp(
+          'Page.printToPDF',
+          { landscape: true, printBackground: true, preferCSSPageSize: true },
+          60000
+        );
+        const buf = Buffer.from(r.data, 'base64').toString('latin1');
+        pdfPages = (buf.match(/\/Type\s*\/Page[^s]/g) || []).length;
+        const m = buf.match(/\/Count\s+(\d+)/);
+        if (m && +m[1] > pdfPages) pdfPages = +m[1];
+      } catch (e) {
+        t.info(
+          'print-pdf-unavailable',
+          '这个 Chrome 不给 printToPDF（headful 下没有）：' + String((e && e.message) || e).slice(0, 80)
+        );
+      }
+      if (pdfPages != null)
+        t.assert(
+          'print-pdf-page-count',
+          pdfPages === info.pages,
+          `printToPDF 出 ${pdfPages} 页 = 预览 ${info.pages} 页`
+        );
+      await t.cdp('Emulation.setEmulatedMedia', { media: '' });
+
+      await t.step('真 Esc 关闭预览');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#printModal')).display==='none' && !document.body.classList.contains('printing')`,
+        5000,
+        'Esc 关闭、body.printing 收回'
+      );
+
+      await t.step('文件 ▾ → 真点「导出平面图图片（PNG）」：读真下载的文件');
+      if (fs.existsSync(t.downloads))
+        for (const n of fs.readdirSync(t.downloads))
+          if (n.endsWith('.png')) fs.rmSync(t.downloads + '/' + n, { force: true });
+      await ensureProTools(t);
+      await t.click('#btnExport');
+      let pngPath = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && !pngPath) {
+        if (fs.existsSync(t.downloads)) {
+          const f = fs.readdirSync(t.downloads).find((n) => /平面图.*\.png$/.test(n) && !n.endsWith('.crdownload'));
+          if (f) pngPath = t.downloads + '/' + f;
+        }
+        if (!pngPath) await new Promise((r) => setTimeout(r, 300));
+      }
+      const size = pngPath ? fs.statSync(pngPath).size : 0;
+      const fname = pngPath ? pngPath.split('/').pop() : '';
+      t.assert(
+        'print-png-downloaded',
+        !!pngPath && size > 20000 && fname.indexOf(info.name) >= 0 && fname !== '2D平面布局.png',
+        `下载「${fname}」${size} 字节`
+      );
+
+      await t.step('收尾：删掉摆进来的那件');
+      await t.eval(
+        `(()=>{state.items=state.items.filter(i=>i.uid!==${uid}); selOnly(null); drawFurniture(); save();})()`
+      );
+      await t.eval(`document.querySelector('#catSearch').value=''; buildCatalog('')`);
     },
   },
 ];

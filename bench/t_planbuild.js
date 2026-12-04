@@ -7027,8 +7027,9 @@ async function runPBTest() {
         'pb-shop-csv-text',
         csv.charCodeAt(0) === 0xfeff &&
           csv.indexOf('"\'=1+1 自制柜"') > 0 &&
-          csv.indexOf('"SANSEVIERIA 虎尾兰（盆径 20）","2","24.99","49.98"') > 0 &&
-          /"合计","6","","249\.96"/.test(csv) &&
+          csv.indexOf('"SANSEVIERIA 虎尾兰（盆径 20）","2","件","24.99","49.98"') >
+            0 /* S28-48：数量之后多「单位」列 */ &&
+          /"合计","6","件","","249\.96"/.test(csv) &&
           txt.indexOf('· SANSEVIERIA 虎尾兰（盆径 20） — US$24.99 × 2 = US$49.98 ') > 0 &&
           txt.split('\n').slice(-1)[0] ===
             '采购 6 件 · 合计约 US$249.96（2 件无价、1 件房子自带的灯不计价、1 件目录里没有（不计价））',
@@ -25215,7 +25216,7 @@ async function runPBTest() {
             L1.buy === 0 &&
             !!rowK &&
             rowK[2] === '已有' &&
-            rowK[6] === '' &&
+            rowK[7] === '' /* S28-48：数量之后多「单位」列，单价挪到第 8 列 */ &&
             /已有 · 1 件/.test(listTxt) &&
             !!Q('#pSt button[data-st=own].on'),
           '三段「' +
@@ -25429,7 +25430,7 @@ async function runPBTest() {
           const rB = rows.find((r) => r[4] === tB.name);
           const subs = rows.filter((r) => r[4] === '房间小计');
           const L5 = shoppingListNow();
-          const subSum = subs.reduce((a, r) => a + +r[7], 0);
+          const subSum = subs.reduce((a, r) => a + +r[8], 0); /* S28-48：数量之后多「单位」列，小计挪到第 9 列 */
           const tag = Q('#plRows').textContent;
           roomOk =
             head[1] === '房间' &&
@@ -29102,6 +29103,924 @@ async function runPBTest() {
       } catch (_e) {
         /* 收尾失败不影响结果 */
       }
+      /* ===== 77. S28f-2 · 交付物与表达力（下）：S28-07 搜索、S28-48 清单口径、S28-59 装修用量角标 / 左栏、S28-10 出图页 · 打印 · PNG
+       （先在修复之前的 0e54edc 快照上红：那上面没有同义词表 / 单位列 / 用量角标 / 出图页） ===== */
+      {
+        const plan77 = PLAN_ID;
+        try {
+          if (wallEdit.on) setWallEdit(false);
+          if (state.view !== '2d') setView('2d');
+          if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+        } catch (_e) {
+          /* 下面的断言会说清楚 */
+        }
+        await tick();
+        const keepItems77 = JSON.parse(JSON.stringify(state.items));
+        const keepCat77 = JSON.parse(JSON.stringify(state.customCat));
+        const keepLay77 = JSON.parse(JSON.stringify(LAY));
+        const keepRooms77 = JSON.parse(JSON.stringify(DOC.rooms || []));
+        const keepRing77 = undoRing.slice(),
+          keepRedo77 = redoRing.slice();
+        const N77 = catalogAll().length;
+        const cards77 = (q) => {
+          buildCatalog(q);
+          return [...document.querySelectorAll('#catList .catGroup .catCard .ph')].map(
+            (e) => catalogAll().find((c) => c.id === e.dataset.thumb) || {}
+          );
+        };
+        const kiv77 = CATALOG.find(
+          (c) => /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅' && c.kind === 'sofa' && c.price > 0
+        );
+        const reset77 = async () => {
+          if (catSwap) swapEnd();
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+          LAY = LAYOUTS.defaultLayouts();
+          state.items = [];
+          state.customCat = [];
+          resetUndoRings();
+          selOnly(null);
+          buildCatalog('');
+          drawFurniture();
+          save();
+          await tick();
+        };
+        /* 一间有范围的房间：按第一个房间标签的位置识别（内置户型 = LABELS；自画 / 导入 = DOC.rooms 的 pos） */
+        const room77 = () => {
+          const cands = docImported()
+            ? (DOC.rooms || []).filter((r) => r.pos).map((r) => r.pos)
+            : (typeof LABELS !== 'undefined' ? LABELS : []).map((L) => L.p);
+          for (const p of cands) {
+            try {
+              const r = pickRoomAt(p[0], p[1]);
+              if (r && r.poly && r.poly.length >= 3) return r;
+            } catch (_e) {
+              /* 下一个 */
+            }
+          }
+          return null;
+        };
+        const capA77 = async (fn, maxTicks) => {
+          let cap = null;
+          const ac0 = HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click = function () {
+            cap = { href: this.href || '', name: this.download || '' };
+          };
+          try {
+            fn();
+            for (let i = 0; i < (maxTicks || 80) && !cap; i++) await tick();
+          } finally {
+            HTMLAnchorElement.prototype.click = ac0;
+          }
+          return cap;
+        };
+        const png77 = (href) =>
+          Promise.race([
+            new Promise((res) => {
+              const im = new Image();
+              im.onload = () => {
+                try {
+                  const c = document.createElement('canvas');
+                  c.width = im.width;
+                  c.height = im.height;
+                  const g = c.getContext('2d');
+                  g.drawImage(im, 0, 0);
+                  const px = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3);
+                  res({
+                    w: im.width,
+                    h: im.height,
+                    tl: px(2, 2),
+                    br: px(im.width - 3, im.height - 3),
+                    tr: px(im.width - 3, 2),
+                  });
+                } catch (e) {
+                  res({ err: e.message });
+                }
+              };
+              im.onerror = () => res({ err: 'onerror' });
+              im.src = href;
+            }),
+            (async () => {
+              for (let i = 0; i < 120; i++) await tick();
+              return { err: 'timeout' };
+            })(),
+          ]);
+        try {
+          await reset77();
+        } catch (e) {
+          T('pb-s28f2-setup', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.1 S28-07：常用词都搜得到（以前只对名字 / 分类做子串匹配：椅子 / 书架 / 镜子 / 挂画 / 双人床 / sofa / bed / chair / lamp / rug / desk / table 全是 0） */
+          const words = [
+            '椅子',
+            '书架',
+            '镜子',
+            '挂画',
+            '双人床',
+            'sofa',
+            'bed',
+            'chair',
+            'lamp',
+            'rug',
+            'desk',
+            'table',
+          ];
+          const got = words.map((w) => [w, cards77(w).length]);
+          buildCatalog('');
+          T(
+            'pb-s28-07-common-words-hit',
+            got.every(([, n]) => n > 0),
+            got.map(([w, n]) => w + '=' + n).join(' ')
+          );
+        } catch (e) {
+          T('pb-s28-07-common-words-hit', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.2 S28-07：搜「沙发」前 5 条是沙发（kind = sofa / sofaL），不是名字里带「沙发」的单椅（research/18 §2.4 的新细节） */
+          const first = cards77('沙发').slice(0, 5);
+          buildCatalog('');
+          T(
+            'pb-s28-07-sofa-ranks-before-armchair',
+            first.length === 5 && first.every((c) => c.kind === 'sofa' || c.kind === 'sofaL'),
+            '前 5 条 kind=' + first.map((c) => c.kind).join(',')
+          );
+        } catch (e) {
+          T('pb-s28-07-sofa-ranks-before-armchair', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.3 S28-07：零结果 —— 文案不再承诺「英文名都能搜」；给分类芯片（点一个 = 清掉搜索词、跳到那一组）和最接近的几件（卡片真能点） */
+          cards77('xyzq');
+          const em = Q('#catEmpty');
+          const txt = em ? em.textContent : '';
+          const chips = em ? [...em.querySelectorAll('button[data-chip]')] : [];
+          cards77('shelfz');
+          const near = [...document.querySelectorAll('#catEmpty .catCard .ph')].map(
+            (e) => (catalogAll().find((c) => c.id === e.dataset.thumb) || {}).kind
+          );
+          const nearOk = near.length > 0 && near.every((k) => k === 'shelf' || k === 'bookcase');
+          cards77('xyzq');
+          const chip = [...Q('#catEmpty').querySelectorAll('button[data-chip]')].find((b) => b.dataset.chip === '客厅');
+          if (chip) chip.click();
+          await tick();
+          const after = {
+            q: Q('#catSearch').value,
+            cards: document.querySelectorAll('#catList .catGroup .catCard').length,
+            on: (Q('#catChips button.on') || {}).dataset ? Q('#catChips button.on').dataset.chip : '',
+          };
+          const n0 = state.items.length;
+          cards77('shelfz');
+          const card = Q('#catEmpty .catCard');
+          if (card) card.click();
+          await tick();
+          const added = state.items.length === n0 + 1;
+          buildCatalog('');
+          T(
+            'pb-s28-07-empty-state-chips-and-nearest',
+            !!em &&
+              !/英文名|都能搜/.test(txt) &&
+              /xyzq/.test(txt) &&
+              chips.length >= 8 &&
+              nearOk &&
+              after.q === '' &&
+              after.cards > 0 &&
+              after.on === '客厅' &&
+              added,
+            '文案「' +
+              txt.slice(0, 40) +
+              '」芯片 ' +
+              chips.length +
+              ' 个 · shelfz 最接近=' +
+              near.join(',') +
+              ' · 点「客厅」后 搜索框「' +
+              after.q +
+              '」卡片 ' +
+              after.cards +
+              ' 亮着=' +
+              after.on +
+              ' · 点最接近的卡片加了一件=' +
+              added
+          );
+        } catch (e) {
+          T('pb-s28-07-empty-state-chips-and-nearest', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.4 S28-07：搜「台灯」—— 目录里只有落地灯，直说并指向自定义件 */
+          const n = cards77('台灯').length;
+          const txt = (Q('#catEmpty') || {}).textContent || '';
+          buildCatalog('');
+          T(
+            'pb-s28-07-table-lamp-hint',
+            n === 0 && /落地灯/.test(txt) && /自定义/.test(txt),
+            '结果 ' + n + ' · 文案「' + txt.slice(0, 80) + '」'
+          );
+        } catch (e) {
+          T('pb-s28-07-table-lamp-hint', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.5 S28-07：同义词表里没有一个词命中半个目录（每个键 0 < 命中 ≤ 1/3）；「柜」这种子串照旧只命中名字里带它的 */
+          const keys = Object.keys(SEARCH_SYN);
+          const over = [],
+            zero = [];
+          let mx = 0;
+          for (const k of keys) {
+            const n = cards77(k).length;
+            if (n > mx) mx = n;
+            if (n > N77 / 3) over.push(k + ':' + n);
+            if (!n) zero.push(k);
+          }
+          const cab = cards77('柜').length;
+          buildCatalog('');
+          T(
+            'pb-s28-07-synonyms-bounded',
+            keys.length >= 40 && !over.length && !zero.length && cab > 0 && cab <= N77 / 3,
+            keys.length +
+              ' 个键 · 最多命中 ' +
+              mx +
+              ' / ' +
+              N77 +
+              ' · 超 1/3：' +
+              (over.join(',') || '无') +
+              ' · 零命中：' +
+              (zero.join(',') || '无') +
+              ' · 「柜」=' +
+              cab
+          );
+        } catch (e) {
+          T('pb-s28-07-synonyms-bounded', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.6 S28-48：CSV 多一列「单位」（家具 = 件、地板 = m²、装修 = L …），每行列数一样；合计行也有单位 */
+          await reset77();
+          addItem(kiv77.id);
+          await tick();
+          const r = room77();
+          if (r) {
+            r.floor = { mat: 'oakSmoke' };
+            r.wallColor = '#4f604f';
+            geoChanged();
+            await tick();
+          }
+          const csv = CATPACK.shoppingCSV(shoppingListNow(), {
+            currency: 'US$',
+            floors: shoppingFloors(),
+            deco: shoppingDeco(),
+          }).replace(/^\uFEFF/, '');
+          const lines = csv.trim().split('\r\n');
+          const head = lines[0].split('","').map((x) => x.replace(/"/g, ''));
+          const iU = head.indexOf('单位');
+          const cols = new Set(lines.map((l) => l.split('","').length));
+          const row = (re) => lines.find((l) => re.test(l));
+          const kivRow = row(/KIVIK/),
+            flRow = row(/"地板"/),
+            paintRow = row(/"涂料"/),
+            totRow = row(/"合计"/);
+          const cell = (l, i) => (l ? (l.split('","')[i] || '').replace(/"/g, '') : null);
+          T(
+            'pb-s28-48-csv-unit-column',
+            iU === 6 &&
+              cols.size === 1 &&
+              cell(kivRow, iU) === '件' &&
+              cell(totRow, iU) === '件' &&
+              !!flRow &&
+              cell(flRow, iU) === 'm²' &&
+              !!paintRow &&
+              cell(paintRow, iU) === 'L',
+            '表头 ' +
+              head.join('/') +
+              ' · 列数集合 ' +
+              [...cols].join(',') +
+              ' · KIVIK 单位=' +
+              cell(kivRow, iU) +
+              ' 地板=' +
+              cell(flRow, iU) +
+              ' 涂料=' +
+              cell(paintRow, iU) +
+              ' 合计=' +
+              cell(totRow, iU)
+          );
+        } catch (e) {
+          T('pb-s28-48-csv-unit-column', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.7 S28-48：文本合计里不再「合计约 ≈」（加元视图下 KIVIK 按汇率折算 → 「合计 ≈CA$…」） */
+          await reset77();
+          const noCa = CATALOG.find((c) => c.price > 0 && !c.priceCA && !c.caNA && !isBuiltIn(c) && !c.sourcePack);
+          addItem(noCa.id);
+          await tick();
+          setCurrency('cad');
+          await tick();
+          const L = shoppingListNow();
+          const txt = CATPACK.shoppingText(L, { title: 'T', money: (v) => fmtMoney2(v) });
+          setCurrency('usd');
+          await tick();
+          const last = txt.split('\n').pop();
+          T(
+            'pb-s28-48-text-total-no-double-approx',
+            L.approx > 0 && !/合计约\s*≈/.test(txt) && /合计 ≈CA\$/.test(last),
+            '折算件 ' + L.approx + ' · 合计行「' + last + '」'
+          );
+        } catch (e) {
+          T('pb-s28-48-text-total-no-double-approx', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.8 S28-48：公制 / 英制同一个覆盖率 —— 同一组墙 gal × 3.785 与 L 相差不超过一个取整单位（以前 10 m²/L vs 350 ft²/gal，差约 17%） */
+          await reset77();
+          const r = room77();
+          if (!r) throw new Error('没有能识别范围的房间');
+          r.wallColor = '#4f604f';
+          geoChanged();
+          await tick();
+          state.unit = 'cm';
+          const L = (decoUsage().find((u) => u.cat === '涂料') || {}).qty;
+          state.unit = 'ft';
+          const g = decoUsage().find((u) => u.cat === '涂料') || {};
+          state.unit = 'cm';
+          const gal = g.qty;
+          const diff = Math.abs(gal * 3.78541 - L);
+          T(
+            'pb-s28-48-paint-coverage-one-constant',
+            L >= 1 &&
+              gal >= 1 &&
+              g.unit === 'gal' &&
+              diff <= 3.79 &&
+              PAINT_FT2_PER_GAL > 400 &&
+              PAINT_FT2_PER_GAL < 415,
+            'L=' +
+              L +
+              ' gal=' +
+              gal +
+              '（×3.785 = ' +
+              (gal * 3.78541).toFixed(2) +
+              ' L，差 ' +
+              diff.toFixed(2) +
+              '）· ft²/gal=' +
+              PAINT_FT2_PER_GAL.toFixed(1)
+          );
+        } catch (e) {
+          T('pb-s28-48-paint-coverage-one-constant', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.9 S28-48：天花行也进 CSV（S29b 把天花算进涂料：自选颜色单列「涂料 · 天花 · 色名」） */
+          const r = room77();
+          if (!r) throw new Error('没有能识别范围的房间');
+          delete r.wallColor;
+          r.ceil = '#5f7a96';
+          geoChanged();
+          await tick();
+          const csv = CATPACK.shoppingCSV(shoppingListNow(), {
+            currency: 'US$',
+            floors: shoppingFloors(),
+            deco: shoppingDeco(),
+          });
+          const row = csv.split('\r\n').find((l) => /"涂料","天花/.test(l));
+          delete r.ceil;
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28-48-ceiling-row-in-csv',
+            !!row && /"L"/.test(row) && /天花/.test(row),
+            row ? row.slice(0, 120) : '（CSV 里没有天花行）'
+          );
+        } catch (e) {
+          T('pb-s28-48-ceiling-row-in-csv', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.10 S28-59：只做了装修（没摆家具）时，清单页签的角标和右下角芯片都能看出有用量（「0 件 · 用量 N」） */
+          await reset77();
+          const r = room77();
+          if (!r) throw new Error('没有能识别范围的房间');
+          r.wallColor = '#4f604f';
+          r.floor = { mat: 'oakSmoke' };
+          geoChanged();
+          await tick();
+          const badge = Q('#tabListN').textContent,
+            chip = Q('#totals').textContent;
+          const nU = floorUsage().size + decoUsage().length;
+          delete r.wallColor;
+          delete r.floor;
+          geoChanged();
+          await tick();
+          const badge2 = Q('#tabListN').textContent,
+            chip2 = Q('#totals').textContent;
+          T(
+            'pb-s28-59-usage-in-badge-and-chip',
+            nU >= 2 &&
+              new RegExp('用量 ' + nU).test(badge) &&
+              new RegExp('清单 0 件 · 用量 ' + nU).test(chip) &&
+              badge2.trim() === '0' &&
+              !/用量/.test(chip2),
+            '用量行 ' +
+              nU +
+              ' · 角标「' +
+              badge +
+              '」芯片「' +
+              chip.slice(0, 40) +
+              '」· 清掉后 角标「' +
+              badge2 +
+              '」芯片「' +
+              chip2.slice(0, 30) +
+              '」'
+          );
+        } catch (e) {
+          T('pb-s28-59-usage-in-badge-and-chip', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.11 S28-59：套用整屋配色成功的说明里写「用量见右边清单」 */
+          await reset77();
+          enterArea('deco');
+          await tick();
+          const ring0 = undoRing.length;
+          SCHEME_UI.sel = SCHEMES[0].id;
+          schemeApplyNow();
+          await tick();
+          const msg = Q('#wMsg').textContent;
+          const okMsg = /已套用/.test(msg) && /用量见右边清单/.test(msg);
+          if (undoRing.length > ring0) undoStep();
+          await tick();
+          setWallEdit(false);
+          await tick();
+          T('pb-s28-59-scheme-msg-points-to-usage', okMsg, '「' + msg.slice(0, 120) + '」');
+        } catch (e) {
+          T('pb-s28-59-scheme-msg-points-to-usage', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.12 S28-59：装修左栏有「厨房与洁具」一节：户型自带的厨房 + 台面 + 每件洁具各一行，点一行 = 选中它 */
+          await reset77();
+          enterArea('deco');
+          await tick();
+          const head = [...document.querySelectorAll('#dpRooms .dpHead')].find((h) => /厨房与洁具/.test(h.textContent));
+          const rows = [...document.querySelectorAll('#dpRooms .kitRow')];
+          const want = (kitchenPolys().length ? 1 : 0) + effRuns().length + effFixtures().length;
+          const vis =
+            !!head &&
+            head.getBoundingClientRect().height > 0 &&
+            rows.every((b) => b.getBoundingClientRect().height > 0); /* 点行会重建左栏：先量再点 */
+          const fxRow = rows.find((b) => /^fx:/.test(b.dataset.kit || ''));
+          let selFx = null;
+          if (fxRow) {
+            const kit = fxRow.dataset.kit;
+            fxRow.click();
+            await tick();
+            const onRow = Q('#dpRooms .kitRow.on'); /* 点一行会重建左栏：按 data-kit 重新找 */
+            selFx =
+              !!wallEdit.sel &&
+              wallEdit.sel.kind === 'fx' &&
+              'fx:' + wallEdit.sel.id === kit &&
+              !!onRow &&
+              onRow.dataset.kit === kit;
+          }
+          const kRow = rows.find((b) => /^kitchen:/.test(b.dataset.kit || ''));
+          let selK = null;
+          if (kRow) {
+            kRow.click();
+            await tick();
+            const onRow = Q('#dpRooms .kitRow.on');
+            selK =
+              !!wallEdit.sel && wallEdit.sel.kind === 'kitchen' && !!onRow && onRow.dataset.kit === 'kitchen:kitchen';
+          }
+          setWallEdit(false);
+          await tick();
+          T(
+            'pb-s28-59-left-panel-kitchen-fixtures',
+            !!head && vis && rows.length === want && want >= 1 && selFx !== false && selK !== false && (selFx || selK),
+            '标题=' +
+              !!head +
+              ' 行 ' +
+              rows.length +
+              ' / 应有 ' +
+              want +
+              ' · 点洁具行选中=' +
+              selFx +
+              ' · 点厨房行选中=' +
+              selK
+          );
+        } catch (e) {
+          T('pb-s28-59-left-panel-kitchen-fixtures', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.13 S28-10：「文件 ▾」里有「打印 / 存成 PDF…」；@media print 规则 > 0；导出相关代码里没有 alert( */
+          const b = Q('#btnPrint');
+          const inMenu = !!b && !!b.closest('#proTools') && /打印 \/ 存成 PDF/.test(b.textContent);
+          const rules = [...document.styleSheets]
+            .flatMap((ss) => {
+              try {
+                return [...ss.cssRules];
+              } catch (e) {
+                return [];
+              }
+            })
+            .filter((r) => r.media && /print/.test(r.media.mediaText)).length;
+          const src =
+            String(Q('#btnExport').onclick) +
+            String(exportPlanPNG) +
+            String(sheetPNG) +
+            String(exportFail) +
+            String(printRender) +
+            String(printOpen);
+          T(
+            'pb-s28-10-menu-print-css-no-alert',
+            inMenu && rules > 0 && !/alert\(/.test(src),
+            '菜单项=' + inMenu + ' · @media print 规则 ' + rules + ' · 导出代码含 alert(=' + /alert\(/.test(src)
+          );
+        } catch (e) {
+          T('pb-s28-10-menu-print-css-no-alert', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.14 S28-10：出图页 —— 每层一页、白底黑墙、房间名 + 面积、比例尺、标题块；没有选中框 / 冲突 / 悬停 / 手柄 / 底图描线 / 量尺寸 / 编辑层；
+           打开预览不动选择集；关掉后 body.printing 收回 */
+          await reset77();
+          addItem(kiv77.id);
+          await tick();
+          const a = state.items[state.items.length - 1];
+          addItem(kiv77.id);
+          await tick();
+          const b = state.items[state.items.length - 1];
+          b.x = a.x + 1;
+          b.y = a.y; /* 两件重叠 → 画面上有冲突红框 */
+          selOnly(a.uid);
+          drawFurniture();
+          await tick();
+          const redBefore = document.querySelectorAll('#furn .furn.overlap').length;
+          const selBefore = selected;
+          printOpen();
+          await tick();
+          const pages = [...document.querySelectorAll('#printPages .ppage')],
+            plan = pages.filter((p) => p.classList.contains('plan'));
+          const sv = plan[0] && plan[0].querySelector('svg.sheet');
+          const nLv = hasLevelsNow() ? LV.sortedLevels(DOC).length : 1;
+          const labels = sv
+            ? [...sv.querySelectorAll('.roomlabel')].map((t) => t.textContent.replace(/\s+/g, ' '))
+            : [];
+          const bad = sv
+            ? [
+                '.selBox',
+                '.sel',
+                '.hov',
+                '.overlap',
+                '#trace',
+                '#ctxDims',
+                '#wedit',
+                '#meas',
+                '.rotHandle',
+                '.selGroupBox',
+                '.fitHide',
+                '#bgGrid',
+                '.lowerRef',
+              ].map((s) => s + '=' + sv.querySelectorAll(s).length)
+            : [];
+          const badN = bad.reduce((n, s) => n + +s.split('=')[1], 0);
+          const bg = sv ? (sv.querySelector('rect.sheetBg') || {}).getAttribute('fill') : '';
+          const wall = sv ? sv.querySelector('.wallp') : null;
+          const wallStroke = wall ? wall.getAttribute('fill') + '×' + sv.querySelectorAll('.wallp').length : '';
+          const scale = sv ? sv.querySelectorAll('.sheetScale rect').length : 0;
+          const tt = sv ? [...sv.querySelectorAll('text.tt, text.ts')].map((t) => t.textContent) : [];
+          const titleOk =
+            tt.length >= 2 &&
+            tt[0].indexOf(currentDoc().name) >= 0 &&
+            /面积 .*m²/.test(tt[1]) &&
+            /比例约 1:\d+/.test(tt[1]) &&
+            /\d{4}-\d{2}-\d{2}/.test(tt[1]);
+          const furnN = sv ? sv.querySelectorAll('.furn').length : 0;
+          const open =
+            getComputedStyle(Q('#printModal')).display === 'flex' && document.body.classList.contains('printing');
+          const selAfter = selected;
+          printClose();
+          await tick();
+          const closed =
+            getComputedStyle(Q('#printModal')).display === 'none' && !document.body.classList.contains('printing');
+          const redAfter = document.querySelectorAll('#furn .furn.overlap').length;
+          T(
+            'pb-s28-10-sheet-per-level-clean',
+            open &&
+              closed &&
+              plan.length === nLv &&
+              !!sv &&
+              labels.length >= 1 &&
+              labels.some((l) => /m²|sq ft/.test(l)) &&
+              badN === 0 &&
+              bg === '#ffffff' &&
+              /^#111111×[1-9]/.test(wallStroke) &&
+              scale === 5 &&
+              titleOk &&
+              furnN === 2 &&
+              selAfter === selBefore &&
+              redBefore >= 1 &&
+              redAfter === redBefore,
+            '页 ' +
+              pages.map((p) => p.className).join(',') +
+              ' · 层数 ' +
+              nLv +
+              ' · 标签 ' +
+              JSON.stringify(labels.slice(0, 3)) +
+              ' · 不该有的 ' +
+              bad.join(' ') +
+              ' · 底 ' +
+              bg +
+              ' 墙 ' +
+              wallStroke +
+              ' · 比例尺格 ' +
+              scale +
+              ' · 标题 ' +
+              JSON.stringify(tt) +
+              ' · 家具 ' +
+              furnN +
+              ' · 选中 ' +
+              selBefore +
+              '→' +
+              selAfter +
+              ' · 红框 ' +
+              redBefore +
+              '→' +
+              redAfter +
+              ' · 开=' +
+              open +
+              ' 关=' +
+              closed
+          );
+        } catch (e) {
+          T('pb-s28-10-sheet-per-level-clean', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+
+        try {
+          /* 77.15 S28-10：出图页的取景把整层都装进去（地板轮廓 + 每件家具的外包框都在 viewBox 里，带边） */
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          await tick();
+          const vb = s.vb;
+          const inside = (x, y) => x * S >= vb.x && x * S <= vb.x + vb.w && y * S >= vb.y && y * S <= vb.y + vb.h;
+          const fpIn = floorPts().every((p) => inside(p[0], p[1]));
+          const itIn = state.items.every((it) => {
+            const sp = itemSpec(it),
+              h = sp ? Math.hypot(cm2ft(sp.w), cm2ft(sp.d)) / 2 : 0;
+            return inside(it.x - h, it.y - h) && inside(it.x + h, it.y + h);
+          });
+          const vbs = s.svg.getAttribute('viewBox');
+          T(
+            'pb-s28-10-sheet-frames-whole-level',
+            fpIn && itIn && vbs === '0 0 ' + SHEET_W + ' ' + SHEET_H,
+            '轮廓全在=' +
+              fpIn +
+              ' 家具全在=' +
+              itIn +
+              ' · 页 viewBox ' +
+              vbs +
+              ' · 图 ' +
+              JSON.stringify(vb).slice(0, 90)
+          );
+        } catch (e) {
+          T('pb-s28-10-sheet-frames-whole-level', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.16 S28-10：「导出平面图图片（PNG）」= 同一张出图页：2 倍分辨率、白底、四角白；文件名带户型名（和方案名）；放大编辑画布之后导出结果逐字节相同 */
+          const cap1 = await capA77(() => Q('#btnExport').click());
+          const d1 = cap1 ? await png77(cap1.href) : null;
+          const vb0 = Object.assign({}, vb);
+          vb.x += vb.w * 0.3;
+          vb.y += vb.h * 0.3;
+          vb.w *= 0.4;
+          vb.h *= 0.4;
+          svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+          gridZoomUI();
+          await tick();
+          const cap2 = await capA77(() => Q('#btnExport').click());
+          Object.assign(vb, vb0);
+          svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+          gridZoomUI();
+          await tick();
+          const white = (p) => p && p[0] === 255 && p[1] === 255 && p[2] === 255;
+          const nameOk =
+            !!cap1 &&
+            cap1.name === planPngName(curLevelId()) &&
+            cap1.name.indexOf(currentDoc().name) >= 0 &&
+            /平面图\.png$/.test(cap1.name) &&
+            cap1.name !== '2D平面布局.png';
+          T(
+            'pb-s28-10-png-white-2x-zoom-invariant',
+            !!cap1 &&
+              /^data:image\/png/.test(cap1.href) &&
+              !!d1 &&
+              !d1.err &&
+              d1.w === SHEET_W * 2 &&
+              d1.h === SHEET_H * 2 &&
+              white(d1.tl) &&
+              white(d1.br) &&
+              white(d1.tr) &&
+              nameOk &&
+              !!cap2 &&
+              cap2.href === cap1.href,
+            '文件「' +
+              (cap1 ? cap1.name : '（没下载）') +
+              '」· 图 ' +
+              JSON.stringify(d1) +
+              ' · 放大后再导出相同=' +
+              (!!cap2 && !!cap1 && cap2.href === cap1.href)
+          );
+        } catch (e) {
+          T('pb-s28-10-png-white-2x-zoom-invariant', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 77.17 S28-10：导入户型的照片底图跟随「显示底图」开关（底图 ▾ → 显示底图）：2D 与出图页同一个判据 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const made = !!r1 && PLAN_ID !== plan77;
+          const px1 =
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+          DOC.baseImage = { data: px1, w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          build2D();
+          underlayMenuUI();
+          await tick();
+          const live1 = svg.querySelectorAll('image').length;
+          const s1 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const img1 = s1.svg.querySelectorAll('image').length;
+          const btn = Q('#btnBaseImg');
+          const en1 = !!btn && !btn.disabled && btn.classList.contains('on');
+          btn.click();
+          await tick();
+          const live2 = svg.querySelectorAll('image').length;
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const img2 = s2.svg.querySelectorAll('image').length;
+          const off2 = !btn.classList.contains('on');
+          btn.click();
+          await tick();
+          const live3 = svg.querySelectorAll('image').length;
+          /* 收尾：删掉这份户型（两步确认），回到 plan77 */
+          deleteCurrentPlan();
+          await tick();
+          deleteCurrentPlan();
+          await tick();
+          if (PLAN_ID !== plan77) switchPlan(plan77, true);
+          await tick();
+          T(
+            'pb-s28-10-baseimg-follows-toggle',
+            made &&
+              live1 === 1 &&
+              img1 === 1 &&
+              en1 &&
+              live2 === 0 &&
+              img2 === 0 &&
+              off2 &&
+              live3 === 1 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan77,
+            '新建=' +
+              made +
+              ' · 开：2D ' +
+              live1 +
+              ' 出图页 ' +
+              img1 +
+              ' 按钮亮=' +
+              en1 +
+              ' · 关：2D ' +
+              live2 +
+              ' 出图页 ' +
+              img2 +
+              ' 按钮灭=' +
+              off2 +
+              ' · 再开 2D ' +
+              live3 +
+              ' · 户型数 ' +
+              n0 +
+              '→' +
+              PLAN_REG.plans.length
+          );
+        } catch (e) {
+          T('pb-s28-10-baseimg-follows-toggle', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan77) {
+              deleteCurrentPlan();
+              deleteCurrentPlan();
+              if (PLAN_ID !== plan77) switchPlan(plan77, true);
+            }
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 77.18 S28-48：多层户型的地板行填楼层（CSV 楼层列 / 文本【层名】）—— 空白户型画一圈墙、识别房间、铺地面，加一层再识别、铺地面 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const X = 200,
+            Y = 200;
+          pushUserWall(X, Y, X + 14, Y, 'w', 6);
+          pushUserWall(X + 14, Y, X + 14, Y + 10, 'w', 6);
+          pushUserWall(X + 14, Y + 10, X, Y + 10, 'w', 6);
+          pushUserWall(X, Y + 10, X, Y, 'w', 6);
+          geoChanged();
+          await tick();
+          const ra = pickRoomAt(X + 7, Y + 5);
+          if (ra) ra.floor = { mat: 'oakSmoke' };
+          geoChanged();
+          await tick();
+          const lv = addLevelUI('above');
+          await tick();
+          const rb = pickRoomAt(X + 7, Y + 5);
+          if (rb) rb.floor = { mat: 'oakSmoke' };
+          geoChanged();
+          await tick();
+          const F = shoppingFloors();
+          const csv = CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', floors: F, deco: shoppingDeco() });
+          const txt = CATPACK.shoppingText(shoppingListNow(), {
+            title: 'T',
+            money: (v) => fmtMoney2(v),
+            floors: F,
+            deco: shoppingDeco(),
+          });
+          const lvNames = F.map((f) => f.level);
+          const csvOk = /"一层","","","地板"/.test(csv) && /"二层","","","地板"/.test(csv);
+          const txtOk = /【一层】/.test(txt) && /【二层】/.test(txt);
+          deleteCurrentPlan();
+          await tick();
+          deleteCurrentPlan();
+          await tick();
+          if (PLAN_ID !== plan77) switchPlan(plan77, true);
+          await tick();
+          T(
+            'pb-s28-48-floor-rows-carry-level',
+            !!r1 &&
+              !!ra &&
+              !!rb &&
+              !!lv &&
+              F.length === 2 &&
+              lvNames.includes('一层') &&
+              lvNames.includes('二层') &&
+              csvOk &&
+              txtOk &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan77,
+            '地板行 ' +
+              F.length +
+              ' 层名 ' +
+              JSON.stringify(lvNames) +
+              ' · CSV 楼层列=' +
+              csvOk +
+              ' 文本分层=' +
+              txtOk +
+              ' · 户型数 ' +
+              n0 +
+              '→' +
+              PLAN_REG.plans.length
+          );
+        } catch (e) {
+          T('pb-s28-48-floor-rows-carry-level', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan77) {
+              deleteCurrentPlan();
+              deleteCurrentPlan();
+              if (PLAN_ID !== plan77) switchPlan(plan77, true);
+            }
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          if (catSwap) swapEnd();
+          if (wallEdit.on) setWallEdit(false);
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+          if (PLAN_ID !== plan77) switchPlan(plan77, true);
+          DOC.rooms = keepRooms77;
+          LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay77) || undefined);
+          state.items = keepItems77;
+          state.customCat = keepCat77;
+          resetUndoRings();
+          undoRing.push(...keepRing77);
+          redoRing.push(...keepRedo77);
+          selOnly(null);
+          buildCatalog('');
+          geoChanged();
+          drawFurniture();
+          save();
+          await tick();
+        } catch (_e) {
+          /* 收尾失败不影响结果 */
+        }
+      }
+
       I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 320000 / 340000）');
     }
 
