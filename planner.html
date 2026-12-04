@@ -4693,7 +4693,7 @@ function planSelectUI(){
   syncUnitUI();    // S28-26：长度单位跟着户型存 —— 换户型 / 新建 / 导入 / 撤销回另一份之后 ⚙ 里的高亮跟着换（以前停在上一份的单位上）
 }
 /* 切户型不是「一次编辑」：两个环都清空，不然 Ctrl+Z 会把上一份户型的文档写进这一份的键。 */
-function resetUndoRings(){ undoRing.length=0; redoRing.length=0; lastGesture=null; ringStash.clear(); undoDropArch.clear(); updateUndoUI(); }
+function resetUndoRings(){ undoRing.length=0; redoRing.length=0; lastGesture=null; ringStash.clear(); ringForeign.clear(); undoDropArch.clear(); updateUndoUI(); }
 /* 换户型（切过去 / 新建空白 / 撤销回另一份）时，编辑层里存的是「上一份文档的实体 id」
    和「上一份坐标上的进行中绘制」。不作废就会在新户型的图上留下悬空引用：
    工具条描述一个不存在的东西、Delete 说「已删除」而什么都没删（还往撤销环塞一步死快照）、
@@ -4893,6 +4893,31 @@ function layoutCatSame(was){
     if(!used.has(id)) return false; }                             /* ③ 新加的、看得见、没有哪套方案在用 */
   return true;
 }
+/* S28f-1 复核第 4 轮 R4-01：作废判据以环里的快照为准，不只比收环那一刻的目录。这套方案的环收着的时候别的方案往共用目录里带进来的条目
+   （ringForeign：切回来时目录里有、收环那一刻没有的 id，跟着这套方案的环走、环作废时一起清）环里的快照不知道它们，恢复任何一份都会出事：
+   ① 它还被别的方案在用 —— 哪一份快照带着它、内容却不一样（那边改过尺寸 / 「长得像」；或者是这边撤掉的同款被那边 ⌘V 带回来又改了）
+      → 撤销 / 重做把它换成快照里那份，别的方案摆着的几件跟着变 → 作废；
+   ② 它看得见、谁都没在用了（那边加了又删掉的表单件）—— 哪一份快照里没有它 → 撤销 / 重做时 restoreState 没人留它，它就从目录和存档里没了
+      （那边的撤销记录跟着作废）→ 作废；
+   ③ 只有这一套在用的、藏着的同款不管。这套方案自己历史里的条目（收环那一刻就有、内容没变过）也不管：快照里它的旧内容 / 没有它都是这边自己改出来的，
+      撤回去是这边自己的事（审查者给的字面判据会把「表单加一件再删掉、去别的方案看一眼」「两套共用的同款这边改了宽、去别的方案看一眼」也作废，
+      toast 还说「在别的方案里改过」）。字符串 includes 判、不解析快照（最多 50 + 50 份） */
+function layoutCatRingSafe(u, r, foreign){
+  if(!(foreign instanceof Set) || !foreign.size) return true;
+  const snaps=(u || []).concat(r || []); if(!snaps.length) return true;
+  const dead=ownCopiesDead();
+  let other=null, self=null;
+  for(const c of state.customCat){
+    if(!c || typeof c.id!=='string' || !foreign.has(c.id) || (dead && dead.has(c.id))) continue;
+    if(!other){ other=new Set(); self=new Set();
+      for(const k of Object.keys(LAY.other || {})) for(const it of LAY.other[k] || []) if(it && it.ref) other.add(it.ref);
+      for(const it of state.items) if(it && it.ref) self.add(it.ref); }
+    const key='"id":'+JSON.stringify(c.id);
+    if(other.has(c.id)){ const js=JSON.stringify(c); for(const x of snaps) if(x.s.includes(key) && !x.s.includes(js)) return false; }   /* ① */
+    else if(!self.has(c.id)){ for(const x of snaps) if(!x.s.includes(key)) return false; }                                              /* ② */
+  }
+  return true;
+}
 /* S28-34：作废原因要按真实原因写（以前一律说「墙体或自定义目录」：在别的方案里换了地面，作废提示却说墙体改过）。
    把共用部分拆成三份签名：墙体 / 门窗（几何，门窗的外观不算）· 装修（其余的文档：房间材质、洁具、橱柜、全屋地面…）· 自定义目录 */
 var LAY_LOOK_KEYS = {color:1, panel:1, handle:1, hw:1, dark:1, muntin:1, curtain:1, frame:1, glass:1, frost:1};
@@ -4928,24 +4953,29 @@ function layoutSigParts(){
 }
 function stashRings(){
   const hasX = undoRing.some(x=>x.s.startsWith(SNAP_X)) || redoRing.some(x=>x.s.startsWith(SNAP_X));
-  ringStash.set(PLAN_ID+'/'+LAY.cur, {u:undoRing, r:redoRing, sig:layoutSig(), parts:layoutSigParts(), x: hasX ? JSON.stringify(LAY.other) : null});
-  undoRing=[]; redoRing=[]; lastGesture=null;
+  ringStash.set(PLAN_ID+'/'+LAY.cur, {u:undoRing, r:redoRing, sig:layoutSig(), parts:layoutSigParts(), x: hasX ? JSON.stringify(LAY.other) : null, f:ringForeign});
+  undoRing=[]; redoRing=[]; ringForeign=new Set(); lastGesture=null;
 }
 /* 回到一套方案：它的环还对得上就还给它；对不上（共用部分在别的方案里改过）就作废 —— 返回作废原因（'' = 没作废）：
    「墙体 / 门窗」「装修」「自定义目录」「别的方案的家具」按真实变化列出来（S28-34） */
 function unstashRings(){
   const k=PLAN_ID+'/'+LAY.cur, st=ringStash.get(k); ringStash.delete(k);
   let dropped='';
-  if(st && st.sig===layoutSig() && layoutCatSame(st.parts && st.parts.cat) && (st.x===null || st.x===JSON.stringify(LAY.other))){ undoRing=st.u; redoRing=st.r; }
+  /* 复核第 4 轮 R4-01：收环那一刻没有、现在有的条目 = 这套方案的环收着的时候别的方案带进来的，记进 ringForeign（跟着环走）；
+     环还回去之前连环里的快照一起判（layoutCatRingSafe），不只比收环那一刻的目录 */
+  const wasCat = st && st.parts ? st.parts.cat : undefined, foreign = st && st.f instanceof Set ? st.f : new Set();
+  if(wasCat instanceof Map) for(const c of state.customCat) if(c && typeof c.id==='string' && !wasCat.has(c.id)) foreign.add(c.id);
+  const catOk = !!st && layoutCatSame(wasCat) && layoutCatRingSafe(st.u, st.r, foreign);
+  if(st && st.sig===layoutSig() && catOk && (st.x===null || st.x===JSON.stringify(LAY.other))){ undoRing=st.u; redoRing=st.r; ringForeign=foreign; }
   else {
-    undoRing=[]; redoRing=[];
+    undoRing=[]; redoRing=[]; ringForeign=new Set();
     if(st && (st.u.length + st.r.length) > 0){
       const now=layoutSigParts(), was=st.parts||{}, why=[];
       if(now.geo!==was.geo) why.push('墙体 / 门窗');
       /* 复核 F-03：两样分别比（以前 else-if：墙改了就不再看装修）；装修签名没拍到（旧快照）时退回整份文档签名的判法 */
       if(was.look!==undefined ? now.look!==was.look : (now.geo===was.geo && now.doc!==was.doc)) why.push('装修（地面 / 墙面 / 洁具 / 橱柜这些）');
       else if(now.geo===was.geo && now.doc!==was.doc) why.push('装修（地面 / 墙面 / 洁具 / 橱柜这些）');
-      if(!layoutCatSame(was.cat)) why.push('自定义目录');
+      if(!catOk) why.push('自定义目录');
       if(st.x!==null && st.x!==JSON.stringify(LAY.other)) why.push('别的方案的家具');
       dropped = why.join('、') || '整套房子共用的部分';
     }
@@ -5125,6 +5155,9 @@ const UNDO_CAP = 50;
    比号就知道谁在前（drawChainLatest / drawRedoFirst）。以前拿（环长, 环顶那份快照）当时钟：环满 50 步之后每压一步都挤掉最老的一步、
    环长不变，撤掉一步环长就比点下点时短 → 误判；切方案换了一整个环，环长 / 环顶跟点下点时没有可比性 */
 let undoRing = [], redoRing = [], lastGesture = null, undoClock = 0;
+/* S28f-1 复核第 4 轮 R4-01：当前这套方案的环收着的时候，别的方案带进共用自定义目录的条目 id（环里的快照不知道它们；见 layoutCatRingSafe）。
+   跟着环走：收进 ringStash 时一起收（f）、还回来时一起还、环作废 / 清空时一起清 */
+let ringForeign = new Set();
 /* S24c：每套方案各自撤销。离开一套方案时它的两个环收进这里（键 = 户型 / 方案），回来时还给它 ——
    前提是它们还对得上：几何 / 自定义目录是所有方案共用的，这些在别的方案里改过，
    这套方案的旧快照一恢复就会把那些改动一起退掉，所以作废（toast 说出来）。 */
@@ -26586,9 +26619,10 @@ function updateProps(){
   }
   const it = state.items.find(i=>i.uid===selected);
   if(it) _roomSummary=null;
-  if(!it){ if(wallEdit.on || state.view!=='2d' || !roomSummaryCard()){ _roomSummary=null; $('#pTitle').textContent='还没选中东西'; pInfoIdle(); } $('#pInfo').style.display='block'; $('#pFields').style.display='none'; return; }
+  if(!it){ dimInputsFollow(null, null); if(wallEdit.on || state.view!=='2d' || !roomSummaryCard()){ _roomSummary=null; $('#pTitle').textContent='还没选中东西'; pInfoIdle(); } $('#pInfo').style.display='block'; $('#pFields').style.display='none'; return; }
   const s = itemSpec(it);
   if(!s){
+    dimInputsFollow(null, null);   // 复核第 4 轮 R4-03：宽 / 深 / 高框里还没提交的数先提交到它记着的那个条目
     /* 目录条目已不在（移除的目录包 / 旧布局引用的下架条目）：如实说明，别崩，也别假装它还在卖 */
     $('#pTitle').textContent = '目录里没有这件（还在图上）';
     $('#pInfo').style.display='none';
@@ -26620,14 +26654,17 @@ function updateProps(){
     $('#pKindRow').style.display = cs ? '' : 'none';
     if(cs){
       $('#pDimsU').textContent = inch ? 'in' : 'cm';
-      for(const [id, k] of [['#pW','w'],['#pD','d'],['#pH','h']]){ const e=$(id); if(document.activeElement!==e) e.value = customDimShow(s[k]); }
+      dimInputsFollow(it, s);   // 复核第 4 轮 R4-03：换了件 → 框里还没提交的数先提交到它记着的那个条目，再按这一件回填
       const sel=$('#pKind'), lk=LOOKALIKE.some(l=>l[0]===s.kind) && !s.model;
       const want = LOOKALIKE.map(l=>'<option value="'+l[0]+'">'+escHtml(l[1])+'</option>').join('') + (lk ? '' : '<option value="__orig">原款的样子</option>');
       /* 复核第 3 轮 R3-01（真实点击）：选项串变了（同款第一次换「长得像」：「原款的样子」那一项去掉）→ 重建并且一定回填 ——
          重建把选中项落回第一项「沙发」，而这时焦点多半还在下拉上（刚在里面选完）：以前跳过回填，显示「沙发」、实际是书桌，再选「沙发」不发 change */
-      const kv = lk ? s.kind : '__orig';
+      const kv = lk ? s.kind : '__orig', who = String(it.uid);
+      /* 复核第 4 轮 R4-02：选中的件换了（焦点可能还在下拉上：刚给上一件选完就去点平面图上的另一件）→ 无条件按这一件回填 ——
+         以前只在选项串变了时才回填：下拉停在上一件那一类，给这一件选同一类时浏览器看值没变、不发 change，不生效 */
       if(sel.dataset.opts!==want){ sel.innerHTML=want; sel.dataset.opts=want; sel.value=kv; }
-      else if(document.activeElement!==sel) sel.value=kv;
+      else if(document.activeElement!==sel || sel.dataset.uid!==who) sel.value=kv;
+      sel.dataset.uid=who;
     }
     $('#pStRow').style.display = isBuiltIn(s) ? 'none' : '';
     $('#pSt').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.st===itemSt(it)));
@@ -26758,22 +26795,56 @@ $('#pgSt').addEventListener('click', e=>{ const b=e.target.closest && e.target.c
    英尺单位下按英寸填；5–1200cm 以外 / 不是数 = 拒收、框回到原值、toast 说范围；重打同一个数不占一步撤销。
    改的是这一款（自定义目录条目）：摆着的每一件跟着变（目录卡片、2D、3D、碰撞、清单一起） */
 function customDimShow(cm){ return state.unit==='cm' ? Math.round((+cm||0)*10)/10 : Math.round((+cm||0)/2.54*10)/10; }
+/* 复核第 4 轮 R4-03：三个框记着自己正在改的是哪个条目（聚焦时记下 data-ref = 条目 id / 'uid:'+uid），提交（回车 / change / 失焦）只对那个条目生效；
+   选中的件换了（填了数没回车就去点平面图上的另一件 / 空白处）：先把还没提交的数提交到记下的那个条目（与失焦同一口径：值与当前不同就提交），
+   再按新选中的件回填。以前 change 按 selected 找条目：点另一件自定义件 → 数改到那一件上（toast 说的也是它）；点空白处 → 没选中、数悄悄丢掉 */
+function dimKeyOf(it, s){ return s && s.id ? s.id : (it ? 'uid:'+it.uid : ''); }
+function dimEntryOf(ref){
+  if(!ref) return null;
+  if(ref.startsWith('uid:')){ const it=state.items.find(i=>i.uid===+ref.slice(4)), s=it && itemSpec(it); return s && isCustomSpec(s) ? {it, s} : null; }
+  const s=state.customCat.find(c=>c && c.id===ref); return s ? {it: state.items.find(i=>i.ref===ref) || null, s} : null;
+}
+var _dimBusy=false;
+function dimInputsFollow(it, s){
+  const who = s && isCustomSpec(s) ? dimKeyOf(it, s) : '';
+  for(const [id, k] of [['#pW','w'],['#pD','d'],['#pH','h']]){ const e=$(id); if(!e) continue;
+    if(!_dimBusy && e.dataset.ref && e.dataset.ref!==who && document.activeElement===e){
+      const t=dimEntryOf(e.dataset.ref);
+      if(t && String(e.value)!==String(customDimShow(t.s[k]))){ _dimBusy=true; try{ customDimChange(k, e); }finally{ _dimBusy=false; } }
+    }
+    if(!who){ e.dataset.ref=''; continue; }
+    if(document.activeElement!==e || e.dataset.ref!==who){ e.value=customDimShow(s[k]); e.dataset.ref=who; }
+  }
+}
 function customDimChange(key, inp){
-  const it=state.items.find(i=>i.uid===selected), s=it && itemSpec(it);
-  if(!s || !isCustomSpec(s)) return;
-  if(photoFrozen('改家具')){ inp.value=customDimShow(s[key]); return; }
+  const ref=inp.dataset.ref || '';
+  let tgt=dimEntryOf(ref);
+  const cur=state.items.find(i=>i.uid===selected), curS=cur && itemSpec(cur);
+  if(!tgt){
+    if(ref){   /* 记下的那个条目已经不在（撤销 / 切了方案 / 删了）：这个数不保存、说出来，框回到当前选中的件 */
+      const v=String(inp.value).trim(); inp.dataset.ref='';
+      toast('尺寸没有保存：刚才改的那件已经不在了'+(v ? '（你填的：'+v+'）' : ''), 5000); dimInputsFollow(cur, curS); return; }
+    if(!curS || !isCustomSpec(curS)) return;   /* 没记下、也没选中自定义件：没有可保存的 */
+    tgt={it:cur, s:curS};
+  }
+  const it=tgt.it, s=tgt.s;
+  const follow=()=>{ if(curS!==s) dimInputsFollow(cur, curS); };   /* 提交到的不是当前选中的那一款 → 框回到当前选中的件 */
+  if(photoFrozen('改家具')){ inp.value=customDimShow(s[key]); follow(); return; }
   /* 复核第 1 轮 R1-04 / F2：同款那一维的原件比 5cm 还薄（1cm 的地毯、2.5cm 的挂画）→ 下限放到原件那一维；表单加的照旧 5cm 起 */
   const F=SCHEMA.Finish, b=s.base, min = b && +b[key] > 0 && +b[key] < F.CUSTOM_INPUT_MIN_CM ? +b[key] : F.CUSTOM_INPUT_MIN_CM;
   const raw=inp.value, bad=!!(inp.validity && inp.validity.badInput), r=bad ? null : F.customCmFromInput(raw, state.unit==='cm' ? 'cm' : 'in', min);
-  if(!r || !r.ok){ inp.value=customDimShow(s[key]); toast((r ? r.why : '尺寸要填一个数（打的字认不出），没改')+(String(raw).trim() ? '（你填的：'+String(raw).trim()+'）' : ''), 5000); return; }
-  if(Math.abs(r.cm-(+s[key]||0)) < 0.05){ inp.value=customDimShow(s[key]); return; }
-  pushUndo('cdim:'+(s.id || 'u'+it.uid)+':'+key, true);
+  if(!r || !r.ok){ inp.value=customDimShow(s[key]); toast((r ? r.why : '尺寸要填一个数（打的字认不出），没改')+(String(raw).trim() ? '（你填的：'+String(raw).trim()+'）' : ''), 5000); follow(); return; }
+  if(Math.abs(r.cm-(+s[key]||0)) < 0.05){ inp.value=customDimShow(s[key]); follow(); return; }
+  pushUndo('cdim:'+(s.id || (it ? 'u'+it.uid : 'u'))+':'+key, true);
   s[key]=r.cm;
   buildCatalog(); drawFurniture(); if(three && is3D()) sync3D(); save();
   const n=s.id ? state.items.filter(i=>i.ref===s.id).length : 1;   // 旧档内嵌件（没有 id）只有它自己
   toast('「'+s.name+'」现在 '+fmtDims(s)+(n>1 ? '（摆着的 '+n+' 件一起变）' : ''), 3500);
+  follow();
 }
-for(const [id, k] of [['#pW','w'],['#pD','d'],['#pH','h']]) $(id).addEventListener('change', e=>customDimChange(k, e.target));
+for(const [id, k] of [['#pW','w'],['#pD','d'],['#pH','h']]){ const e=$(id);
+  e.addEventListener('focus', ()=>{ const it=state.items.find(i=>i.uid===selected), s=it && itemSpec(it); e.dataset.ref = s && isCustomSpec(s) ? dimKeyOf(it, s) : ''; });
+  e.addEventListener('change', ev=>customDimChange(k, ev.target)); }
 /* S28-12：「长得像」换一类（写进 kind；同款原来按目录模型画，换了就改按这一类的通用建模画）。一步撤销 */
 $('#pKind').addEventListener('change', e=>{
   const it=state.items.find(i=>i.uid===selected), s=it && itemSpec(it); if(!s || !isCustomSpec(s)) return;
