@@ -109,6 +109,7 @@ DOC ──saveGeo()──→ STORE.set('planner_doc_v1:' + PLAN_ID)
 state.items ────→ STORE.set('planner_v1:'     + PLAN_ID)
 谁是当前户型 ───→ STORE.set('planner_plans_v1')      ← E26 注册表（KB 级，永远镜像进 LS）
 面板宽度/折叠 ───→ STORE.set('planner_panels_v1')
+底图偏移小键 ───→ STORE.lsSet('planner_imgoff_v1:' + PLAN_ID)   ← S28f-2 复核第 4 轮：只在 LS（几十字节，见下「底图偏移的小键」）
 「工具 ⌄」开合 ──→ STORE.set('md_proTools')
 首次引导已关 ───→ STORE.set('md_firstRun')
                         │
@@ -173,6 +174,16 @@ E26：PLAN_ID = 内置户型 ? PLAN_FP : 新生成的 'p…'
 与红线的关系：第 6 条「读不到 ≠ 不存在」—— 修订号不等 warm，读不到时两边都是 null、不判冲突；`warming` 闸门照旧排在修订号检查之前。
 注册表整份写同样会抹掉别的页新建的户型：写之前与 localStorage 里那份三方合并（`PLANS.mergeRegistry`，单测守着）。
 目录包注册表 `planner_packs_v1` 还没有这一层（同类问题，留给后续）。
+
+**底图偏移的小键（S28f-2 复核第 4 轮 R4-01 / R4ADV-03）**：「移动底图」的方向键微调对文档是 400ms 防抖写、拖动 / Esc 是立即写，但文档本身可能有几 MB
+（带照片底图，导入管线允许到 2.5MB）—— 超过 1.5MB 没有 LS 镜像、只进主存，`pagehide` 时的「同步写」对它不成立（第 7 条：卸载期间发起的事务常常来不及提交），
+Esc 之后门面的 200ms 防抖也是一个窗口。所以每次方向键 / 拖动结束都**同步**写一个几十字节的 LS 小键 `planner_imgoff_v1:<户型id>` = `{ox, oy, rev, t}`
+（`STORE.lsSet`，不进主存、不等 warm；文档照旧防抖写）：`rev` = 写键那一刻存储里这份户型的修订号。载入 / 切到这份户型 / 主存读完换上存着的那份（`settleArchiveWindow`）时，
+键在且 `rev` 等于此刻的修订号 = 这几下之后没人写过文档 → 把偏移套上并写文档；`rev` 不等 = 之后别的标签页写过 → 键过期、丢掉（与过期页不写同一口径）。
+文档写成（`STORE.set` + 修订号加一）后键换成新修订号、等 `flush()` 真把它写进主存（这一轮 `idbFails` 没涨、主存那份的偏移就是键里的）再清；
+文档里的偏移已经不是键里的（撤销 / 别处改了）→ 直接清。删这份户型 / 撤销新建把它去掉时键一起删（与 `planner_rev_v1` / `planner_doc_bad` 同一处）。
+同一轮的 R4ADV-02：所有换文档的入口（切户型 / 新建空白 / 导入 / 恢复 / 复制 / 删户型 / 撤销回另一份）在换之前先 `flushPendingDocWrites()`
+（退出「移动底图 / 移动这一层」并把还没写的写进这一份）—— `switchPlan` 不 `pushUndo`，以前它的 `setImgMove(false)` 排在 `DOC = loadDoc()` 之后，写进去的是换过来的那份。
 
 **目录是 app 数据，摆法才是用户数据**：280 条目录（商品/尺寸/价格/模型代码）在 `app.html` 里，
 与 localStorage 无关；localStorage 里只有「哪件商品摆在哪个坐标」。
@@ -437,7 +448,7 @@ dist(generic) 三份。新工具或新家具换个户型就坏 → 立刻红。
 | **carrier** | 承载门洞的那段 `'d'/'o'` 墙段；门拖动时它跟着走，门垛按增量平移 |
 | **CALIB** | `#calib` 校准视图：锁死旧版面板布局、只画几何、`effDoors()` 返回 `[]` |
 | **PLAN_FP** | 户型指纹（name+sc+floorpts+walls+doors.length 的 hash）。E26 后它就是**内置户型在注册表里的 id**，所以多户型落地不需要任何存档迁移 |
-| **PLAN_ID / PLAN_REG** | 当前户型的 id 与户型注册表（`planner_plans_v1`：plans[] + active，上限 24、满了拒收）。修订号 `planner_rev_v1:<PLAN_ID>`（S28-04，只在 LS）。存档键 = `planner_doc_v1:<PLAN_ID>` / `planner_v1:<PLAN_ID>` |
+| **PLAN_ID / PLAN_REG** | 当前户型的 id 与户型注册表（`planner_plans_v1`：plans[] + active，上限 24、满了拒收）。修订号 `planner_rev_v1:<PLAN_ID>`（S28-04，只在 LS）；底图偏移小键 `planner_imgoff_v1:<PLAN_ID>`（S28f-2 复核第 4 轮，只在 LS，写成即清）。存档键 = `planner_doc_v1:<PLAN_ID>` / `planner_v1:<PLAN_ID>` |
 | **方案 / LAY** | 同一份户型的一套家具摆法（S24c）。`LAY = {cur, seq, list, other}`：当前方案的家具在 `state.items`，其余在 `other`；存在家具存档的 `lay` 字段 |
 | **plan-independent** | 换户型照样全绿的性质；入库 bench 的准入条件 |
 | **黄金截图 / golden** | `#ui:<state>` 规范态截图基线（8 态），本地 mine、CI 自建 generic |
