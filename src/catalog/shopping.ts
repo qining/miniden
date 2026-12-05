@@ -75,6 +75,8 @@ export interface ShopInput {
 /** S28-11：一个房间（同一层）里「要买」的件数与小计 */
 export interface ShopRoomSum {
   level: string;
+  /** 楼层排序 —— S28f-2 复核第 3 轮 R3-04：文本的房间小计头按它查表，两层同名（旧档）又各有同名房间时各是各的 */
+  levelOrder: number;
   room: string;
   qty: number;
   total: number;
@@ -192,6 +194,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
         if (!r) {
           r = {
             level: inp.level,
+            levelOrder: inp.levelOrder,
             room: inp.room,
             qty: 0,
             total: 0,
@@ -216,7 +219,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
   out.levels = levelSet.size;
   out.rooms = [...roomSums.values()]
     .sort((a, b) => a.lo - b.lo || a.ro - b.ro || a.room.localeCompare(b.room))
-    .map(({ level, room, qty, total, approx }) => ({ level, room, qty, total, approx }));
+    .map(({ level, levelOrder, room, qty, total, approx }) => ({ level, levelOrder, room, qty, total, approx }));
   const rank = (g: { inp: ShopInput; st: ShopStatus }) => (g.inp.kind === 'ghost' ? 3 : STATUS_RANK[g.st]);
   const list = [...groups.values()];
   list.sort(
@@ -486,7 +489,10 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
   let lastLevel: string | null = null;
   /* S28-11：要买的件分了不止一个房间 → 每个房间一个小标题（带小计）；候选 / 已有各一个小标题。只有一个房间（或调用方没给房间）= 不加，与以前一致 */
   const byRoom = list.rooms.length > 1;
-  const roomSum = new Map(list.rooms.map((r) => [r.level + '\u0000' + r.room, r]));
+  /* R3-04：键带层序 —— 只按层名 + 房间名查表时，两层同名又各有「客厅」，第一层的小计头写的是第二层的件数与金额 */
+  const roomKey = (r: { levelOrder: number; level: string; room: string }) =>
+    r.levelOrder + '\u0000' + r.level + '\u0000' + r.room;
+  const roomSum = new Map(list.rooms.map((r) => [roomKey(r), r]));
   let lastGroup: string | null = null;
   for (const r of list.rows) {
     const lvKey = r.levelOrder + '\u0000' + r.level;
@@ -498,7 +504,7 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
     const grp = r.ghost ? 'ghost' : r.status === 'buy' ? 'buy\u0000' + r.room : r.status;
     if (grp !== lastGroup) {
       if (r.status === 'buy' && !r.ghost && byRoom) {
-        const rs = roomSum.get(r.level + '\u0000' + r.room);
+        const rs = roomSum.get(roomKey(r));
         L.push(`〔${r.room}${rs ? ` · ${rs.qty} 件 · 小计 ${rs.approx ? '≈' : ''}${opts.money(rs.total)}` : ''}〕`);
       } else if (!r.ghost && r.status === 'maybe') L.push('〔候选 · 不计入合计〕');
       else if (!r.ghost && r.status === 'own') L.push('〔已有 · 不计价〕');
