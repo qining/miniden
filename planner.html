@@ -4143,7 +4143,8 @@ function settleArchiveWindow(w){
   for(const uid of base.items.keys()) if(!state.items.some(i=>i.uid===uid)) lost++;
   itemsEdited = added.length>0 || lost>0;
   for(const c of state.customCat) if(c && c.id && !base.cat.has(c.id)) newCat.push(c);
-  if(hd){ DOC = loadDoc(); geoDirty3D = true; }
+  let offApplied = false;
+  if(hd){ DOC = loadDoc(); geoDirty3D = true; offApplied = imgOffApply(); }   /* 复核第 4 轮 R4-01：只在主存里的大文档 —— 读完换上存着的那份时，上一次没写进去的底图偏移（LS 小键）套上 */
   if(hi){
     state.items = []; load();
     uidSeq = Math.max(0, ...state.items.map(i=>i.uid||0), 0) + 1;
@@ -4157,6 +4158,7 @@ function settleArchiveWindow(w){
   if(hi && (added.length || newCat.length)) save();
   if(!hi && itemsEdited) save();
   if(!hd && docEdited) saveGeo();
+  if(offApplied) saveGeo();
   if(typeof saveStateUI==='function') saveStateUI(true);   // S29-02：读不动的提示条 / 状态灯跟着这一份
   if(hd || hi){
     build2D(); if(wallEdit.on) drawWallEdit(); refresh(); planSelectUI();
@@ -4682,6 +4684,7 @@ function loadDoc(){
 }
 let DOC = loadDoc();
 adoptPlanRev();                     // S28-04：记下这份户型此刻的修订号（之后每次写之前比一次）
+if(imgOffApply()) setTimeout(()=>{ try{ saveGeo(); }catch(e){} }, 0);   /* 复核第 4 轮 R4-01：上一次没来得及写进文档的底图偏移（LS 小键）套回去并写文档；saveGeo 在下面才声明，排到初始化之后 */
 applyPlanChrome();                  // S11b：标题/照片/层高在文档就绪后才能应用
 function currentDoc(){ return DOC; }
 function resetDoc(){ DOC = freshDoc(); docArchiveUnreadable=false; }   // 丢弃全部几何改动（含用户新增），回到内置户型
@@ -4779,6 +4782,7 @@ function switchPlan(id, quiet){
   if(CALIB || IMGONLY) return false;
   if(id===PLAN_ID) return false;
   const meta = PLANS.planById(PLAN_REG, id); if(!meta) return false;
+  flushPendingDocWrites();                        // 复核第 4 轮 R4ADV-02：先退出「移动底图 / 移动这一层」并把还没写的写进这一份（以前 setImgMove(false) 排在 loadDoc 之后，写的是换过来的那份）
   if(typeof mpClose==='function') mpClose();      // S28-31：选择器的目标（房间 / 门 / 整屋配色的间数）属于上一份户型
   pipOff();                                       // S28-16：吸管不跨户型
   if(lvMove) setLvMove(false);                   // S17b：「移动这一层」不跨户型
@@ -4789,6 +4793,7 @@ function switchPlan(id, quiet){
   watchPlanArchive([DOC_KEY, ITEMS_KEY]);         // 读到之前不许写回（bug 猎 #28）
   DOC = loadDoc();
   adoptPlanRev();                                  // S28-04：这一份的修订号（切过去 = 读到的就是它此刻存着的那版）
+  imgOffApply();                                   // 复核第 4 轮 R4-01：这份户型上一次没写进文档的底图偏移（下面的 saveGeo 写）
   /* bug 猎 #93：这份户型没存过家具（新浏览器里先导入自己的图纸、在那儿摆了家具，再切回内置户型）时 load() 读不到存档，
      原先 state.items 原样留着上一份户型的家具 —— 画在这份户型上，紧接着末尾的 save() 还把它写进这份户型的存档。
      自定义目录不清：没存过档的户型沿用当前的自定义目录（与新建空白户型 / 导入户型同一个口径；有存档的户型照旧用它自己的） */
@@ -4820,6 +4825,7 @@ function createBlankPlan(){
   if(CALIB || IMGONLY) return null;
   if(photoFrozen('新建户型')) return null;
   if(PLANS.planLimitHit(PLAN_REG)){ toast(planLimitMsg(), 8000); return null; }   // S28-28：满了就拒绝（以前悄悄挤掉最久没用的那份）
+  flushPendingDocWrites();   // 复核第 4 轮 R4ADV-02：换文档之前退出移动模式、把还没写的写进这一份
   if(typeof mpClose==='function') mpClose();
   pipOff();
   pushUndo();
@@ -4901,7 +4907,7 @@ function deleteCurrentPlan(){
   const next = PLANS.removePlan(PLAN_REG, PLAN_ID);
   if(!next){ disarmPlanDel(); wMsg('这份户型删不掉：'+BUILTIN_WORD+'不能删，或它是最后一份', true); return false; }
   try{ STORE.remove(PLANS.docKeyFor(PLAN_ID)); STORE.remove(PLANS.itemsKeyFor(PLAN_ID)); STORE.lsRemove(PLANS.revKeyFor(PLAN_ID)); delete planRevKnown[PLAN_ID];   // S28-04：修订号一起删（别的页还开着这份 → 它下一次写就知道这份没了）
-    STORE.remove(badDocKey()); }catch(e){}   // S29-02：读不动时另存的那份跟着这份户型一起删（用户明确删了这份户型）
+    STORE.remove(badDocKey()); imgOffClear(PLAN_ID); }catch(e){}   // 复核第 4 轮 R4-01：底图偏移的 LS 小键一起删   // S29-02：读不动时另存的那份跟着这份户型一起删（用户明确删了这份户型）
   disarmPlanDel();
   const target = next.active;   // removePlan 已经把 active 落到内置（没内置则剩下的任意一份）
   PLAN_REG = next;
@@ -5170,11 +5176,12 @@ function saveGeoImpl(){
     return;
   }
   const js=docSansPreview(()=>JSON.stringify(DOC));   // S28a 复核 F1：没确认的预览不进存档
-  if(js===STORE.get(DOC_KEY)){ if(typeof saveStateUI==='function') saveStateUI(true); planTouch(); return; }   // S28-04：没变就不写、不推修订号
+  if(js===STORE.get(DOC_KEY)){ if(typeof saveStateUI==='function') saveStateUI(true); planTouch(); imgOffAfterDocWrite(); return; }   // S28-04：没变就不写、不推修订号
   if(!planWriteAllowed()){ if(typeof saveStateUI==='function') saveStateUI(false); return; }                   // S28-04：别的标签页写过
   let ok=true; try{ STORE.set(DOC_KEY, js); bumpPlanRev(); }catch(e){ ok=false; }
   if(typeof saveStateUI==='function') saveStateUI(ok);
   planTouch();
+  if(ok) imgOffAfterDocWrite();   /* 复核第 4 轮 R4-01：底图偏移的 LS 小键换成新修订号，等主存真写进去再清 */
 }
 let saveGeo = saveGeoImpl;   // let：testgeo 测试种子会把它重赋值为 no-op（ESM 兼容）
 let _3dGeoTimer = null;      // 3D 在场时几何变化的重建派发（声明在 geoChanged 之前：避开 TDZ）
@@ -5304,6 +5311,7 @@ function restoreState(s){
   /* E26：快照里的户型/注册表也一并回去（导入可退、新建可退），并且存档键跟着切回去。
      键没变时不重新 loadDoc：DOC 就是快照里那份，重读会拿主存的旧值覆盖它。 */
   if(switching){
+    flushPendingDocWrites();   // 复核第 4 轮 R4ADV-02：撤销回另一份户型 = 换文档，先把这一份还没写的写进它自己的存档
     try{ STORE.flush(); }catch(e){}
     /* 复核第 3 轮 P2：撤销新建 / 复制 / 恢复、确实把那份从注册表里去掉了（没人写过它）→ 它的三个存档键一起清掉（以前留在存储里没人认）。
        重做要把它建回来：别的那几套方案只存在家具存档里（快照只带当前那套）→ 清之前把两个存档的内容记在这一页的内存里（undoDropArch），
@@ -5312,7 +5320,7 @@ function restoreState(s){
       try{
         const dk = PLANS.docKeyFor(planBefore), ik = PLANS.itemsKeyFor(planBefore);
         undoDropArch.set(planBefore, {d: STORE.get(dk), i: STORE.get(ik)});
-        STORE.remove(dk); STORE.remove(ik); STORE.lsRemove(PLANS.revKeyFor(planBefore));
+        STORE.remove(dk); STORE.remove(ik); STORE.lsRemove(PLANS.revKeyFor(planBefore)); STORE.lsRemove(imgOffKey(planBefore));   /* 复核第 4 轮 R4-01：底图偏移的小键一起清 */
       }catch(e){}
       delete planRevKnown[planBefore];
     }
@@ -5750,6 +5758,7 @@ function applyImportedDoc(doc, info){
   if(PLANS.planLimitHit(PLAN_REG)) throw new Error(planLimitMsg());   // S28-28：满了就拒收（入口闸门），不挤掉别的户型
   if(typeof mpClose==='function') mpClose();
   pipOff();
+  flushPendingDocWrites();   // 复核第 4 轮 R4ADV-02：导入 / 恢复 / 复制 = 换文档，先退出移动模式、把还没写的写进当前这一份
   /* S28-25 ②：事务式。先在内存里把新户型整个换上、把图建出来（2D / 目录 / 清单）；
      建不出来 = 这份文档用不了 → 回滚到导入前（当前户型、注册表、撤销环都回去），**什么都不写**。
      以前先存盘、后建图：建图抛错时 toast 说「导入失败」，可注册表已经切到新户型、存档也写了 —— 刷新后每次打开都崩。 */
@@ -5950,10 +5959,10 @@ function drawFixtures(root){
 /* S16：房间地板的 2D 表达 —— 按预设的底色 + 铺法纹理（直铺 = 板缝、方砖 = 格线、人字 / 鱼骨 = 折线、六角 = 蜂窝），
    跟着铺贴方向旋转。画在地板底之上、墙之下；CALIB 不画（§1.1）。整层缺省地板铺满整个地板轮廓。 */
 function makeFloorPattern(defs, id, p, ang){
-  const [tw, th]=floorTileSize(p), W=tw*S, H=th*S;
+  const [tw, th]=floorTileSize(p), W=tw*S, H=th*S, paper=!!p.paper, la=paper ? 0.45 : 1;   /* 复核第 4 轮 QA r4-03：纸面版（paperFloorPreset）缝线 / 深格也淡 */
   const pat=el('pattern',{id, patternUnits:'userSpaceOnUse', width:W, height:H, patternTransform:`rotate(${ang||0})`}, defs);
   el('rect',{x:0,y:0,width:W,height:H, fill:p.tint, opacity:0.62}, pat);   // F5 / X26：0.34 太暗，看不出是什么地板（浅橡木和胡桃木一个样）
-  const ln=(x1,y1,x2,y2,a)=>el('line',{x1,y1,x2,y2,stroke:`rgba(0,0,0,${a||0.32})`,'stroke-width':0.7}, pat);
+  const ln=(x1,y1,x2,y2,a)=>el('line',{x1,y1,x2,y2,stroke:`rgba(0,0,0,${(a||0.32)*la})`,'stroke-width':0.7}, pat);
   const w=p.unit[0]/30.48*S, L=p.unit[1]/30.48*S;
   if(p.pat==='plank'){
     for(let x=0;x<=W+0.01;x+=w) ln(x,0,x,H);
@@ -5968,16 +5977,41 @@ function makeFloorPattern(defs, id, p, ang){
     for(let col=-1;col<=2;col++) for(let row=-1;row<=3;row++){
       const cx=col*1.5*r, cy=row*dy+(col%2!==0? dy/2 : 0);
       const pts=[]; for(let k=0;k<6;k++){ const a=Math.PI/3*k; pts.push([cx+Math.cos(a)*r, cy+Math.sin(a)*r]); }
-      el('polygon',{points:pts.map(q=>q.join(',')).join(' '), fill:'none', stroke:'rgba(0,0,0,0.3)','stroke-width':0.6}, pat);
+      el('polygon',{points:pts.map(q=>q.join(',')).join(' '), fill:'none', stroke:`rgba(0,0,0,${0.3*la})`,'stroke-width':0.6}, pat);
     }
   } else if(p.pat==='grid' || p.pat==='terrazzo' || p.pat==='marble' || p.pat==='checker' || p.pat==='encaustic' || p.pat==='travertine'){
     if(p.pat==='encaustic'){ const c2=`rgba(${p.rgb2[0]},${p.rgb2[1]},${p.rgb2[2]},0.55)`;
       for(const [ax,ay] of [[0,0],[w,0],[0,L],[w,L],[2*w,0],[0,2*L],[2*w,L],[w,2*L],[2*w,2*L]]) el('circle',{cx:ax,cy:ay,r:Math.min(w,L)*0.42,fill:'none',stroke:c2,'stroke-width':0.8},pat); }
     for(let x=0;x<=W+0.01;x+=w) ln(x,0,x,H);
     for(let y=0;y<=H+0.01;y+=L) ln(0,y,W,y);
-    if(p.pat==='checker'){ el('rect',{x:0,y:0,width:w,height:L,fill:'rgba(0,0,0,0.28)'},pat); el('rect',{x:w,y:L,width:w,height:L,fill:'rgba(0,0,0,0.28)'},pat); }
+    if(p.pat==='checker'){ el('rect',{x:0,y:0,width:w,height:L,fill:`rgba(0,0,0,${0.28*la})`},pat); el('rect',{x:w,y:L,width:w,height:L,fill:`rgba(0,0,0,${0.28*la})`},pat); }
   }
   return pat;
+}
+/* 复核第 4 轮 QA r4-03：地面预设的纸面版 —— 去饱和（保留 30%）、提亮（黑 → 中灰），花砖的第二色同理；白纸上黑墙 / 房间名 / 家具名照样读得出，深浅顺序不变（胡桃木仍比白橡深） */
+function paperFloorPreset(p){
+  const lift=(rgb, keep, up)=>{ const g=0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2]; return rgb.map(v=>Math.max(0, Math.min(255, Math.round(255-(255-(g+(v-g)*keep))*up)))); };
+  const q=Object.assign({}, p, {paper:true, tint:'#'+lift(cssRGB(p.tint||'#888888'), 0.3, 0.42).map(v=>v.toString(16).padStart(2,'0')).join('')});
+  if(Array.isArray(p.rgb2)) q.rgb2=lift(p.rgb2, 0.3, 0.55);
+  return q;
+}
+/* 复核第 4 轮 QA r4-03：出图页上的地面材质 —— 与清单「地面用量」（floorUsage）同一口径：有自己范围的房间画自己的材质，没有自己材质的跟整层（用户设过全屋地面才有），
+   没有范围、也没有自己材质的房间按名字位置认出自己那一块（归别人的那块不画，清单也不算它）；整层那一整块（.levelFloor）不画 —— 纸上每一块地面都对着清单里的一行。
+   以前出图页只留房间自己的地面：套了整屋配色后纸上只有卫生间有砖纹、卧室 / 客厅全白，与清单页「自然橡木 · 卧室1、卧室2、客厅」对不上 */
+function drawSheetFloors(root, underImg){
+  const lvMat = DOC.floorMat && floorPreset(DOC.floorMat) ? DOC.floorMat : null;
+  const defs=el('defs',{},root), made=new Set(), seen=new Set();
+  const patId=(mat, ang)=>{ const id='flp-'+mat+'-'+Math.round(ang||0)+'-paper'; if(!made.has(id)){ made.add(id); makeFloorPattern(defs, id, paperFloorPreset(floorPreset(mat)), ang||0); } return id; };   /* id 照旧以 flp-<材质>- 开头（79.12 按它认材质；sheetClean 给它加页前缀） */
+  for(const r of effRooms()){
+    const own = r.floor && floorPreset(r.floor.mat) ? r.floor : null, mat = own ? own.mat : lvMat; if(!mat) continue;
+    let poly = r.poly && r.poly.length>=3 ? r.poly : null;
+    if(!poly && !own && r.pos){ try{ const res=roomRegionAt(r.pos[0], r.pos[1]); if(res.region && !res.leaked && roomForRegion(res.region)===r) poly=res.region.poly; }catch(e){ poly=null; } }
+    if(!poly) continue;
+    const pk=JSON.stringify(poly); if(seen.has(pk)) continue; seen.add(pk);
+    el('polygon',{points:poly.map(p=>(p[0]*S)+','+(p[1]*S)).join(' '), fill:`url(#${patId(own ? floorEffId(own) : mat, own ? own.angle : 0)})`, 'pointer-events':'none',
+      class:'roomFloor sheetFloor', 'data-room':r.id, 'data-mat':mat, opacity: underImg ? 0.55 : undefined}, root);
+  }
+  if(!made.size) defs.remove();
 }
 /* UX X61：标签位置上画的是浅色地板吗（房间自己的地板 → 全屋地板 → 缺省深烟熏橡木）：浅地板上房间名 / 尺寸改深字浅晕 */
 function floorLightAt(x, y){
@@ -5994,6 +6028,7 @@ function drawDividers(root){
       'stroke-dasharray':'7 5', 'stroke-linecap':'round', 'vector-effect':'non-scaling-stroke', 'pointer-events':'none'}, root); }
 }
 function drawRoomFloors(root, underImg){
+  if(_sheetMode){ drawSheetFloors(root, underImg); return; }   /* 复核第 4 轮 QA r4-03：出图页按清单的口径画地面（纸面纹理） */
   // UX X26：没设全屋地板 = 缺省的深烟熏橡木（3D 与装修面板都这么认），2D 也照它画（以前不画 = 同一种地板两种画法）
   /* S28-21：有底图（导入的扫描件 / 叠着原户型图）时不画缺省地面 —— 深色木纹整块盖在底图上，竖向板缝像墙线、真正的墙线反而被压暗
      （S25 ccae50e 引入的回退；旧的斜线纹理有底图时本来就藏着）；用户明确设过的全屋地面照画但压到 0.15，房间地面照画。
@@ -8376,6 +8411,11 @@ $('#narrowTipX').onclick=()=>{ try{ STORE.set(NARROW_KEY, '1'); }catch(e){} $('#
 window.addEventListener('resize', narrowTipUI);
 narrowTipUI();
 window.addEventListener('keydown', ev=>{
+  /* 复核第 4 轮 R4ADV-01：对话框（打印预览 / 导入确认 / 快捷键表…）开着 = 键盘归对话框。Esc 由对话框层接（dlgTop 的窗口捕获监听器，到不了这里），
+     Tab / 回车 / 空格留给对话框里的焦点与按钮（浏览器缺省行为，这里本来也不处理），其余按键一律不进下面任何编辑分支 ——
+     以前 ⌘Z / ⌘Y、剪贴板、镜头键、两个移动模式各补了一道 modalOpen() 门，焦点回到 body 以后选中家具的方向键 / R / Backspace / Delete、
+     改户型里选中墙的方向键 / Delete、画线链的回车 / Backspace 照样改文档，预览里的纸不跟着变。Ctrl/⌘+D 照旧吞掉默认动作（不弹「加书签」） */
+  if(modalOpen()){ if((ev.metaKey||ev.ctrlKey) && !ev.altKey && (ev.key==='d'||ev.key==='D')) ev.preventDefault(); return; }
   const tag=ev.target.tagName;
   /* E23：撤销/重做快捷键。口径见 undoKeyBlocked()：自由文本框里 Ctrl+Z 留给浏览器撤销打字，
      提交式控件（数字 / 颜色 / 滑块）里它必须是全局撤销（bug 猎 #45） */
@@ -26145,6 +26185,24 @@ var SEARCH_SYN = {
   'cart':{k:['cart']}, 'trolley':{k:['cart']}, 'stool':{k:['stool']}, 'office':{k:['officeChair','swivelChair','desk','deskSitStand']},
   'toy':{k:['playset','magTiles','ballPit','playKitchen','xylophone','rideOn','rocking','wobble','walker']}, 'toys':{k:['playset','magTiles','ballPit','playKitchen','xylophone','rideOn','rocking','wobble','walker']},
   'armchair':{k:['armchair','tubChair','recliner']}, 'recliner':{k:['recliner']}, 'bench':{k:['tvBench']}, 'console':{k:['accentConsole','tvBench']},
+  /* 复核第 4 轮 QA r4-01：常用的两词英文名 —— 「floor lamp」「tv stand」「end table」以前 0 结果（floor / stand / end 哪个词都不在名字 / 分类 / 类名里，「每个词都命中」就空了，
+     而目录里有 31 盏落地灯 / 3 个电视柜 / 4 个边几）。多词查询先整句查这张表（catSearchTokens 把相邻的词并成表里有的词组，最长 3 个词），再「每个词都命中」，
+     仍为 0 时退到「任一词命中」（buildCatalog）。每个键照旧 0 < 命中 ≤ 目录 1/3（77.5 守着） */
+  'floor lamp':{k:['lamp']}, 'floor lamps':{k:['lamp']}, 'standing lamp':{k:['lamp']}, 'reading lamp':{k:['lamp']}, 'arc lamp':{k:['lamp']},
+  'tv stand':{k:['tvBench']}, 'tv unit':{k:['tvBench']}, 'tv bench':{k:['tvBench']}, 'tv cabinet':{k:['tvBench']}, 'tv table':{k:['tvBench']}, 'tv console':{k:['tvBench']},
+  'media console':{k:['tvBench']}, 'media unit':{k:['tvBench']}, 'entertainment center':{k:['tvBench']},
+  'end table':{k:['sideTable']}, 'side table':{k:['sideTable']}, 'accent table':{k:['sideTable']}, 'coffee table':{k:['coffeeTable']}, 'cocktail table':{k:['coffeeTable']}, 'center table':{k:['coffeeTable']},
+  'dining table':{k:['tableRect','tableRound','tableFold']}, 'kitchen table':{k:['tableRect','tableRound','tableFold']}, 'dining chair':{k:['chair']}, 'dining chairs':{k:['chair']},
+  'bunk bed':{t:['叠拼']}, 'bunk beds':{t:['叠拼']}, 'loft bed':{t:['叠拼']}, 'twin bed':{t:['twin']}, 'single bed':{t:['twin']}, 'double bed':{t:['queen','full','king']},
+  'queen bed':{t:['queen']}, 'king bed':{t:['king']}, 'full bed':{t:['full']}, 'floor bed':{t:['地板床']}, 'kids bed':{k:['crib'], t:['junior','twin']}, 'baby bed':{k:['crib']}, 'baby cot':{k:['crib']}, 'toddler bed':{k:['crib'], t:['junior']},
+  'book case':{k:['bookcase','shelf']}, 'book shelf':{k:['bookcase','shelf']}, 'book shelves':{k:['bookcase','shelf']}, 'wall shelf':{k:['shelf']}, 'shelving unit':{k:['shelf','bookcase']}, 'storage unit':{k:['shelf','bookcase','dresser']},
+  'night stand':{k:['nightstand']}, 'bedside table':{k:['nightstand']}, 'night table':{k:['nightstand']}, 'chest of drawers':{k:['dresser']}, 'drawer chest':{k:['dresser']},
+  'shoe cabinet':{k:['shoeCab']}, 'shoe rack':{k:['shoeCab']}, 'shoe storage':{k:['shoeCab']}, 'console table':{k:['accentConsole']}, 'hall table':{k:['accentConsole']},
+  'arm chair':{k:['armchair','tubChair','recliner']}, 'accent chair':{k:['armchair','tubChair']}, 'lounge chair':{k:['armchair','tubChair','recliner']}, 'office chair':{k:['officeChair','swivelChair']}, 'desk chair':{k:['officeChair','swivelChair']},
+  'swivel chair':{k:['swivelChair','officeChair']}, 'bar stool':{k:['stool']}, 'standing desk':{k:['deskSitStand']}, 'sit stand desk':{k:['deskSitStand']}, 'computer desk':{k:['desk','deskSitStand']}, 'writing desk':{k:['desk','deskSitStand']},
+  'sofa bed':{k:['sofaL']}, 'sleeper sofa':{k:['sofaL']}, 'corner sofa':{k:['sofaL']}, 'l shaped sofa':{k:['sofaL']}, 'play couch':{k:['playCouch']}, 'kids couch':{k:['playCouch']},
+  'area rug':{k:['rug']}, 'play mat':{k:['playMat']}, 'floor mat':{k:['rug','playMat']}, 'floor mirror':{k:['mirror']}, 'full length mirror':{k:['mirror']}, 'wall art':{k:['art']}, 'wall decor':{k:['art']}, 'picture frame':{k:['art']},
+  'house plant':{k:['plant']}, 'potted plant':{k:['plant']}, 'ball pit':{k:['ballPit']}, 'play kitchen':{k:['playKitchen']}, 'rocking horse':{k:['rocking']}, 'ride on':{k:['rideOn']}, 'balance bike':{k:['balanceBike']},
 };
 /* 目录里压根没有的东西：零结果时直说，并指路 */
 var SEARCH_NOTE = {
@@ -26162,7 +26220,24 @@ function kindWords(kind){
   v = String(kind).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_-]+/).filter(w=>w.length>1);
   _kindWordsCache.set(kind, v); return v;
 }
-function catSearchTokens(q){ return foldText(String(q||'')).trim().split(/\s+/).filter(Boolean); }
+function catSearchTokens(q){
+  const w=foldText(String(q||'')).trim().split(/\s+/).filter(Boolean);
+  if(w.length<2) return w;
+  /* 复核第 4 轮 QA r4-01：相邻的词并成同义词表里有的词组（最长 3 个词，长的优先）——「floor lamp」是一个词，不再要求 floor 与 lamp 各自命中 */
+  const out=[];
+  for(let i=0;i<w.length;){
+    let n=Math.min(3, w.length-i);
+    for(; n>=2; n--) if(Object.hasOwn(SEARCH_SYN, w.slice(i, i+n).join(' '))) break;
+    if(n>=2){ out.push(w.slice(i, i+n).join(' ')); i+=n; } else { out.push(w[i]); i++; }
+  }
+  return out;
+}
+/* 复核第 4 轮 QA r4-01：「每个词都命中」为 0 时退到「任一词命中」：按命中的词里最好的分数排，没命中的词每个加 3 分（命中得多的在前）；0 = 一个词都没命中 */
+function catSearchScoreAny(c, toks){
+  let best=Infinity, miss=0;
+  for(const tk of toks){ const s=catSearchScore(c, [tk]); if(s) best=Math.min(best, s); else miss++; }
+  return best===Infinity ? 0 : best+3*miss;
+}
 /* 复核第 1 轮 R1-03：两张表是普通对象 —— 搜「constructor」「__proto__」时 SEARCH_SYN[tk] 拿到的是原型上的函数 / 对象（零结果区里写出「function Object() …」）；只认自己的键 */
 const synOwn=k=>Object.hasOwn(SEARCH_SYN, k) ? SEARCH_SYN[k] : null;
 function catSynFor(tk){ return synOwn(tk) || (tk.length>2 && /子$/.test(tk) ? synOwn(tk.slice(0,-1)) : null) || null; }
@@ -26276,14 +26351,19 @@ function buildCatalog(filter){
   const toks = q ? catSearchTokens(q) : [], score = new Map();   // S28-07：名字 / 分类 / 英文类名 / 同义词；分数越小越靠前
   const sw = catSwap;   // S28-13：正在「换一件」：只看同一分类（房子自带的灯不在里面）
   const dead = ownCopiesDead(); _ownDeadKey = ownDeadKey(dead);   // 复核第 2 轮 R2-02：没人用的同款不出卡片（内存里留到刷新，见 ownCopiesDead）
-  let nShown = 0;
-  for(const c of all){
-    if(dead && dead.has(c.id) && state.customCat.includes(c)) continue;
-    if(sw && (isBuiltIn(c) || (sw.cat && c.cat!==sw.cat))) continue;
-    if(toks.length){ const sc=catSearchScore(c, toks); if(!sc) continue; score.set(c, sc); }   // S28-07
-    if(!catSizeOk(c)) continue;   // S24d：按尺寸筛
-    (cats[c.cat] = cats[c.cat]||[]).push(c); nShown++;
-  }
+  let nShown = 0, anyWord = false;
+  const collect=(any)=>{
+    nShown = 0; score.clear(); for(const k of Object.keys(cats)) delete cats[k];
+    for(const c of all){
+      if(dead && dead.has(c.id) && state.customCat.includes(c)) continue;
+      if(sw && (isBuiltIn(c) || (sw.cat && c.cat!==sw.cat))) continue;
+      if(toks.length){ const sc = any ? catSearchScoreAny(c, toks) : catSearchScore(c, toks); if(!sc) continue; score.set(c, sc); }   // S28-07
+      if(!catSizeOk(c)) continue;   // S24d：按尺寸筛
+      (cats[c.cat] = cats[c.cat]||[]).push(c); nShown++;
+    }
+  };
+  collect(false);
+  if(!nShown && toks.length>1 && !sw){ collect(true); anyWord = nShown>0; }   /* 复核第 4 轮 QA r4-01：多个词都命中的一件都没有 → 退到「任一词命中」，顶上说清 */
   const sized = catSize.w!=null || catSize.d!=null;
   $('#catSizeN').textContent = (q || sized) ? nShown+' 件' : '';
   if(sw){   // S28-13：顶上说清现在点卡片会发生什么，带「取消」
@@ -26298,7 +26378,9 @@ function buildCatalog(filter){
     bar.append(sp, bx); listEl.appendChild(bar);
   }
   if(!nShown && (q || sized || sw)) catEmptyUI(listEl, filter, q, sized, sw, all);   // S28-07：零结果 = 说清 + 分类芯片 + 最接近的几件
-  else if(q && !sw){ const note=catSearchNote(String(filter).trim()); if(note){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.textContent=note; listEl.appendChild(nt); } }
+  else if(q && !sw){ const note=catSearchNote(String(filter).trim()); if(note){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.textContent=note; listEl.appendChild(nt); }
+    if(anyWord){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.id='catAnyWord';
+      nt.textContent='没有同时带 '+toks.map(t=>'「'+t+'」').join('')+' 的家具 —— 下面是按其中一个词找到的（命中的词多的在前）'; listEl.appendChild(nt); } }   /* 复核第 4 轮 QA r4-01 */
   /* 复核第 1 轮 F5：「换一件」的候选按「同一类（kind）在前、宽深与原件接近的在前」排（以前按目录原序：给三人沙发换，前 4 张是单人扶手椅） */
   if(sw && sw.kind){ const rk=c=>(c.id===sw.ref ? 1e9 : 0)+(c.kind===sw.kind ? 0 : 1e7)+Math.abs((+c.w||0)-(+sw.w||0))+Math.abs((+c.d||0)-(+sw.d||0));   // 选中的就是这一款 → 排最后
     for(const k of Object.keys(cats)) cats[k].sort((a,b)=>rk(a)-rk(b)); }
@@ -32088,6 +32170,59 @@ var _imgSaveT=null;
 function imgMoveStore(){ if(_imgSaveT){ clearTimeout(_imgSaveT); _imgSaveT=null; } if(DOC.baseImage) saveGeo(); }
 function imgMoveStoreSoon(){ if(_imgSaveT) clearTimeout(_imgSaveT); _imgSaveT=setTimeout(imgMoveStore, 400); }
 window.addEventListener('pagehide', ()=>{ if(_imgSaveT) imgMoveStore(); });   /* 按完方向键 400ms 内就刷新 / 关页：同步写一次（LS 镜像是同步的） */
+/* 复核第 4 轮 R4-01 / R4ADV-03：上面那个 pagehide 的「同步写」只对 ≤ 1.5MB、有 LS 镜像的文档成立 —— 带照片底图的文档（导入管线允许到 2.5MB）只进 IndexedDB，
+   卸载期间发起的事务常常来不及提交（architecture §3.3 第 7 条）；Esc / 松手时的 saveGeo 同样要等门面 200ms 防抖 + 一次异步事务。
+   所以每次方向键 / 拖动结束都同步写一个几十字节的 LS 小键 planner_imgoff_v1:<户型id> = {ox, oy, rev, t}（文档本身照旧防抖写）：
+     · rev = 写键那一刻存储里这份户型的修订号（S28-04 的 planner_rev_v1）。载入 / 切到这份户型 / 主存读完换上存着的那份时，键在、rev 等于此刻的修订号
+       = 这几下之后没人写过文档 → 把偏移套上并写文档；rev 不等 = 之后有人（别的标签页）写过 → 键过期，丢掉不套（与过期页不写同一口径）；
+     · 文档写成（STORE.set + 修订号加一）后键换成新修订号、等 flush 真把它写进主存再清（写进去的就是键里的偏移才清）；文档里的偏移已经不是键里的（撤销 / 别处改了）→ 直接清。
+   删这份户型 / 撤销新建把它去掉时键一起删。校准 / 只显底图不写。 */
+function imgOffKey(id){ return 'planner_imgoff_v1:'+id; }
+function imgOffRead(id){
+  try{ const s=STORE.lsGet(imgOffKey(id==null ? PLAN_ID : id)); if(!s) return null; const o=JSON.parse(s);
+    return (o && typeof o==='object' && Number.isFinite(o.ox) && Number.isFinite(o.oy)) ? o : null; }catch(e){ return null; }
+}
+function imgOffNote(){
+  if(revOff() || !DOC || !DOC.baseImage) return;   /* 校准 / 只显底图 / #ui: / testgeo 不写（revOff 与修订号同一口径；CALIB 是载入期才初始化的 const，这里在它之前就会被调到） */
+  try{ STORE.lsSet(imgOffKey(PLAN_ID), JSON.stringify({ox:DOC.baseImage.ox, oy:DOC.baseImage.oy, rev:readPlanRev(), t:Date.now()})); }catch(e){}
+}
+function imgOffClear(id){ try{ STORE.lsRemove(imgOffKey(id==null ? PLAN_ID : id)); }catch(e){} }
+function imgOffSame(o, bi){ return !!o && !!bi && Math.abs(bi.ox-o.ox)<1e-9 && Math.abs(bi.oy-o.oy)<1e-9; }
+/* 文档写成之后（saveGeoImpl 的两条出口）：键里的偏移就是文档里的 → 换成新修订号、等主存真的写进去再清；不是 → 过期，清掉 */
+function imgOffAfterDocWrite(){
+  const o=imgOffRead(); if(!o) return;
+  const bi=DOC && DOC.baseImage;
+  if(!imgOffSame(o, bi)){ imgOffClear(); return; }
+  const id=PLAN_ID;
+  try{ STORE.lsSet(imgOffKey(id), JSON.stringify({ox:o.ox, oy:o.oy, rev:readPlanRev(), t:Date.now()})); }catch(e){}
+  let f0=0; try{ f0=STORE.stats().idbFails; }catch(e){}
+  let p=null; try{ p=STORE.flush(); }catch(e){ p=null; }
+  if(p && typeof p.then==='function') p.then(st=>{
+    try{ if(st && st.idbFails>f0) return;   /* 这一轮有键没写进主存：键留着（下次载入照样套） */
+      const o2=imgOffRead(id); if(!o2) return;
+      const d=JSON.parse(STORE.get(PLANS.docKeyFor(id))||'null');
+      if(d && imgOffSame(o2, d.baseImage)) imgOffClear(id); }catch(e){}
+  }, ()=>{});
+}
+/* 载入 / 切户型 / 主存读完换上存着的那份之后：键在且 rev 对得上就把偏移套到 DOC 上；返回「套了、调用方要 saveGeo()」 */
+function imgOffApply(){
+  if(revOff()) return false;   /* 不用 CALIB / IMGONLY：载入期 DOC = loadDoc() 之后就调这里，那两个 const 还在暂时性死区（源文件入口会白屏，dist 捆包不报） */
+  const o=imgOffRead(); if(!o) return false;
+  const bi=DOC && DOC.baseImage;
+  if(!bi){ if(!planArchiveUnknown.has(DOC_KEY)) imgOffClear(); return false; }   /* 存档还在从主存读 → 留着，读到再套；真的没有底图 → 过期 */
+  const rev=readPlanRev();
+  if(String(o.rev==null ? '' : o.rev) !== String(rev==null ? '' : rev)){ imgOffClear(); return false; }
+  if(imgOffSame(o, bi)){ imgOffAfterDocWrite(); return false; }   /* 文档里已经是它（防抖写成了、只是还没确认进主存）：等主存写进去再清 */
+  bi.ox=o.ox; bi.oy=o.oy;
+  return true;
+}
+/* 复核第 4 轮 R4ADV-02：换文档的入口（切户型 / 新建空白 / 导入 / 恢复 / 复制 / 删户型 / 撤销回另一份）在换之前先退出两个移动模式并把还没写的落盘 ——
+   switchPlan 不 pushUndo（pushUndo 里那句 imgMoveStore 帮不上），而它原来的 setImgMove(false) 排在 DOC = loadDoc() 之后：方向键微调后 400ms 内切户型，写进去的是换过来的那份文档，挪的那几下丢在上一份里 */
+function flushPendingDocWrites(){
+  if(imgMove) setImgMove(false);          /* 挪过的在 setImgMove 里 saveGeo */
+  else if(_imgSaveT) imgMoveStore();
+  if(lvMove) setLvMove(false);
+}
 function setImgMove(on){
   if(on && (!docImported() || !DOC.baseImage)){ toast('只有带底图的导入户型可以移动底图'); on=false; }
   if(on && wallEdit.on) setWallEdit(false);
@@ -32095,7 +32230,7 @@ function setImgMove(on){
   if(on && !showBaseImg) setBaseImgShown(true);   /* 复核第 1 轮 ADV-07：「显示底图」关着时进「移动底图」= 先把它显示出来（挪一个看得见的东西，不对着空画布改 ox / oy） */
   const was=imgMove;
   imgMove = on?{last:null, sx:DOC.baseImage.ox, sy:DOC.baseImage.oy, moved:false}:null;
-  if(!on){ lastGesture=null; if(was && was.moved) imgMoveStore(); }   /* 复核第 2 轮 QA r2-02：退出 = 这一轮微调 / 拖动的手势结束，下次进来是新的一步；复核第 3 轮 R3ADV-01：挪过就把文档写进存档（Esc / 松手 / 点按钮三条退出路都走这里） */
+  if(!on){ lastGesture=null; if(was && was.moved){ imgOffNote(); imgMoveStore(); } }   /* 复核第 4 轮 R4-01：拖动 / 微调的结果先记进 LS 小键再写文档（大文档只进主存，写成之前刷新 / 崩溃靠键找回）。复核第 2 轮 QA r2-02：退出 = 这一轮微调 / 拖动的手势结束，下次进来是新的一步；复核第 3 轮 R3ADV-01：挪过就把文档写进存档（Esc / 松手 / 点按钮三条退出路都走这里） */
   $('#btnImgMove').classList.toggle('on', !!imgMove);
   if(on) toast('移动底图：按住拖动；←↑↓→ = 1cm，Shift = 10cm，Esc 结束');
 }
@@ -32134,6 +32269,7 @@ document.addEventListener('keydown', e=>{
   DOC.baseImage.ox+=d[0]; DOC.baseImage.oy+=d[1];
   imgMove.moved=true;
   updateBaseImgEl();
+  imgOffNote();   /* 复核第 4 轮 R4-01：每下同步记进 LS 小键（几十字节）—— 400ms 防抖窗口 / 主存事务来不及提交 / 浏览器崩溃都不丢 */
   imgMoveStoreSoon();   /* 复核第 3 轮 R3ADV-01：停下 400ms 写一次文档存档（不退出模式直接刷新也不丢） */
 },{capture:true});
 /* S6 扫描 PDF → S7 桥：栅格化 page 1 → 同一底图管线 */
@@ -32676,7 +32812,7 @@ function sheetClean(root, hasFloor, k){
   root.querySelectorAll('.floorBase').forEach(e=>{ e.setAttribute('fill', keepImg ? 'none' : '#ffffff'); e.setAttribute('stroke','#8a8a8a'); e.setAttribute('stroke-width','0.8'); });
   root.querySelectorAll('.wallp').forEach(e=>{ e.setAttribute('fill','#111111'); e.setAttribute('fill-opacity','1'); });   /* 黑墙（叠着底图时画面上是半透明的，出图页不是） */
   root.querySelectorAll('.patioBase').forEach(e=>{ e.setAttribute('fill','#f1f1f1'); e.setAttribute('stroke','#767676'); });   /* 复核第 2 轮 R2-04：阳台轮廓 #9a9a9a 对白纸 2.81 → 4.5 */
-  root.querySelectorAll('.roomFloor').forEach(e=>e.setAttribute('opacity','0.45'));
+  root.querySelectorAll('.roomFloor:not(.sheetFloor)').forEach(e=>e.setAttribute('opacity','0.45'));   /* 复核第 4 轮 QA r4-03：出图页的地面是纸面版（drawSheetFloors），本来就淡 */
   root.querySelectorAll('.furn').forEach(g=>{ g.setAttribute('class', 'furn'+(g.classList.contains('elevated') ? ' elevated' : '')); });
   root.querySelectorAll('[stroke="#e05656"],[stroke="#e8b93c"]').forEach(e=>{ e.setAttribute('stroke','#555'); e.setAttribute('stroke-width','1.2'); });
   /* 复核第 1 轮 ADV-03：暗色主题的线色原样进白纸时对比度 1.1–2.2（门扇 #e2ded4 几乎看不见）—— 门扇 / 窗沿 / 窗款式符号 / 门弧 / 洁具与台面轮廓 / 吊柜 / 分区线换成白底上 ≥ 4.5 的出图色（木门 #8a5a33 照旧） */
@@ -32710,11 +32846,23 @@ function sheetClean(root, hasFloor, k){
       const w=Math.max(textEm(nm)*fsR, dm ? textEm(dm.textContent)*fsD : 0), top=y-0.85*fsR, bot=dm ? y+1.5*fsD : y+0.25*fsR;
       const [bw, bh]=rot(w, bot-top, num(t.getAttribute('transform'), /rotate\(\s*(-?[\d.]+)/)), cy=(top+bot)/2;
       return {x0:x-bw/2, x1:x+bw/2, y0:cy-bh/2, y1:cy+bh/2}; });
+    /* 复核第 4 轮 QA r4-02 / R4ADV-04：以前「任何相交就删」—— 床摆在卧室正中时纸上没有名字（清单页却列着它），估算字框擦边 1–2 纸面像素的也整个删掉（个人户型 12 个删了 4 个）。
+       现在：相交面积 ≥ 名字框的 1/4 才算压着；压着的先在件框内沿件的 y 轴挪（先往下、再往上，半行一档，取最近的不压着的位置；超出件框不试），挪不开才让位。
+       仍按估算字框算（不实测 getBBox：放大 / 缩小后导出要逐字节相同，78.9） */
+    const ovl=(b)=>{ let a=0; for(const r of rl){ const w=Math.min(b.x1, r.x1)-Math.max(b.x0, r.x0), h=Math.min(b.y1, r.y1)-Math.max(b.y0, r.y0); if(w>0 && h>0) a+=w*h; } return a; };
     for(const t of root.querySelectorAll('.furn text.fl')){
       const tr=t.parentNode.getAttribute('transform')||'', cx=num(tr, /translate\(\s*(-?[\d.e+-]+)/), cy=num(tr, /translate\(\s*-?[\d.e+-]+[ ,]+(-?[\d.e+-]+)/);
-      const [bw, bh]=rot((+t.dataset.em||textEm(t.textContent))*fsF, fsF*1.15, num(tr, /rotate\(\s*(-?[\d.e+-]+)/));
-      if(rl.some(r=>cx-bw/2<r.x1 && r.x0<cx+bw/2 && cy-bh/2<r.y1 && r.y0<cy+bh/2)){ t.remove(); continue; }
+      const ang=num(tr, /rotate\(\s*(-?[\d.e+-]+)/), lineH=fsF*1.15;
+      const [bw, bh]=rot((+t.dataset.em||textEm(t.textContent))*fsF, lineH, ang);
+      const box=(x, y)=>({x0:x-bw/2, x1:x+bw/2, y0:y-bh/2, y1:y+bh/2}), lim=0.25*bw*bh;
       t.style.stroke = (t.getAttribute('fill')||'').toLowerCase()==='#ffffff' ? '#333333' : '#ffffff';
+      if(ovl(box(cx, cy)) < lim) continue;
+      const dp=+t.dataset.d||0, maxOff=dp/2-lineH/2-0.5/k, rad=ang*Math.PI/180, ux=-Math.sin(rad), uy=Math.cos(rad);   /* 件的 +y 轴（正面）在纸上的方向 */
+      let off=null;
+      for(const dir of [1, -1]){ for(let o=lineH/2; o<=maxOff+1e-9 && off==null; o+=lineH/2) if(ovl(box(cx+ux*o*dir, cy+uy*o*dir)) < lim) off=o*dir; if(off!=null) break; }
+      if(off==null){ t.remove(); continue; }
+      const flip=/rotate\(\s*180/.test(t.getAttribute('transform')||'');   /* 件转过半圈时字自己转了 180°（furnShape）：它的 y 轴反着 */
+      t.setAttribute('y', ((flip ? -1 : 1)*off).toFixed(2));
     }
   }
   /* 复核第 2 轮 QA r2-04：克隆里留下的 id 不许和页面里 #svg2d 的同名（#printModal 在 #main 之前，url(#…) 会先落到克隆上）—— 图案 id 带页前缀、引用同步改；floorClip 连 clipPath 一起去掉了（纸上不用它） */
