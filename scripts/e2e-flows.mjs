@@ -7026,4 +7026,114 @@ export const FLOWS = [
       );
     },
   },
+  {
+    name: 'imgmove-big-doc-survives-reload',
+    title:
+      'S28f-2 复核第 4 轮 R4-01 / R4ADV-03：真选一张 2 MB 级的图当底图（文档没有 LS 镜像、只进 IndexedDB）→ 底图 ▾ 真点「移动底图…」→ 真按 → ×3 → 50 ms 内真刷新：偏移还在 → 再进「移动底图」真按 ↓ ×2、真 Esc → 50 ms 内真刷新：偏移还在',
+    run: async (t) => {
+      /* 以前方向键微调用 400ms 防抖 + pagehide 兜底写一次：对只进 IndexedDB 的大文档，pagehide 的「同步写」不成立（卸载期间发起的事务常常来不及提交，architecture §3.3 第 7 条），
+         Esc 后门面的 200ms 防抖窗口同样丢。现在每下都同步写一个几十字节的 LS 小键 planner_imgoff_v1:<户型id>，载入时套回去。
+         bench 81.1 用「清计时器 + 内存回到存档值 + 切走切回」复现；这里是只在主存里的大文档 + 真刷新（审查方指出的测试盲区 R4ADV-05） */
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const dir = t.tmpPack('s28f2-bigimg-dir.json', {})[0].replace(/\/[^/]+$/, '');
+      /* 2048 × 1536 的黑白随机点（确定性 LCG）：PNG 文件只有 ~440KB，经导入管线转成 JPEG 0.82 的 data URL 约 2.2MB（管线上限 2.5MB 与 LS 镜像上限 1.5MB 之间） */
+      const W = 2048,
+        H = 1536,
+        img = new PNG({ width: W, height: H });
+      let s = 12345;
+      for (let i = 0; i < img.data.length; i += 4) {
+        s = (s * 1103515245 + 12345) & 0x7fffffff;
+        const v = (s >> 7) & 1 ? 255 : 0;
+        img.data[i] = v;
+        img.data[i + 1] = v;
+        img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+      const imgPath = dir + '/s28f2-big-plan.png';
+      fs.writeFileSync(imgPath, PNG.sync.write(img));
+
+      await t.step('文件 ▾ → 真选一张 2048×1536 的随机点图 → 导入（新建一份户型）');
+      await ensureProTools(t);
+      await t.setFiles('#fileImg', [imgPath]);
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#imgModal')).display!=='none'`,
+        20000,
+        '底图对话框打开'
+      );
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage && showBaseImg`, 20000, '底图户型建好、「显示底图」开着');
+      await t.eval(`STORE.flush()`); // awaitPromise：这份文档真进主存
+      const big = await t.eval(
+        `(()=>{const s=STORE.get(DOC_KEY)||''; let ls=null; try{ ls=localStorage.getItem(DOC_KEY); }catch(e){} return {len:s.length, mirrored: ls!==null, writes: STORE.stats().idbWrites};})()`
+      );
+      t.assert(
+        'imgmove-big-doc-no-ls-mirror',
+        big.len > 1.5e6 && big.len <= 2.5e6 && !big.mirrored,
+        `文档 ${big.len} 字节（要在 1.5MB–2.5MB 之间）· LS 镜像=${big.mirrored}（要没有：只在主存里）· 主存写入 ${big.writes} 次`
+      );
+      const pid = await t.eval('PLAN_ID');
+      const enterMove = async () => {
+        if (!(await t.eval('wallEdit.on'))) {
+          await t.click('#btnWallEdit');
+          await t.waitFor('wallEdit.on', 6000, '进改户型');
+        }
+        await t.click('#btnUnderlayMenu');
+        await t.waitFor(
+          `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
+          5000,
+          '底图 ▾ 展开'
+        );
+        await t.click('#btnImgMove');
+        await t.waitFor('!!imgMove', 5000, '进「移动底图」');
+      };
+      const afterReload = async () => {
+        await t.waitFor(
+          `typeof DOC!=='undefined' && PLAN_ID===${JSON.stringify(pid)} && !!DOC.baseImage && !planArchiveUnknown.has(DOC_KEY)`,
+          25000,
+          '刷新后这份户型从主存读回来'
+        );
+        await t.waitFor(`STORE.lsGet('planner_imgoff_v1:'+PLAN_ID)===null`, 10000, '偏移写进文档、小键清掉');
+        return t.eval(
+          `[+DOC.baseImage.ox.toFixed(4), +DOC.baseImage.oy.toFixed(4), !!imgMove, +JSON.parse(STORE.get(DOC_KEY)).baseImage.ox.toFixed(4)]`
+        );
+      };
+
+      await t.step('底图 ▾ → 真点「移动底图…」→ 真按 → ×3 → 50 ms 内真刷新（400ms 防抖还没写、主存更没有）');
+      await enterMove();
+      for (let i = 0; i < 3; i++) await t.key('ArrowRight', 'ArrowRight', 39);
+      const moved1 = await t.eval(
+        `[+DOC.baseImage.ox.toFixed(4), +DOC.baseImage.oy.toFixed(4), STORE.lsGet('planner_imgoff_v1:'+PLAN_ID)!==null]`
+      );
+      await t.reload();
+      const after1 = await afterReload();
+      t.assert(
+        'imgmove-big-doc-nudge-survives-reload',
+        moved1[0] > 0 &&
+          moved1[2] &&
+          Math.abs(after1[0] - moved1[0]) < 1e-6 &&
+          Math.abs(after1[1] - moved1[1]) < 1e-6 &&
+          after1[2] === false &&
+          Math.abs(after1[3] - moved1[0]) < 1e-6,
+        `3× → 挪到 ${JSON.stringify(moved1.slice(0, 2))} ft（小键在=${moved1[2]}）→ 50ms 内真刷新后 ${JSON.stringify(after1.slice(0, 2))}、存档里 ox ${after1[3]}、移动模式=${after1[2]}`
+      );
+
+      await t.step('再进「移动底图」→ 真按 ↓ ×2 → 真 Esc → 50 ms 内真刷新（Esc 写了文档，主存的事务还没提交）');
+      await enterMove();
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      await t.key('Escape', 'Escape', 27);
+      const moved2 = await t.eval(`[+DOC.baseImage.ox.toFixed(4), +DOC.baseImage.oy.toFixed(4), !imgMove]`);
+      await t.reload();
+      const after2 = await afterReload();
+      t.assert(
+        'imgmove-big-doc-esc-survives-reload',
+        moved2[1] > after1[1] &&
+          moved2[2] &&
+          Math.abs(after2[0] - moved2[0]) < 1e-6 &&
+          Math.abs(after2[1] - moved2[1]) < 1e-6,
+        `↓ ×2 + Esc 挪到 ${JSON.stringify(moved2.slice(0, 2))} ft（已退出=${moved2[2]}）→ 50ms 内真刷新后 ${JSON.stringify(after2.slice(0, 2))}`
+      );
+    },
+  },
 ];

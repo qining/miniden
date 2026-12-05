@@ -32423,10 +32423,15 @@ async function runPBTest() {
           sheetRestore(selected, selGroup);
           const fl = [...s.svg.querySelectorAll('.furn text.fl')].map((t) => ({
             txt: t.textContent,
+            uid: t.parentNode.dataset.uid,
+            y: +(t.getAttribute('y') || 0),
             fill: t.getAttribute('fill'),
             stroke: t.style.stroke,
             c: +contrast78(t.getAttribute('fill'), t.style.stroke || '#ffffff').toFixed(1),
           }));
+          /* 复核第 4 轮 QA r4-02：正压在「卧室A」上的那件不再删掉，而是在件框内往下挪一档（y ≠ 0）—— 以前这里断的是「纸上 3 → 2」 */
+          const atLbl = state.items.find((i) => i.ref === 'pb-r3-dark' && Math.abs(i.x - lp[0]) < 1e-6);
+          const shifted = atLbl ? fl.find((f) => f.uid === String(atLbl.uid)) : null;
           const css = (s.svg.querySelector('style') || {}).textContent || '';
           const cssOk =
             /\.sheet text\.fl\{[^}]*paint-order:stroke/.test(css) && !/text\.fl\{[^}]*stroke:none/.test(css);
@@ -32452,7 +32457,7 @@ async function runPBTest() {
           selOnly(null);
           buildCatalog('');
           await dropPlan78();
-          const dark = fl.find((f) => f.txt === 'Darkbox'),
+          const dark = fl.find((f) => f.txt === 'Darkbox' && f.uid === String(it2.uid)),
             light = fl.find((f) => f.txt === 'Lightbox');
           T(
             'pb-s28f2-r3-sheet-furniture-name-halo-yields',
@@ -32460,7 +32465,9 @@ async function runPBTest() {
               !!rm &&
               roomLbl.includes('卧室A') &&
               onScreen === 3 &&
-              fl.length === 2 &&
+              fl.length === 3 &&
+              !!shifted &&
+              Math.abs(shifted.y) > 1e-6 &&
               !!dark &&
               dark.fill === '#ffffff' &&
               /51, 51, 51|#333333/.test(dark.stroke) &&
@@ -32480,7 +32487,9 @@ async function runPBTest() {
               onScreen +
               ' → 纸上 ' +
               fl.length +
-              '（压在「卧室A」上的那件让位）' +
+              '（压在「卧室A」上的那件挪开 y=' +
+              (shifted ? shifted.y.toFixed(2) : '（纸上没有）') +
+              '）' +
               JSON.stringify(fl) +
               ' · sheetCSS 带晕=' +
               cssOk +
@@ -32501,6 +32510,726 @@ async function runPBTest() {
           try {
             if (wallEdit.on) setWallEdit(false);
             state.customCat = state.customCat.filter((c) => !/^pb-r3-/.test(c.id));
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        /* ===== 第 81 节 · S28f-2 复核第 4 轮（三名独立审查者 R4-01 · R4ADV-01–05 · QA r4-01–03，7 条 P2）：
+             每条自己 try / catch、自己收尾（沿用第 78 节的 reset78 / ring78 / dropPlan78 / solidPng78 / cards78）。
+             审查方指出的测试盲区（R4ADV-05）都在这里：焦点在 body 上的键盘（81.3 直接往 body 派发）、不经 pushUndo 的 switchPlan（81.2）、
+             只在主存里的大文档刷新（E2E imgmove-big-doc-survives-reload 真刷新；81.1 用「清掉防抖计时器 + 内存回到存档值 + 切走切回」复现「写成之前就没了」）。 ===== */
+        const key81 = (k, sh) =>
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: k, code: k, shiftKey: !!sh, bubbles: true, cancelable: true })
+          );
+        const storedOff81 = (id) => {
+          try {
+            const d = JSON.parse(STORE.get(PLANS.docKeyFor(id == null ? PLAN_ID : id)) || 'null');
+            return d && d.baseImage ? [d.baseImage.ox, d.baseImage.oy] : null;
+          } catch (_e) {
+            return null;
+          }
+        };
+        const offKey81 = (id) => STORE.lsGet('planner_imgoff_v1:' + (id == null ? PLAN_ID : id));
+        const untilKeyGone81 = async (id) => {
+          for (let i = 0; i < 60 && offKey81(id) !== null; i++) await tick();
+          return offKey81(id) === null;
+        };
+        const sameOff81 = (a) =>
+          !!a && Math.abs(a[0] - DOC.baseImage.ox) < 1e-9 && Math.abs(a[1] - DOC.baseImage.oy) < 1e-9;
+        /* 带底图（8×8，过 schema 的 w / h ≥ 8：以前 80.4 用 1×1 的存档再读回来是「读不动」）+ 一段墙的空白户型，存档已落 */
+        const imgPlan81 = async (tag) => {
+          const id = createBlankPlan();
+          await tick();
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 8, h: 8, mPerPx: 0.5, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          pushUndo(tag, true);
+          pushUserWall(2, 2, 8, 2, 'w', 6);
+          geoChanged();
+          await tick();
+          for (let i = 0; i < 60 && planArchiveUnknown.has(DOC_KEY); i++) await tick();
+          saveGeo();
+          await tick();
+          return id;
+        };
+
+        try {
+          /* 81.1 R4-01 / R4ADV-03（P2）：底图偏移的 LS 小键 planner_imgoff_v1:<户型id> —— 每下方向键 / 拖动结束同步写（几十字节），文档本身仍 400ms 防抖写；
+             写成并确认进主存后清；载入 / 切到这份户型时键在、rev 等于存储里的修订号就把偏移套上并写文档，rev 不等（别的标签页写过）就丢；删户型一起删。
+             以前 > 1.5MB 的文档没有 LS 镜像、只进 IndexedDB，pagehide 的「同步写」不成立，Esc 后门面的 200ms 防抖窗口也丢 */
+          await reset78();
+          const n0 = PLAN_REG.plans.length;
+          const r1 = await imgPlan81('r4wall');
+          const gone0 = await untilKeyGone81();
+          const s0 = storedOff81();
+          setImgMove(true);
+          await tick();
+          key81('ArrowRight');
+          key81('ArrowRight');
+          key81('ArrowRight');
+          let k1 = null;
+          try {
+            k1 = JSON.parse(offKey81() || 'null');
+          } catch (_e) {
+            k1 = null;
+          }
+          const s1 = storedOff81();
+          const rev1 = readPlanRev();
+          /* ① 按下的那一刻：文档还没写（防抖），键已经是这几下的结果、带着此刻的修订号 */
+          const ok1 =
+            !!k1 &&
+            Math.abs(k1.ox - DOC.baseImage.ox) < 1e-9 &&
+            Math.abs(k1.oy - DOC.baseImage.oy) < 1e-9 &&
+            String(k1.rev) === String(rev1) &&
+            DOC.baseImage.ox > 0 &&
+            !!s1 &&
+            s1[0] === 0;
+          await new Promise((r) => setTimeout(r, 700));
+          const gone2 = await untilKeyGone81();
+          const s2 = storedOff81();
+          /* ② 停下 400ms 文档写成、主存确认 → 键清掉 */
+          const ok2 = sameOff81(s2) && gone2;
+          /* ③ 拖动松手：同一条路（键先记、文档再写、确认后清） */
+          const m = svg.getScreenCTM(),
+            p0 = new DOMPoint(5 * S, 5 * S).matrixTransform(m);
+          imgMoveDown({ pointerId: 1, clientX: p0.x, clientY: p0.y });
+          imgMoveMove({ pointerId: 1, clientX: p0.x + 40, clientY: p0.y + 20 });
+          imgMoveUp();
+          await tick();
+          const gone3 = await untilKeyGone81();
+          const s3 = storedOff81();
+          const ok3 = !imgMove && sameOff81(s3) && Math.abs(s3[0] - s2[0]) > 1e-6 && gone3;
+          /* ④ 「写成之前页面就没了」：按两下 ↓（键已记、文档没写），清掉防抖计时器、内存里的偏移回到存档值（= 刷新后从存档读到的样子）、模式直接关掉，
+                切走再切回来 = 载入这份户型：键的 rev 等于存储里的修订号 → 偏移套回来、写进存档、键清掉 */
+          setImgMove(true);
+          await tick();
+          key81('ArrowDown');
+          key81('ArrowDown');
+          const want = [DOC.baseImage.ox, DOC.baseImage.oy];
+          let k4 = null;
+          try {
+            k4 = JSON.parse(offKey81() || 'null');
+          } catch (_e) {
+            k4 = null;
+          }
+          if (_imgSaveT) {
+            clearTimeout(_imgSaveT);
+            _imgSaveT = null;
+          }
+          const s4a = storedOff81();
+          DOC.baseImage.ox = s4a[0];
+          DOC.baseImage.oy = s4a[1];
+          imgMove = null;
+          Q('#btnImgMove').classList.remove('on');
+          switchPlan(plan78, true);
+          await tick();
+          const k4b = offKey81(r1);
+          switchPlan(r1, true);
+          await tick();
+          const got4 = [DOC.baseImage.ox, DOC.baseImage.oy];
+          const gone4 = await untilKeyGone81();
+          const s4 = storedOff81();
+          const ok4 =
+            !!k4 &&
+            Math.abs(k4.oy - want[1]) < 1e-9 &&
+            Math.abs(s4a[1] - want[1]) > 1e-6 &&
+            k4b !== null &&
+            Math.abs(got4[0] - want[0]) < 1e-9 &&
+            Math.abs(got4[1] - want[1]) < 1e-9 &&
+            sameOff81(s4) &&
+            gone4;
+          /* ⑤ rev 对不上（别的标签页写过）的键不套、清掉 */
+          switchPlan(plan78, true);
+          await tick();
+          STORE.lsSet('planner_imgoff_v1:' + r1, JSON.stringify({ ox: 9, oy: 9, rev: 'zz.other', t: Date.now() }));
+          switchPlan(r1, true);
+          await tick();
+          const got5 = [DOC.baseImage.ox, DOC.baseImage.oy];
+          const gone5 = await untilKeyGone81();
+          const ok5 = Math.abs(got5[0] - want[0]) < 1e-9 && Math.abs(got5[1] - want[1]) < 1e-9 && gone5;
+          /* ⑥ 删户型：键一起删 */
+          STORE.lsSet('planner_imgoff_v1:' + r1, JSON.stringify({ ox: 1, oy: 1, rev: readPlanRev(), t: Date.now() }));
+          await dropPlan78();
+          const ok6 = offKey81(r1) === null && PLAN_ID === plan78;
+          T(
+            'pb-s28f2-r4-imgoff-key-covers-write-window',
+            !!r1 &&
+              gone0 &&
+              !!s0 &&
+              s0[0] === 0 &&
+              ok1 &&
+              ok2 &&
+              ok3 &&
+              ok4 &&
+              ok5 &&
+              ok6 &&
+              PLAN_REG.plans.length === n0,
+            '① 3× → 按下时：键 ' +
+              JSON.stringify(k1 && { ox: +k1.ox.toFixed(4), rev: k1.rev }) +
+              ' / 存档 ' +
+              JSON.stringify(s1 && s1.map((v) => +v.toFixed(4))) +
+              ' / 修订号 ' +
+              rev1 +
+              ' =' +
+              ok1 +
+              ' · ② 700ms 后存档 ' +
+              JSON.stringify(s2 && s2.map((v) => +v.toFixed(4))) +
+              ' 键清=' +
+              gone2 +
+              ' =' +
+              ok2 +
+              ' · ③ 拖动松手 ' +
+              JSON.stringify(s3 && s3.map((v) => +v.toFixed(4))) +
+              ' 键清=' +
+              gone3 +
+              ' =' +
+              ok3 +
+              ' · ④ 2× ↓ 没写成就切走（存档 ' +
+              JSON.stringify(s4a && s4a.map((v) => +v.toFixed(4))) +
+              '、键 ' +
+              (k4b !== null) +
+              '）→ 切回 ' +
+              JSON.stringify(got4.map((v) => +v.toFixed(4))) +
+              ' 要 ' +
+              JSON.stringify(want.map((v) => +v.toFixed(4))) +
+              ' 存档 ' +
+              JSON.stringify(s4 && s4.map((v) => +v.toFixed(4))) +
+              ' 键清=' +
+              gone4 +
+              ' =' +
+              ok4 +
+              ' · ⑤ rev 不等不套 ' +
+              JSON.stringify(got5.map((v) => +v.toFixed(4))) +
+              ' 键清=' +
+              gone5 +
+              ' =' +
+              ok5 +
+              ' · ⑥ 删户型键清=' +
+              ok6
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r4-imgoff-key-covers-write-window',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (imgMove) setImgMove(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 81.2 R4ADV-02（P2）：方向键微调底图后 400ms 内换文档（切户型 / 新建空白）—— switchPlan 不 pushUndo、原来的 setImgMove(false) 排在 DOC = loadDoc() 之后，
+             这几下写进了换过来的那份；现在换之前 flushPendingDocWrites()：退出两个移动模式、把还没写的写进这一份。切回来偏移还在 */
+          await reset78();
+          const n0 = PLAN_REG.plans.length;
+          const r2 = await imgPlan81('r4wall2');
+          await untilKeyGone81();
+          setImgMove(true);
+          await tick();
+          key81('ArrowRight');
+          key81('ArrowRight');
+          const want = [DOC.baseImage.ox, DOC.baseImage.oy];
+          const sBefore = storedOff81();
+          switchPlan(plan78, true);
+          const off1 = !imgMove;
+          await tick();
+          const s2 = storedOff81(r2);
+          switchPlan(r2, true);
+          await tick();
+          const back = [DOC.baseImage.ox, DOC.baseImage.oy];
+          const okA =
+            !!sBefore &&
+            sBefore[0] === 0 &&
+            want[0] > 0 &&
+            off1 &&
+            !!s2 &&
+            Math.abs(s2[0] - want[0]) < 1e-9 &&
+            Math.abs(back[0] - want[0]) < 1e-9;
+          /* 新建空白户型那条路同样（它走 pushUndo，但模式本身要先退出） */
+          setImgMove(true);
+          await tick();
+          key81('ArrowDown', true);
+          const want2 = [DOC.baseImage.ox, DOC.baseImage.oy];
+          const r3 = createBlankPlan();
+          await tick();
+          const off2 = !imgMove && !Q('#btnImgMove').classList.contains('on');
+          const s3 = storedOff81(r2);
+          const okB = !!r3 && off2 && !!s3 && Math.abs(s3[1] - want2[1]) < 1e-9 && want2[1] > 0;
+          /* 「移动这一层」同样在换之前退出 */
+          await dropPlan78();
+          switchPlan(r2, true);
+          await tick();
+          addLevelUI('above');
+          await tick();
+          setLvMove(true);
+          await tick();
+          switchPlan(plan78, true);
+          const okC = !lvMove;
+          await tick();
+          switchPlan(r2, true);
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-r4-switchplan-flushes-move-modes',
+            okA && okB && okC && PLAN_REG.plans.length === n0 && PLAN_ID === plan78,
+            '2× → 后立即切户型：切前存档 ' +
+              JSON.stringify(sBefore && sBefore.map((v) => +v.toFixed(4))) +
+              ' → 切走后那份的存档 ' +
+              JSON.stringify(s2 && s2.map((v) => +v.toFixed(4))) +
+              '（要 ' +
+              JSON.stringify(want.map((v) => +v.toFixed(4))) +
+              '）· 模式已退出=' +
+              off1 +
+              ' · 切回来 ' +
+              JSON.stringify(back.map((v) => +v.toFixed(4))) +
+              ' =' +
+              okA +
+              ' · Shift ↓ 后新建空白：原来那份的存档 ' +
+              JSON.stringify(s3 && s3.map((v) => +v.toFixed(4))) +
+              ' 模式退出=' +
+              off2 +
+              ' =' +
+              okB +
+              ' · 移动这一层切走后退出=' +
+              okC
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r4-switchplan-flushes-move-modes',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (imgMove) setImgMove(false);
+            if (lvMove) setLvMove(false);
+            for (let i = 0; i < 3 && PLAN_ID !== plan78; i++) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 81.3 R4ADV-01（P2）：打印预览开着、焦点在 body 上 —— 选中家具的方向键 / R / Delete / Backspace、改户型里选中墙的方向键 / Delete、画线链的回车 / Backspace 一律不改文档、不进撤销环
+             （以前只有 ⌘Z / 剪贴板 / 两个移动模式各自补了门）；Esc 仍关预览；关掉以后方向键照常 */
+          await reset78();
+          const docJ0 = JSON.stringify(DOC);
+          const kiv = kiv78 || CATALOG.find((c) => c.kind === 'sofa' && !isBuiltIn(c));
+          const fp = floorPts();
+          let cx = 0,
+            cy = 0;
+          for (const p of fp) {
+            cx += p[0] / fp.length;
+            cy += p[1] / fp.length;
+          }
+          addItem(kiv.id, { x: cx, y: cy });
+          const it = state.items[state.items.length - 1];
+          selOnly(it.uid);
+          drawFurniture();
+          await tick();
+          const modal = () => getComputedStyle(Q('#printModal')).display === 'flex';
+          printOpen();
+          await tick();
+          const open1 = modal(),
+            ring0 = undoRing.length,
+            x0 = it.x,
+            rot0 = it.rot || 0,
+            n0 = state.items.length;
+          key81('ArrowRight');
+          key81('ArrowLeft', true);
+          key81('r');
+          key81('Delete');
+          key81('Backspace');
+          await tick();
+          const a = {
+            dx: +(it.x - x0).toFixed(4),
+            dRot: (it.rot || 0) - rot0,
+            n: state.items.length - n0,
+            ring: undoRing.length - ring0,
+            open: modal(),
+          };
+          printClose();
+          await tick();
+          key81('ArrowRight');
+          await tick();
+          const a2 = { dx: +(it.x - x0).toFixed(4), ring: undoRing.length - ring0 };
+          state.items = state.items.filter((i) => i !== it);
+          selOnly(null);
+          drawFurniture();
+          resetUndoRings();
+          await tick();
+          /* 改户型：选中一段墙 */
+          setWallEdit(true);
+          await tick();
+          const w0 = effWalls()[0];
+          wallEdit.sel = { kind: 'w', id: w0._id || w0.id };
+          drawWallEdit();
+          updateWallBarFromSel();
+          await tick();
+          printOpen();
+          await tick();
+          const wallsJ = () => JSON.stringify(effWalls().map((w) => [w.x1, w.y1, w.x2, w.y2]));
+          const w0j = wallsJ(),
+            nW = effWalls().length,
+            ring1 = undoRing.length;
+          key81('ArrowRight');
+          key81('ArrowDown', true);
+          key81('Delete');
+          await tick();
+          const b = {
+            moved: wallsJ() !== w0j,
+            dN: effWalls().length - nW,
+            ring: undoRing.length - ring1,
+            open: modal(),
+          };
+          /* 画线链 */
+          wallEdit.sel = null;
+          wallEdit.tool = 'wall';
+          wallEdit.drawPts = [
+            [fp[0][0] + 1, fp[0][1] + 1],
+            [fp[0][0] + 5, fp[0][1] + 1],
+          ];
+          drawWallEdit();
+          await tick();
+          key81('Enter');
+          await tick();
+          key81('Backspace');
+          await tick();
+          const c = {
+            pts: wallEdit.drawPts.length,
+            dN: effWalls().length - nW,
+            ring: undoRing.length - ring1,
+            open: modal(),
+          };
+          key81('Escape');
+          await tick();
+          const esc = { open: modal(), printing: document.body.classList.contains('printing') };
+          wallEdit.drawPts = [];
+          wallEdit.hover = null;
+          wallEdit.sel = null;
+          setWallEdit(false);
+          await tick();
+          const docSame = JSON.stringify(DOC) === docJ0;
+          T(
+            'pb-s28f2-r4-modal-gates-every-edit-key',
+            open1 &&
+              a.dx === 0 &&
+              a.dRot === 0 &&
+              a.n === 0 &&
+              a.ring === 0 &&
+              a.open &&
+              a2.dx > 0 &&
+              a2.ring === 1 &&
+              !b.moved &&
+              b.dN === 0 &&
+              b.ring === 0 &&
+              b.open &&
+              c.pts === 2 &&
+              c.dN === 0 &&
+              c.ring === 0 &&
+              c.open &&
+              !esc.open &&
+              !esc.printing &&
+              docSame,
+            '预览开着（焦点 body）选中家具 → ⇧← R Delete Backspace：' +
+              JSON.stringify(a) +
+              ' · 关掉后 →：' +
+              JSON.stringify(a2) +
+              ' · 预览开着选中墙 → ⇧↓ Delete：' +
+              JSON.stringify(b) +
+              ' · 画线链 回车 Backspace：' +
+              JSON.stringify(c) +
+              ' · Esc 关预览：' +
+              JSON.stringify(esc) +
+              ' · 文档逐字不变=' +
+              docSame
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r4-modal-gates-every-edit-key',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            printClose();
+            wallEdit.drawPts = [];
+            wallEdit.sel = null;
+            if (wallEdit.on) setWallEdit(false);
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 81.4 QA r4-01（P2）：英文两词常用名 ——「floor lamp」「tv stand」「end table」以前 0 结果（目录里有 31 盏落地灯 / 3 个电视柜 / 4 个边几）。
+             多词查询先整句查同义词表（相邻的词并成表里有的词组），再「每个词都命中」，仍为 0 时退到「任一词命中」并在顶上说清；同义词每键命中 ≤ 目录 1/3 由 77.5 继续守（它遍历全部键，含新加的词组） */
+          await reset78();
+          const want = {
+            'floor lamp': 'lamp',
+            'tv stand': 'tvBench',
+            'end table': 'sideTable',
+            'TV Stand': 'tvBench',
+            'coffee table': 'coffeeTable',
+          };
+          const got = Object.keys(want).map((q) => {
+            const cs = cards78(q);
+            return {
+              q,
+              n: cs.length,
+              top5ok: cs.slice(0, 5).every((c) => c.kind === want[q]),
+              any: !!Q('#catAnyWord'),
+            };
+          });
+          const anyQ = cards78('floor lamp zzzq');
+          const anyNote = (Q('#catAnyWord') || {}).textContent || '';
+          const anyOk =
+            anyQ.length > 0 &&
+            anyQ.slice(0, 5).every((c) => c.kind === 'lamp') &&
+            /其中一个词/.test(anyNote) &&
+            /zzzq/.test(anyNote);
+          const none = cards78('zzzq qqzz');
+          const noneOk = none.length === 0 && !Q('#catAnyWord') && !!Q('#catEmpty');
+          const single = cards78('lamp');
+          const singleOk = single.length > 0 && !Q('#catAnyWord');
+          buildCatalog('');
+          T(
+            'pb-s28f2-r4-two-word-synonyms',
+            got.every((g) => g.n > 0 && g.top5ok && !g.any) && anyOk && noneOk && singleOk,
+            got
+              .map(
+                (g) => g.q + '=' + g.n + (g.top5ok ? '' : '（前 5 条分类不对）') + (g.any ? '（走了任一词回退）' : '')
+              )
+              .join(' · ') +
+              ' · 「floor lamp zzzq」' +
+              anyQ.length +
+              ' 条、顶上「' +
+              anyNote.slice(0, 60) +
+              '」=' +
+              anyOk +
+              ' · 「zzzq qqzz」' +
+              none.length +
+              ' 条无回退说明=' +
+              noneOk +
+              ' · 单词「lamp」' +
+              single.length +
+              ' 条无回退说明=' +
+              singleOk
+          );
+        } catch (e) {
+          T('pb-s28f2-r4-two-word-synonyms', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            buildCatalog('');
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 81.5 QA r4-03（P2）：出图页按清单（floorUsage）同一口径画房间地面材质 —— 套了整屋配色以后纸上每个有地面用量行的房间都有对应材质的 pattern 引用
+             （以前只留房间自己的地面：卫生间有砖纹、跟整层的卧室 / 客厅全白，与清单页「自然橡木 · 卧室1、卧室2、客厅」对不上）；纸面纹理是提亮去饱和的（底色对白纸的亮度 > 0.75）；整层那一块（.levelFloor）不进纸；不在用量里的房间纸上没有地面 */
+          await reset78();
+          const docJ0 = JSON.stringify(DOC);
+          const sc = SCHEMES.find((s) => s.id === 'nordic');
+          applyScheme(sc, 'all', 'over', false);
+          geoChanged();
+          await tick();
+          const usage = [];
+          for (const [mat, e] of floorUsage()) e.rooms.forEach((nm) => usage.push({ nm, mat }));
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const byName = (nm) => effRooms().find((r) => (r.label || roomFallbackName(r)) === nm);
+          const pats = new Map([...s.svg.querySelectorAll('pattern')].map((p) => [p.id, p]));
+          const rows = usage.map((u) => {
+            const r = byName(u.nm);
+            const poly = r ? s.svg.querySelector('.sheetFloor[data-room="' + r.id + '"]') : null;
+            const fill = poly ? poly.getAttribute('fill') || '' : '';
+            const pid = (fill.match(/^url\(#(.+)\)$/) || [])[1] || '';
+            const pat = pats.get(pid);
+            const rect = pat ? pat.querySelector('rect') : null;
+            const lum = rect ? relLum(cssRGB(rect.getAttribute('fill'))) : -1;
+            return {
+              nm: u.nm,
+              mat: u.mat,
+              has: !!poly,
+              matOk: !!poly && poly.dataset.mat === u.mat && pid.indexOf(u.mat) >= 0,
+              patOk: !!pat,
+              lum: +lum.toFixed(2),
+            };
+          });
+          const extra = [...s.svg.querySelectorAll('.sheetFloor')].filter(
+            (p) => !usage.some((u) => (byName(u.nm) || {}).id === p.dataset.room)
+          ).length;
+          const lvl = s.svg.querySelectorAll('.levelFloor').length;
+          DOC = JSON.parse(docJ0);
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r4-sheet-floors-match-usage',
+            usage.length >= 2 &&
+              new Set(usage.map((u) => u.mat)).size >= 2 &&
+              rows.every((r) => r.has && r.matOk && r.patOk && r.lum > 0.75) &&
+              extra === 0 &&
+              lvl === 0,
+            '套 nordic 后地面用量 ' +
+              usage.length +
+              ' 间 / ' +
+              new Set(usage.map((u) => u.mat)).size +
+              ' 种：' +
+              rows
+                .map(
+                  (r) =>
+                    r.nm +
+                    '→' +
+                    r.mat +
+                    (r.has ? '' : '（纸上没有）') +
+                    (r.matOk ? '' : '（材质不对）') +
+                    (r.patOk ? '' : '（pattern 不在）') +
+                    ' 亮度 ' +
+                    r.lum
+                )
+                .join('，') +
+              ' · 不在用量里却画了地面 ' +
+              extra +
+              ' · 整层地板进纸 ' +
+              lvl
+          );
+        } catch (e) {
+          T('pb-s28f2-r4-sheet-floors-match-usage', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+
+        try {
+          /* 81.6 QA r4-02 / R4ADV-04（P2）：出图页家具名「让位 = 直接删」改成先挪：床摆在卧室正中 → 纸上有名字（往下挪了一档）；估算字框只擦边 1.5 纸面像素的（相交 < 名字框 1/4）不删也不挪；
+             12cm 深的小件压在房间名上、件框里挪不开 → 照旧让位（对照） */
+          await reset78();
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          state.unit = 'cm';
+          const { X, Y } = await ring78();
+          setWallEdit(true, 'deco');
+          await tick();
+          const rm = pickRoomAt(X + 7, Y + 5);
+          await tick();
+          if (rm) rm.label = '卧室A';
+          geoChanged();
+          await tick();
+          setWallEdit(false);
+          await tick();
+          const bed =
+            CATALOG.find((c) => c.kind === 'bed' && /MALM 床架 Queen$/.test(c.name)) ||
+            CATALOG.find((c) => c.kind === 'bed');
+          const lp = rm ? rm.pos : [X + 7, Y + 5];
+          addItem(bed.id, { x: lp[0], y: lp[1] });
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          const names = (sh) =>
+            [...sh.svg.querySelectorAll('.furn text.fl')].map((t) => ({
+              txt: t.textContent,
+              y: +(t.getAttribute('y') || 0),
+            }));
+          let sh = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const onScreen = svg.querySelectorAll('#furn text.fl').length;
+          const bedNames = names(sh);
+          const lbl = sh.svg.querySelector('text.roomlabel');
+          const k = sh.k,
+            fsR = 12.5 / k,
+            fsD = 10 / k,
+            fsF = SHEET_FS_FL / k;
+          const lx = +lbl.getAttribute('x'),
+            ly = +lbl.getAttribute('y'),
+            bot = ly + (lbl.querySelector('tspan.dim') ? 1.5 * fsD : 0.25 * fsR);
+          /* 名字框（高 1.15 行）的上沿压进房间名框 1.5 纸面像素：相交约为名字框的 13% */
+          const cy = bot + (fsF * 1.15) / 2 - 1.5 / k;
+          state.customCat.push({
+            id: 'pb-r4-edge',
+            cat: '自定义',
+            name: 'Edgebox',
+            w: 120,
+            d: 60,
+            h: 40,
+            color: '#6d7072',
+            kind: 'box',
+          });
+          state.customCat.push({
+            id: 'pb-r4-thin',
+            cat: '自定义',
+            name: 'Thinbox',
+            w: 120,
+            d: 12,
+            h: 40,
+            color: '#6d7072',
+            kind: 'box',
+          });
+          buildCatalog('');
+          state.items = state.items.filter((i) => i.ref !== bed.id);
+          addItem('pb-r4-edge', { x: lx / S, y: cy / S });
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          sh = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const edgeNames = names(sh);
+          state.items = state.items.filter((i) => i.ref !== 'pb-r4-edge');
+          addItem('pb-r4-thin', { x: lp[0], y: lp[1] });
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          sh = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const thinNames = names(sh);
+          const thinScreen = svg.querySelectorAll('#furn text.fl').length;
+          state.items = state.items.filter((i) => !/^pb-r4-/.test(i.ref));
+          state.customCat = state.customCat.filter((c) => !/^pb-r4-/.test(c.id));
+          selOnly(null);
+          buildCatalog('');
+          await dropPlan78();
+          const bedOk = onScreen === 1 && bedNames.length === 1 && Math.abs(bedNames[0].y) > 1e-6;
+          const edgeOk = edgeNames.length === 1 && edgeNames[0].txt === 'Edgebox' && edgeNames[0].y === 0;
+          const thinOk = thinScreen === 1 && thinNames.length === 0;
+          T(
+            'pb-s28f2-r4-sheet-name-shifts-before-yielding',
+            !!r1 && !!rm && bedOk && edgeOk && thinOk && PLAN_REG.plans.length === n0 && PLAN_ID === plan78,
+            '卧室正中的 ' +
+              bed.name +
+              '：屏幕 ' +
+              onScreen +
+              ' → 纸上 ' +
+              JSON.stringify(bedNames) +
+              ' =' +
+              bedOk +
+              ' · 擦边 1.5px 的 Edgebox：' +
+              JSON.stringify(edgeNames) +
+              ' =' +
+              edgeOk +
+              ' · 12cm 深挪不开的 Thinbox：屏幕 ' +
+              thinScreen +
+              ' → 纸上 ' +
+              thinNames.length +
+              ' =' +
+              thinOk +
+              '（k=' +
+              k.toFixed(3) +
+              '）'
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r4-sheet-name-shifts-before-yielding',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (wallEdit.on) setWallEdit(false);
+            state.customCat = state.customCat.filter((c) => !/^pb-r4-/.test(c.id));
             if (PLAN_ID !== plan78) await dropPlan78();
           } catch (_e) {
             /* 收尾失败不影响结果 */
