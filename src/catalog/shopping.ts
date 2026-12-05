@@ -523,8 +523,9 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
   }
   if (opts.deco && opts.deco.length) {
     L.push('', DECO_USAGE_TITLE);
-    // S28-01：跨层时按层分组（与家具那几节同一个写法）；单层照旧一行一行
-    const byLevel = new Set(opts.deco.map((d) => d.level || '')).size > 1;
+    // S28-01：跨层时按层分组（与家具那几节同一个写法）；单层照旧一行一行。
+    // S28f-2 复核第 1 轮 QA-04：行上带着层名就是多层户型（decoUsage 只在多层时填 level）—— 只有一层有用量也写层头，与 CSV / 打印清单页同一口径
+    const byLevel = opts.deco.some((d) => d.level);
     let lastLv: string | null = null;
     for (const d of opts.deco) {
       if (byLevel && (d.level || '') !== lastLv) {
