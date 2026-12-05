@@ -6739,6 +6739,22 @@ export const FLOWS = [
       );
       await t.shot('print-preview');
 
+      await t.step('预览开着真按 Ctrl+Z：文档不动、预览还开着（复核第 2 轮 QA r2-01）');
+      /* 以前 ⌘Z / ⌘Y 的分支只看焦点在不在文本框里，没过 modalOpen()：预览开着照样撤销，纸上内容不跟着变、打出来的是旧布局 */
+      const ring0 = await t.eval('undoRing.length');
+      const x0 = await t.eval(`JSON.stringify((state.items.find(i=>i.uid===${uid})||{}).x)`);
+      await t.key('z', 'KeyZ', 90, 2);
+      const ringZ = await t.eval('undoRing.length');
+      const xZ = await t.eval(`JSON.stringify((state.items.find(i=>i.uid===${uid})||{}).x)`);
+      const openZ = await t.eval(
+        `getComputedStyle(document.querySelector('#printModal')).display==='flex' && state.items.length===${n0 + 1}`
+      );
+      t.assert(
+        'print-preview-blocks-undo',
+        ringZ === ring0 && xZ === x0 && openZ,
+        `Ctrl+Z 后撤销环 ${ring0} → ${ringZ}、那件还在原处（x ${x0} → ${xZ}）、预览还开着且件数不变=${openZ}`
+      );
+
       await t.step('模拟 print media：编辑界面全藏起来，只剩这些纸');
       await t.cdp('Emulation.setEmulatedMedia', { media: 'print' });
       const pm = await t.eval(
@@ -6864,10 +6880,11 @@ export const FLOWS = [
       /* 底图在纸上按 0.62 不透明度画：纯红 (224,16,16) 透过来约 (236,107,107)，白纸是 (255,255,255) —— 判「红」只看红色明显压过绿蓝 */
       const red = (c) => c[0] > 170 && c[1] < 150 && c[2] < 150 && c[0] - c[1] > 60;
       const white = (c) => c[0] >= 245 && c[1] >= 245 && c[2] >= 245;
+      /* 复核第 2 轮 ADV-02 起，还没画墙的户型纸上不再有 .floorBase 的占位框（照片包围盒不是房子）—— 取样点改用内层 svg 的中心（只有照片时取景就是照片的包围盒 + 1 ft 边，中心落在照片上） */
       const sampleSheet = async () => {
         const r = await t.eval(
-          `(()=>{const fb=document.querySelector('#printPages .ppage.plan svg.sheet .floorBase'); if(!fb) return null; const b=fb.getBoundingClientRect();
-             return {x:Math.round(b.left+b.width/2-15), y:Math.round(b.top+b.height/2-15), w:30, h:30, imgs:document.querySelectorAll('#printPages .ppage.plan svg.sheet image').length, fill:fb.getAttribute('fill')};})()`
+          `(()=>{const inn=document.querySelector('#printPages .ppage.plan svg.sheet svg'); if(!inn) return null; const b=inn.getBoundingClientRect(); const fb=document.querySelector('#printPages .ppage.plan svg.sheet .floorBase');
+             return {x:Math.round(b.left+b.width/2-15), y:Math.round(b.top+b.height/2-15), w:30, h:30, imgs:document.querySelectorAll('#printPages .ppage.plan svg.sheet image').length, fill:fb ? fb.getAttribute('fill') : '（没有占位框）'};})()`
         );
         if (!r) return { imgs: -1, mean: null, fill: null };
         const mean = await t.meanColor(r);

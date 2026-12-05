@@ -170,3 +170,37 @@ describe('S28-48 纯文本合计：不再「合计约 ≈」', () => {
     expect(t.some((x) => x.startsWith('【'))).toBe(false);
   });
 });
+
+/* S28f-2 复核第 2 轮 ADV-03 / ADV-04：楼层列与层头的口径 —— 「有楼层」看行上有没有层名（多层户型里每一行都带着层名，单层户型一律空），
+   不再看家具跨了几层；几个楼层按层序（levelOrder）数，不按层名（两层同名时不归并） */
+describe('S28f-2 复核第 2 轮：楼层列 / 层头', () => {
+  it('ADV-03：多层户型里家具都在同一层（行上都带着层名）→ 文本照样写层头【一层】', () => {
+    const l = buildShoppingList([
+      buy({ level: '一层', levelOrder: 0 }),
+      buy({ level: '一层', levelOrder: 0, key: 'b', name: '床' }),
+    ]);
+    expect(l.levels).toBe(1);
+    const t = shoppingText(l, { title: 'T', money }).split('\n');
+    expect(t.slice(0, 3)).toEqual(['T', '', '【一层】']);
+    expect(t.filter((x) => x.startsWith('【'))).toHaveLength(1);
+  });
+  it('ADV-04：两层同名（旧档 / 删一层再加撞上）→ 按层序数楼层 = 2、行带 levelOrder、文本按层各写一次层头，行不归并', () => {
+    const l = buildShoppingList([
+      buy({ level: '一层', levelOrder: 0 }),
+      buy({ level: '一层', levelOrder: 1, key: 'b', name: '床' }),
+    ]);
+    expect(l.levels).toBe(2);
+    expect(l.rows.map((r) => [r.levelOrder, r.level, r.name])).toEqual([
+      [0, '一层', 'KIVIK 三人沙发'],
+      [1, '一层', '床'],
+    ]);
+    const t = shoppingText(l, { title: 'T', money }).split('\n');
+    expect(t.filter((x) => x === '【一层】')).toHaveLength(2);
+  });
+  it('单层户型（行上没有层名）照旧不写层头', () => {
+    const l = buildShoppingList([buy(), buy({ key: 'b', name: '床' })]);
+    expect(l.levels).toBe(1);
+    const t = shoppingText(l, { title: 'T', money }).split('\n');
+    expect(t.some((x) => x.startsWith('【'))).toBe(false);
+  });
+});

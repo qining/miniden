@@ -30876,6 +30876,994 @@ async function runPBTest() {
           }
         }
 
+        /* ===== 79. S28f-2 复核第 2 轮（三位审查者 13 条 = 13 个问题，全部成立）：R2-01 楼梯在纸上退步、R2-02 区域面积与名义尺寸差太多、R2-03 真的对照 floorUsage、
+           R2-04 窗帘 / 镜线 / 点位 / 灯具在纸上看不见、QA r2-01 预览开着 ⌘Z、r2-02 移动底图方向键不进撤销、r2-03 没有宽 × 深的房间不给面积、r2-04 重复 id、
+           ADV-01 外开门被裁、ADV-02 没墙的户型写占位面积、ADV-03 清单页楼层列、ADV-04 同名楼层、ADV-05 预览材质进出图页。先在修复之前的 b1e718f 快照上红。
+           每条自己 try / catch、自己收尾（沿用第 78 节的 reset78 / dropPlan78 / ring78 / contrast78 / solidPng78 / capA78 / kiv78）。 ===== */
+        try {
+          /* 79.1 R2-01（P2，回退）：出图页上的楼梯 —— 以前 SHEET_INK 把踏步线 #8b929b 一律换成 #555，踏步画在 #2b2f35 的深色楼梯体上对比度 4.28 → 1.8，外框 / 箭头 /「上」字 #c9ced6 对白纸 1.58；
+             现在楼梯体在纸上是浅灰、踏步 / 外框 / 箭头 / 字是深色（踏步 vs 楼梯体 ≥ 3、其余 vs 白纸 ≥ 4.5）；上一层看下面上来的楼梯（虚线轮廓 +「下」）同样 ≥ 4.5 */
+          await reset78();
+          const st = pushUserStair(
+            [
+              [23, 3],
+              [23, 12],
+            ],
+            3.5
+          );
+          geoChanged();
+          await tick();
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const g = s.svg.querySelector('.stairSym');
+          const polys = g ? [...g.querySelectorAll('polygon')] : [];
+          const body = polys.find((p) => p.getAttribute('stroke')) || polys[0];
+          const head = polys.find((p) => p !== body);
+          const lines = g ? [...g.querySelectorAll('line')] : [];
+          const arrow = g && g.querySelector('polyline');
+          const lbl = g && g.querySelector('.stairLbl');
+          const fillOf = (e) => (e && e.getAttribute('fill')) || '';
+          const strokeOf = (e) => (e && e.getAttribute('stroke')) || '';
+          const treadMin = lines.length ? Math.min(...lines.map((l) => contrast78(strokeOf(l), fillOf(body)))) : 0;
+          const paper = [strokeOf(body), strokeOf(arrow), fillOf(head), fillOf(lbl)].map((c) =>
+            c ? contrast78(c, '#ffffff') : 0
+          );
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const { X, Y } = await ring78();
+          const st2 = pushUserStair(
+            [
+              [X + 2, Y + 2],
+              [X + 2, Y + 9],
+            ],
+            3
+          );
+          geoChanged();
+          await tick();
+          addLevelUI('above');
+          await tick();
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const gg = s2.svg.querySelector('.stairGhost');
+          const ghost = gg
+            ? [
+                strokeOf(gg.querySelector('polygon')),
+                strokeOf(gg.querySelector('polyline')),
+                fillOf(gg.querySelector('.stairLbl')),
+              ].map((c) => (c ? contrast78(c, '#ffffff') : 0))
+            : [];
+          await dropPlan78();
+          DOC.stairs = (DOC.stairs || []).filter((x) => x !== st);
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r2-stair-ink-on-sheet',
+            !!st &&
+              lines.length >= 3 &&
+              treadMin >= 3 &&
+              paper.length === 4 &&
+              paper.every((c) => c >= 4.5) &&
+              !!r1 &&
+              !!st2 &&
+              ghost.length === 3 &&
+              ghost.every((c) => c >= 4.5) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '踏步 ' +
+              lines.length +
+              ' 条 vs 楼梯体 ' +
+              fillOf(body) +
+              ' 最低 ' +
+              treadMin.toFixed(2) +
+              ' · 外框 / 箭头 / 箭头头 /「上」vs 白纸 ' +
+              JSON.stringify(paper.map((c) => +c.toFixed(2))) +
+              ' · 上一层的虚线楼梯（轮廓 / 箭头 /「下」）' +
+              JSON.stringify(ghost.map((c) => +c.toFixed(2)))
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-stair-ink-on-sheet', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.2 R2-02（P2）：只有名义宽 × 深、没范围的房间，按标签位置认出的那块与名义尺寸差太多（墙上有缺口、泛洪进整套房；或它本来就是开放空间里的一块）——
+             仓库自带的 DXF fixture：「房间 1」600 × 800 cm = 48 m²，标签位置那块经门洞缺口泛洪成整套房 74.9 m²。以前出图页写「600 cm × 800 cm · 74.9 m²」，两个数自相矛盾；
+             现在写「600 cm × 800 cm · 整块 74.9 m²」—— 说清第二个数是它所在的那整块；清单的地面用量照旧是那整块 74.9（铺的就是那一块），纸和清单仍是同一个数 */
+          await reset78();
+          const n0 = PLAN_REG.plans.length;
+          const txt = await (await fetch('../tests/fixtures/apartment-mm.dxf')).text();
+          const imp = window.MINIDEN_GEO.importDxf(new window.DxfParser().parseSync(txt), { name: 'pb-r2-dxf' });
+          applyImportedDoc(imp.doc, imp.info);
+          await tick();
+          state.unit = 'cm';
+          const r = (DOC.rooms || []).find((q) => q.wd && q.dp && !q.poly);
+          const res = r ? roomRegionAt(r.pos[0], r.pos[1]) : { region: null, leaked: false };
+          const regionArea = res.region ? GEO_PTS.polyArea(res.region.poly) : 0;
+          const naive = r ? r.wd * r.dp : 0;
+          DOC.floorMat = 'oakSmoke';
+          geoChanged();
+          await tick();
+          const fe = floorUsage().get('oakSmoke');
+          const fi = fe && r ? fe.rooms.indexOf(r.label) : -1;
+          const usageArea = fe && fi >= 0 && fe.roomAreas ? fe.roomAreas[fi] : null;
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const lbl = r
+            ? [...s.svg.querySelectorAll('text.roomlabel')].find(
+                (t) => (t.querySelector('tspan') || {}).textContent === r.label
+              )
+            : null;
+          const dim = lbl ? (lbl.querySelector('tspan.dim') || {}).textContent || '' : '（没有标签）';
+          deleteCurrentPlan();
+          await tick();
+          deleteCurrentPlan();
+          await tick();
+          if (PLAN_ID !== plan78) switchPlan(plan78, true);
+          await tick();
+          T(
+            'pb-s28f2-r2-sheet-area-block-when-region-leaks',
+            !!r &&
+              !!res.region &&
+              !res.leaked &&
+              regionArea > naive * 1.25 &&
+              dim.endsWith('整块 ' + fmtArea(regionArea)) &&
+              dim.indexOf(fmtLen2(r.wd, r.dp)) === 0 &&
+              usageArea != null &&
+              fmtArea(usageArea) === fmtArea(regionArea) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            'DXF「' +
+              (r && r.label) +
+              '」名义 ' +
+              fmtArea(naive) +
+              ' · 标签位置那块 ' +
+              fmtArea(regionArea) +
+              '（泄漏=' +
+              !!res.leaked +
+              '）· 出图页「' +
+              dim +
+              '」· 地面用量算它 ' +
+              (usageArea == null ? '（没算）' : fmtArea(usageArea))
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r2-sheet-area-block-when-region-leaks',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (PLAN_ID !== plan78) {
+              deleteCurrentPlan();
+              await tick();
+              deleteCurrentPlan();
+              await tick();
+              if (PLAN_ID !== plan78) switchPlan(plan78, true);
+            }
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.3 R2-03（test-gap）+ QA r2-03（P2）：出图页每个带面积的房间名 = 清单「地面用量」（floorUsage）给那间房算的那个数 —— 真的对照 floorUsage（它逐间记一份 roomAreas），不照抄它的公式；
+             不在用量里的房间（示例户型的厨房：和客厅共用一块、归客厅）不带面积；只有名字、没有宽 × 深、被墙围住的房间（r2-03：以前根本不走 sheetRoomArea）也有面积，且 = floorUsage 的 */
+          await reset78();
+          const hadMat = Object.prototype.hasOwnProperty.call(DOC, 'floorMat'),
+            keepMat = DOC.floorMat;
+          DOC.floorMat = 'oakSmoke';
+          geoChanged();
+          await tick();
+          const per = new Map();
+          for (const [, e] of floorUsage()) e.rooms.forEach((nm, i) => per.set(nm, e.roomAreas ? e.roomAreas[i] : NaN));
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const lbls = [...s.svg.querySelectorAll('text.roomlabel')].map((t) => ({
+            name: (t.querySelector('tspan') || {}).textContent || '',
+            dim: (t.querySelector('tspan.dim') || {}).textContent || '',
+          }));
+          const bad = [];
+          let matched = 0,
+            noArea = 0;
+          for (const l of lbls) {
+            if (per.has(l.name)) {
+              if (Number.isFinite(per.get(l.name)) && l.dim.endsWith(fmtArea(per.get(l.name)))) matched++;
+              else
+                bad.push([
+                  l.name,
+                  l.dim,
+                  Number.isFinite(per.get(l.name)) ? fmtArea(per.get(l.name)) : '（floorUsage 没有 roomAreas）',
+                ]);
+            } else if (/m²|sq ft/.test(l.dim)) bad.push([l.name, l.dim, '（不在用量里却带面积）']);
+            else noArea++;
+          }
+          if (hadMat) DOC.floorMat = keepMat;
+          else delete DOC.floorMat;
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const { X, Y } = await ring78();
+          DOC.rooms = [{ id: 'r1', label: '书房', pos: [X + 7, Y + 5], src: 'user' }];
+          DOC.floorMat = 'oakSmoke';
+          geoChanged();
+          await tick();
+          const fu2 = floorUsage().get('oakSmoke');
+          const a2 = fu2 && fu2.roomAreas ? fu2.roomAreas[fu2.rooms.indexOf('书房')] : null;
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const l2 = [...s2.svg.querySelectorAll('text.roomlabel')].find((t) => t.textContent.indexOf('书房') === 0);
+          const dim2 = l2 ? (l2.querySelector('tspan.dim') || {}).textContent || '' : '（没有标签）';
+          await dropPlan78();
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r2-sheet-area-equals-floorusage',
+            per.size >= 3 &&
+              matched === per.size &&
+              noArea >= 1 &&
+              !bad.length &&
+              !!r1 &&
+              a2 != null &&
+              a2 > 0 &&
+              dim2.endsWith(fmtArea(a2)) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '用量里 ' +
+              per.size +
+              ' 间 · 标签面积相等 ' +
+              matched +
+              ' · 不在用量里且不带面积 ' +
+              noArea +
+              ' · 口径不一 ' +
+              (bad.length ? JSON.stringify(bad) : '无') +
+              ' · 只有名字的「书房」：出图页「' +
+              dim2 +
+              '」vs 用量 ' +
+              (a2 == null ? '（没算）' : fmtArea(a2))
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r2-sheet-area-equals-floorusage',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.4 R2-04（P2）：白纸上看不见的线 —— 白色窗帘 #f7f6f2（对白纸 1.08）、镜子反光线 #cfe0ee（1.35）、点位图例按类别着色（1.6–2.6）、灯具符号按色温着色（暖光 #ffb16d 1.79）。
+             出图页把窗帘 / 点位 / 灯具压暗到对白纸 ≥ 3（保色相）、镜线换成 #555；屏幕上一个字节不动 */
+          await reset78();
+          const w = (DOC.windows || [])[0];
+          const hadCur = w && Object.prototype.hasOwnProperty.call(w, 'curtain'),
+            keepCur = w ? w.curtain : undefined;
+          if (w) w.curtain = { style: 'drape', color: '#f7f6f2', side: 1 };
+          const wall = effWalls().find((sg) => sg.t === 'w');
+          const wl = wall ? Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1) || 1 : 1;
+          const mid = wall ? [(wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2] : null;
+          const nx = wall ? -(wall.y2 - wall.y1) / wl : 0,
+            ny = wall ? (wall.x2 - wall.x1) / wl : 0;
+          const added = [];
+          for (const k of ['std', 'lan', 'supply', 'gas', 'supplyVent', 'floorDrain']) {
+            const def = ptDef(k);
+            let o = null;
+            if (def && def.hosts.includes('wall') && mid) {
+              for (const sg of [1, -1]) {
+                const sn = pointSnap(mid[0] + nx * 0.45 * sg, mid[1] + ny * 0.45 * sg, k, 'wall');
+                if (sn) o = pushUserOutlet(sn, k, 1);
+                if (o) break;
+              }
+            } else if (def && def.hosts.includes('floor')) {
+              const sn = pointSnap(LABELS[0].p[0] + 1, LABELS[0].p[1] + 1, k, 'floor');
+              if (sn) o = pushUserOutlet(sn, k, 1);
+            }
+            if (o) added.push(o);
+          }
+          /* 目录里的灯具（吸顶灯 / 筒灯 / 吊灯）全是「房子自带」的 isBuiltIn 件 —— 照样摆得进来、照样按色温画符号 */
+          const lamp = CATALOG.find((c) => c.kind === 'ceilingLight') || CATALOG.find((c) => isLight(c));
+          if (lamp) addItem(lamp.id, { x: LABELS[0].p[0] + 2, y: LABELS[0].p[1] });
+          geoChanged();
+          await tick();
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const sv = s.svg;
+          const low = (sel, attr) =>
+            [...sv.querySelectorAll(sel)]
+              .map((e) => e.getAttribute(attr))
+              .filter((c) => c && c !== 'none' && !/^rgba?\(/.test(c))
+              .map((c) => +contrast78(c, '#ffffff').toFixed(2))
+              .filter((c) => c < 3);
+          const cur = sv.querySelectorAll('.curtainSym').length,
+            curLow = low('.curtainSym', 'stroke');
+          const mir = sv.querySelectorAll('[stroke="#cfe0ee"]').length;
+          const pts = sv.querySelectorAll('.outletSym').length,
+            ptLow = low('.outletSym [stroke]', 'stroke').concat(low('.outletSym text', 'fill'));
+          const lights = sv.querySelectorAll('.furn .lightSym').length,
+            lightLow = low('.furn .lightSym [stroke]', 'stroke');
+          const screenCur = svg.querySelector('.curtainSym')
+            ? svg.querySelector('.curtainSym').getAttribute('stroke')
+            : null;
+          if (w) {
+            if (hadCur) w.curtain = keepCur;
+            else delete w.curtain;
+          }
+          DOC.outlets = (DOC.outlets || []).filter((o) => !added.includes(o));
+          state.items = state.items.filter((it) => !lamp || it.ref !== lamp.id);
+          selOnly(null);
+          geoChanged();
+          drawFurniture();
+          await tick();
+          T(
+            'pb-s28f2-r2-sheet-lines-legible',
+            !!w &&
+              cur >= 1 &&
+              !curLow.length &&
+              mir === 0 &&
+              added.length >= 4 &&
+              pts >= added.length &&
+              !ptLow.length &&
+              !!lamp &&
+              lights >= 1 &&
+              !lightLow.length &&
+              screenCur === '#f7f6f2',
+            '窗帘 ' +
+              cur +
+              ' 条（< 3 的 ' +
+              JSON.stringify(curLow) +
+              '）· 镜线 #cfe0ee 残留 ' +
+              mir +
+              ' · 点位 ' +
+              added.length +
+              ' 个放上 / 纸上 ' +
+              pts +
+              '（< 3 的 ' +
+              JSON.stringify(ptLow) +
+              '）· 灯具符号 ' +
+              lights +
+              '（< 3 的 ' +
+              JSON.stringify(lightLow) +
+              '）· 屏幕上窗帘仍是 ' +
+              screenCur
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-sheet-lines-legible', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+
+        try {
+          /* 79.5 QA r2-01（P2）：打印预览开着时 ⌘Z / Ctrl+Z / ⌘⇧Z / ⌘Y 不动文档（纸上内容不跟着变、预览与画布对不上）—— 与 Delete / ⌘D / R 同一道 modalOpen() 门；关掉以后照常 */
+          await reset78();
+          addItem(kiv78.id, { x: LABELS[0].p[0], y: LABELS[0].p[1] });
+          await tick();
+          const it = state.items[state.items.length - 1];
+          pushUndo('r2move', true);
+          it.x += 3;
+          drawFurniture();
+          await tick();
+          const fp = () => JSON.stringify(state.items.map((i) => [i.ref, i.x, i.y]));
+          const key = (k, mods) =>
+            document.body.dispatchEvent(
+              new KeyboardEvent(
+                'keydown',
+                Object.assign({ key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }, mods)
+              )
+            );
+          const ring1 = undoRing.length,
+            f1 = fp();
+          printOpen();
+          await tick();
+          const open = getComputedStyle(Q('#printModal')).display === 'flex';
+          key('z', { metaKey: true });
+          await tick();
+          const a1 = { ring: undoRing.length - ring1, same: fp() === f1 };
+          key('z', { ctrlKey: true });
+          await tick();
+          const a2 = { ring: undoRing.length - ring1, same: fp() === f1 };
+          key('z', { metaKey: true, shiftKey: true });
+          key('y', { ctrlKey: true });
+          await tick();
+          const a3 = { ring: undoRing.length - ring1, redo: redoRing.length, same: fp() === f1 };
+          const still = getComputedStyle(Q('#printModal')).display === 'flex';
+          printClose();
+          await tick();
+          key('z', { metaKey: true });
+          await tick();
+          const after = { ring: undoRing.length - ring1, moved: fp() !== f1 };
+          T(
+            'pb-s28f2-r2-print-modal-blocks-undo',
+            open &&
+              a1.ring === 0 &&
+              a1.same &&
+              a2.ring === 0 &&
+              a2.same &&
+              a3.ring === 0 &&
+              a3.redo === 0 &&
+              a3.same &&
+              still &&
+              after.ring === -1 &&
+              after.moved,
+            '预览开着：⌘Z ' +
+              JSON.stringify(a1) +
+              ' · Ctrl+Z ' +
+              JSON.stringify(a2) +
+              ' · ⌘⇧Z / ⌘Y ' +
+              JSON.stringify(a3) +
+              ' · 预览还开着=' +
+              still +
+              ' · 关掉后 ⌘Z ' +
+              JSON.stringify(after)
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-print-modal-blocks-undo', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            printClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.6 QA r2-02（P2）：「移动底图」里的方向键微调进撤销环（连按合成一步；Esc 退出后再进来是新的一步）——
+             以前只有按住拖动压一步，方向键直接改 ox / oy，⌘Z 退回的是上一步别的操作（刚画的墙被一起撤掉） */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          pushUndo('r2wall', true);
+          pushUserWall(2, 2, 8, 2, 'w', 6);
+          geoChanged();
+          await tick();
+          const ring0 = undoRing.length,
+            walls0 = effWalls().length;
+          const key = (k, sh) =>
+            document.body.dispatchEvent(
+              new KeyboardEvent('keydown', { key: k, code: k, shiftKey: !!sh, bubbles: true, cancelable: true })
+            );
+          setImgMove(true);
+          await tick();
+          for (let i = 0; i < 5; i++) key('ArrowRight');
+          key('ArrowDown', true);
+          await tick();
+          const moved = { ox: DOC.baseImage.ox, oy: DOC.baseImage.oy, ring: undoRing.length - ring0 };
+          key('Escape');
+          await tick();
+          const esc = { on: !!imgMove, ring: undoRing.length - ring0 };
+          undoKey();
+          await tick();
+          const u1 = {
+            back: DOC.baseImage.ox === 0 && DOC.baseImage.oy === 0,
+            walls: effWalls().length,
+            ring: undoRing.length - ring0,
+          };
+          redoKey();
+          await tick();
+          const rd = { ox: DOC.baseImage.ox, oy: DOC.baseImage.oy };
+          setImgMove(true);
+          await tick();
+          key('ArrowLeft');
+          key('ArrowLeft');
+          await tick();
+          const again = undoRing.length - ring0;
+          key('Escape');
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-r2-imgmove-nudge-undo',
+            !!r1 &&
+              Math.abs(moved.ox - 5 / 30.48) < 1e-6 &&
+              Math.abs(moved.oy - 10 / 30.48) < 1e-6 &&
+              moved.ring === 1 &&
+              !esc.on &&
+              esc.ring === 1 &&
+              u1.back &&
+              u1.walls === walls0 &&
+              u1.ring === 0 &&
+              Math.abs(rd.ox - moved.ox) < 1e-9 &&
+              Math.abs(rd.oy - moved.oy) < 1e-9 &&
+              again === 2 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '5× → + Shift ↓ 后 ox/oy ' +
+              [moved.ox.toFixed(3), moved.oy.toFixed(3)].join('/') +
+              ' ft、撤销环 +' +
+              moved.ring +
+              ' · Esc 后 +' +
+              esc.ring +
+              ' · ⌘Z 底图回去=' +
+              u1.back +
+              ' 墙 ' +
+              u1.walls +
+              '/' +
+              walls0 +
+              ' 环 +' +
+              u1.ring +
+              ' · 重做回到 ' +
+              [rd.ox.toFixed(3), rd.oy.toFixed(3)].join('/') +
+              ' · 再进来按两下 → 环 +' +
+              again
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-imgmove-nudge-undo', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            setImgMove(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.7 QA r2-04（P2）：预览开着时文档里不许有重复 id —— 以前每页出图页都保留 #floorClip 与 flp-* 图案 id，和 #svg2d 的同名（#printModal 在 #main 之前，url(#…) 会先落到克隆上）；
+             现在克隆里的图案 id 带页前缀、引用同步改，floorClip 连 clipPath 一起去掉；纸上每个 url(#…) 引用都在同一张纸里找得到 */
+          await reset78();
+          const keepRooms = JSON.parse(JSON.stringify(DOC.rooms || []));
+          setWallEdit(true, 'deco');
+          await tick();
+          const rmP = pickRoomAt(
+            LABELS[0].p[0],
+            LABELS[0].p[1]
+          ); /* 给一间房铺地面：纸上才有 url(#flp-…) 的引用（整层地板 .levelFloor 不进出图页） */
+          if (rmP) rmP.floor = { mat: 'oakSmoke' };
+          setWallEdit(false);
+          geoChanged();
+          await tick();
+          printOpen();
+          await tick();
+          const ids = new Map();
+          document.querySelectorAll('[id]').forEach((e) => ids.set(e.id, (ids.get(e.id) || 0) + 1));
+          const dup = [...ids].filter(([, n]) => n > 1).map(([k, n]) => k + '×' + n);
+          const sheets = [...document.querySelectorAll('#printPages svg.sheet')];
+          let refs = 0,
+            dangling = 0;
+          for (const sv of sheets)
+            for (const e of sv.querySelectorAll('[fill^="url(#"],[clip-path^="url(#"]')) {
+              refs++;
+              const m = /url\(#([^)]+)\)/.exec(e.getAttribute('fill') || e.getAttribute('clip-path') || '');
+              if (!m || !sv.querySelector('[id="' + m[1] + '"]')) dangling++;
+            }
+          const patterns = sheets.reduce((a, sv) => a + sv.querySelectorAll('pattern').length, 0);
+          printClose();
+          await tick();
+          DOC.rooms = keepRooms;
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r2-sheet-no-duplicate-ids',
+            !!rmP && sheets.length >= 1 && !dup.length && patterns >= 1 && refs >= 1 && dangling === 0,
+            '重复 id ' +
+              (dup.length ? dup.join(' ') : '无') +
+              ' · 纸上图案 ' +
+              patterns +
+              ' · url(#…) 引用 ' +
+              refs +
+              ' 悬空 ' +
+              dangling
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-sheet-no-duplicate-ids', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            printClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.8 ADV-01（P2）：出图页取景把门扇和门弧也装进去 —— 以前只算地板轮廓 ∪ 墙 ∪ 洁具 ∪ 台面 ∪ 家具 + 1 ft 边，外墙上向外开的门在纸上被裁断（门扇 / 门弧超出内层 viewBox 约 1 ft） */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const { X, Y } = await ring78();
+          const d = pushUserDoor(X + 5, Y, X + 8, Y);
+          geoChanged();
+          await tick();
+          const info = (s) => {
+            const inn = s.svg.querySelector('svg');
+            const vb = inn.getAttribute('viewBox').split(' ').map(Number);
+            const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            host.style.cssText = 'position:absolute;left:-9999px;top:0;width:10px;height:10px';
+            document.body.appendChild(host);
+            let n = 0,
+              out = 0;
+            for (const el0 of inn.querySelectorAll('.doorLeaf, path[stroke-dasharray="3 3"]')) {
+              const c = el0.cloneNode(true);
+              host.appendChild(c);
+              const b = c.getBBox();
+              n++;
+              if (
+                b.x < vb[0] - 1e-6 ||
+                b.y < vb[1] - 1e-6 ||
+                b.x + b.width > vb[0] + vb[2] + 1e-6 ||
+                b.y + b.height > vb[1] + vb[3] + 1e-6
+              )
+                out++;
+            }
+            host.remove();
+            return { n, out };
+          };
+          const s1 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const a = { side: d ? d.side : null, ...info(s1) };
+          if (d) d.side = -d.side;
+          geoChanged();
+          await tick();
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const b = { side: d ? d.side : null, ...info(s2) };
+          await dropPlan78();
+          T(
+            'pb-s28f2-r2-door-swing-inside-sheet',
+            !!r1 &&
+              !!d &&
+              a.n >= 2 &&
+              a.out === 0 &&
+              b.n >= 2 &&
+              b.out === 0 &&
+              a.side !== b.side &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '缺省开向 side=' +
+              a.side +
+              '：门扇 / 门弧 ' +
+              a.n +
+              ' 个、出界 ' +
+              a.out +
+              ' · 翻到另一侧 side=' +
+              b.side +
+              '：' +
+              b.n +
+              ' 个、出界 ' +
+              b.out
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-door-swing-inside-sheet', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.9 ADV-02（P2）：没有墙的户型（刚新建的空白户型 / 只导入了照片还没描墙）标题块不写面积、也不画 20 × 14 ft 的占位框 / 照片包围盒的框 ——
+             以前写「面积 26 m²」= 占位画布的面积、「面积 108 m²」= 整张照片的面积，纸上还有一个白底灰边的空框；画了墙以后照旧写面积 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          state.unit = 'cm';
+          const title = (s) => [...s.svg.querySelectorAll('text.ts')].map((t) => t.textContent).join('|');
+          let s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const empty = { title: title(s), fb: s.svg.querySelectorAll('.floorBase').length };
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          await tick();
+          s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const photo = {
+            title: title(s),
+            fb: s.svg.querySelectorAll('.floorBase').length,
+            img: s.svg.querySelectorAll('image').length,
+          };
+          await ring78();
+          s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const walls = { title: title(s), fb: s.svg.querySelectorAll('.floorBase').length };
+          await dropPlan78();
+          const noArea = (t) => !/面积/.test(t) && !/m²|sq ft/.test(t);
+          T(
+            'pb-s28f2-r2-empty-plan-no-area',
+            !!r1 &&
+              noArea(empty.title) &&
+              empty.fb === 0 &&
+              noArea(photo.title) &&
+              photo.fb === 0 &&
+              photo.img === 1 &&
+              /面积 [\d.]+ m²/.test(walls.title) &&
+              walls.fb === 1 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '空白户型「' +
+              empty.title +
+              '」占位框 ' +
+              empty.fb +
+              ' · 只有照片「' +
+              photo.title +
+              '」框 ' +
+              photo.fb +
+              ' 照片 ' +
+              photo.img +
+              ' · 画了墙「' +
+              walls.title +
+              '」框 ' +
+              walls.fb
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-empty-plan-no-area', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.10 ADV-03（P2）：多层户型里家具都在一层时，清单页的表格也带楼层列、文本清单的家具段也写层头 —— 以前只在家具跨 >1 层时才有，
+             同一页下面的地面 / 装修用量却写着【一层】【二层】，CSV 又逐行带楼层 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          state.unit = 'cm';
+          const { X, Y } = await ring78();
+          setWallEdit(true, 'deco');
+          await tick();
+          const rm1 = pickRoomAt(X + 7, Y + 5);
+          if (rm1) {
+            rm1.label = '客厅A';
+            rm1.floor = { mat: 'oakSmoke' };
+          }
+          geoChanged();
+          await tick();
+          const lv2 = addLevelUI('above');
+          await tick();
+          pushUserWall(X + 2, Y + 2, X + 8, Y + 2, 'w', 6);
+          pushUserWall(X + 8, Y + 2, X + 8, Y + 8, 'w', 6);
+          pushUserWall(X + 8, Y + 8, X + 2, Y + 8, 'w', 6);
+          pushUserWall(X + 2, Y + 8, X + 2, Y + 2, 'w', 6);
+          geoChanged();
+          await tick();
+          const rm2 = pickRoomAt(X + 5, Y + 5);
+          if (rm2) {
+            rm2.label = '书房B';
+            rm2.floor = { mat: 'oakSmoke' };
+          }
+          geoChanged();
+          await tick();
+          switchLevel(LV.BASE_LEVEL_ID, true);
+          await tick();
+          setWallEdit(false);
+          await tick();
+          addItem(kiv78.id, { x: X + 7, y: Y + 7 });
+          await tick();
+          const [L, F, D] = shoppingNow();
+          const txt = CATPACK.shoppingText(L, { title: 't', money: (v) => '$' + v, floors: F, deco: D }).split('\n');
+          const iHead = txt.indexOf('【一层】'),
+            iRow = txt.findIndex((l) => /KIVIK/.test(l));
+          printOpen();
+          await tick();
+          const heads = [...document.querySelectorAll('#printPages .ppage.list th')].map((h) => h.textContent);
+          const firstCell = (document.querySelector('#printPages .ppage.list tbody td') || {}).textContent || '';
+          printClose();
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-r2-list-level-column-when-levels',
+            !!r1 &&
+              !!lv2 &&
+              L.rows.length === 1 &&
+              F.length === 2 &&
+              heads[0] === '楼层' &&
+              firstCell === '一层' &&
+              iHead >= 0 &&
+              iRow > iHead &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '两层、家具只在一层：清单页表头 ' +
+              JSON.stringify(heads) +
+              ' 第一格「' +
+              firstCell +
+              '」· 文本层头在第 ' +
+              iHead +
+              ' 行、家具行第 ' +
+              iRow +
+              ' 行 · 地板行 ' +
+              F.length
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r2-list-level-column-when-levels',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            printClose();
+            if (wallEdit.on) setWallEdit(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.11 ADV-04（P2）：楼层名可以重复（改名不查重；删一层再加一层缺省名撞上），而地板用量按层名归并、清单按层名数楼层 —— 两层同名时楼上房间的地板算进「一层」一行、清单楼层列消失。
+             现在地板用量按层 id 记、清单按层序数楼层；#lvName 改成已有的名字被拒（toast 说清、框回原值）、加层的缺省名避开已有的 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          state.unit = 'cm';
+          const { X, Y } = await ring78();
+          setWallEdit(true, 'deco');
+          await tick();
+          const rm1 = pickRoomAt(X + 7, Y + 5);
+          if (rm1) {
+            rm1.label = '客厅';
+            rm1.floor = { mat: 'oakSmoke' };
+          }
+          geoChanged();
+          await tick();
+          const lv2 = addLevelUI('above');
+          await tick();
+          const rm2 = pickRoomAt(X + 7, Y + 5);
+          if (rm2) {
+            rm2.label = '主卧';
+            rm2.floor = { mat: 'oakSmoke' };
+          }
+          geoChanged();
+          await tick();
+          setWallEdit(false);
+          await tick();
+          lv2.name = '一层';
+          geoChanged();
+          await tick();
+          const F = shoppingNow()[1];
+          const byRoom = F.map((f) => f.rooms.join('/') + '=' + f.areaText);
+          switchLevel(LV.BASE_LEVEL_ID, true);
+          await tick();
+          addItem(kiv78.id, { x: X + 4, y: Y + 5 });
+          await tick();
+          switchLevel(lv2.id, true);
+          await tick();
+          addItem(kiv78.id, { x: X + 4, y: Y + 5 });
+          await tick();
+          const L = shoppingNow()[0];
+          lv2.name = '二层';
+          levelBarUI();
+          await tick();
+          const inp = Q('#lvName');
+          inp.value = '一层';
+          inp.dispatchEvent(new Event('change'));
+          await tick();
+          const renamed = DOC.levels.map((l) => l.name),
+            toastTxt = (Q('#toast') || {}).textContent || '',
+            boxAfter = inp.value;
+          const lv3 = addLevelUI('above');
+          await tick();
+          switchLevel(lv2.id, true);
+          await tick();
+          deleteLevelUI(lv2.id);
+          deleteLevelUI(lv2.id);
+          await tick();
+          const lv4 = addLevelUI('above');
+          await tick();
+          const names = DOC.levels.map((l) => l.name),
+            uniq = new Set(names).size === names.length;
+          await dropPlan78();
+          T(
+            'pb-s28f2-r2-duplicate-level-names',
+            !!r1 &&
+              !!lv2 &&
+              F.length === 2 &&
+              L.rows.length === 2 &&
+              L.levels === 2 &&
+              renamed.join('/') === '一层/二层' &&
+              boxAfter === '二层' &&
+              /已经有/.test(toastTxt) &&
+              !!lv3 &&
+              !!lv4 &&
+              uniq &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '同名两层地板行 ' +
+              JSON.stringify(byRoom) +
+              ' · 两层各一件时清单 levels=' +
+              L.levels +
+              ' · 改成重名后层名 ' +
+              renamed.join('/') +
+              ' 框「' +
+              boxAfter +
+              '」toast「' +
+              toastTxt.slice(0, 40) +
+              '」· 删一层再加后的层名 ' +
+              names.join('/')
+          );
+        } catch (e) {
+          T('pb-s28f2-r2-duplicate-level-names', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (wallEdit.on) setWallEdit(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 79.12 ADV-05（P2）：材质预览进行中（悬停 / 键盘聚焦在色块上）⌘P 或导出 PNG：平面图页画的要是已确认的材质，不是没确认的预览 —— 以前出图路径直接 build2D 当前 DOC，
+             同一份 PDF 的清单页却按已确认的算。现在 printRender / exportPlanPNG 开头先收掉预览（与 createBlankPlan / addLevelUI 同一句 matEndPreview） */
+          await reset78();
+          const keepRooms = JSON.parse(JSON.stringify(DOC.rooms || []));
+          setWallEdit(true, 'deco');
+          await tick();
+          const rm = pickRoomAt(LABELS[0].p[0], LABELS[0].p[1]);
+          await tick();
+          if (rm) rm.floor = { mat: 'oakSmoke' };
+          geoChanged();
+          await tick();
+          const row = Q('#mrFloor');
+          const btn = row && (row.querySelector('button, .mrowBtn, .mrowCur') || row);
+          if (btn) btn.click();
+          await tick();
+          const other = FLOOR_PRESETS.find((p) => p.id !== 'oakSmoke').id;
+          if (MP.slot) mpPreview(other);
+          await tick();
+          const previewing = !!rm && MP.previewing === other && rm.floor.mat === other;
+          window.dispatchEvent(new Event('beforeprint'));
+          await tick();
+          const sv = document.querySelector('#printPages .ppage.plan svg.sheet');
+          const fills = sv ? [...sv.querySelectorAll('.roomFloor')].map((e) => e.getAttribute('fill') || '') : [];
+          const li = [...document.querySelectorAll('#printPages .ppage.list li')].map((l) => l.textContent).join('|');
+          const okName = floorPreset('oakSmoke').name,
+            otherName = floorPreset(other).name;
+          const sheetOk =
+            fills.length >= 1 &&
+            fills.every((f) => /flp-oakSmoke-/.test(f)) &&
+            !fills.some((f) => f.indexOf('flp-' + other + '-') >= 0);
+          const listOk = li.indexOf(okName) >= 0 && li.indexOf(otherName) < 0;
+          const dropped = MP.previewing === null && !!rm && rm.floor.mat === 'oakSmoke';
+          window.dispatchEvent(new Event('afterprint'));
+          await tick();
+          if (MP.slot) mpPreview(other);
+          await tick();
+          const prev2 = MP.previewing === other;
+          const cap = await capA78(() => exportPlanPNG(), 120);
+          const dropped2 = MP.previewing === null && !!rm && rm.floor.mat === 'oakSmoke';
+          mpClose();
+          setWallEdit(false);
+          DOC.rooms = keepRooms;
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r2-print-ends-material-preview',
+            previewing && sheetOk && listOk && dropped && prev2 && !!cap && dropped2,
+            '预览中=' +
+              previewing +
+              ' → beforeprint：纸上房间地板 ' +
+              JSON.stringify(fills.map((f) => f.replace(/^url\(#|\)$/g, ''))) +
+              ' · 清单页 ' +
+              (listOk ? '是已确认的「' + okName + '」' : '「' + li.slice(0, 60) + '」') +
+              ' · 预览收掉=' +
+              dropped +
+              ' · 再预览后导出 PNG：' +
+              (cap ? '出了「' + cap.name + '」' : '没出图') +
+              ' 预览收掉=' +
+              dropped2
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r2-print-ends-material-preview',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            mpClose();
+            printClose();
+            if (wallEdit.on) setWallEdit(false);
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
         try {
           if (catSwap) swapEnd();
           if (wallEdit.on) setWallEdit(false);
@@ -30902,7 +31890,7 @@ async function runPBTest() {
         }
       }
 
-      I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 320000 / 340000）');
+      I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');
     }
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */
