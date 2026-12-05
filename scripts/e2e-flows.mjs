@@ -6855,7 +6855,7 @@ export const FLOWS = [
   {
     name: 'print-baseimg-follows-toggle',
     title:
-      'S28f-2 复核第 1 轮 R1-01 / QA-01：真选一张纯红的照片当底图导入（新建户型）→ 文件 ▾ 真点「打印 / 存成 PDF…」→ 纸上房子范围内取样是红的（底图透出来，不被白色地板底盖住）→ 真 Esc → 改户型 → 底图 ▾ 真点「显示底图」关掉 → 再开预览：同一处是白的 → 再开回来 → 真点「导出平面图图片」读真下载 PNG 的中心像素是红的',
+      'S28f-2 复核第 1 轮 R1-01 / QA-01：真选一张纯红的照片当底图导入（新建户型）→ 文件 ▾ 真点「打印 / 存成 PDF…」→ 纸上房子范围内取样是红的（底图透出来，不被白色地板底盖住）→ 真 Esc → 改户型 → 底图 ▾ 真点「显示底图」关掉 → 再开预览：同一处是白的 → 再开回来 → 真点「导出平面图图片」读真下载 PNG 的中心像素是红的 →（复核第 3 轮）底图 ▾ 真点「移动底图…」真按方向键、Esc、真刷新：底图位置还在',
     run: async (t) => {
       /* QA-05：出图页的「底图跟随开关」以前只有 DOM 计数断言（sheet 里 image 的个数），像素全白也绿。这里按 AGENTS §8.4 的第三层探针读屏幕 / 文件里的像素。 */
       const fs = await import('node:fs');
@@ -6984,6 +6984,45 @@ export const FLOWS = [
         'print-baseimg-export-png-red',
         !!pngPath && !!center && red(center) && white(corner),
         `下载「${pngPath ? pngPath.split('/').pop() : '（没下载）'}」· 中心像素 ${JSON.stringify(center)}（要红）· 角 ${JSON.stringify(corner)}（要白）`
+      );
+
+      await t.step(
+        '底图 ▾ → 真点「移动底图…」→ 真按 → ×3、Shift+↓ → 真 Esc → 真刷新：底图位置还在（复核第 3 轮 R3ADV-01 / QA r3-02）'
+      );
+      /* 以前拖完 / Esc 调的是 save()（家具存档），DOC.baseImage 的 ox / oy 要 saveGeo() 才落盘 —— 刷新后底图回到上一次 saveGeo 时的位置。
+         bench 80.4 读的是 STORE 里那份；这里真刷新读内存 */
+      await t.click('#btnUnderlayMenu');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
+        5000,
+        '底图 ▾ 展开'
+      );
+      await t.click('#btnImgMove');
+      await t.waitFor(`!!imgMove`, 5000, '进「移动底图」');
+      const pid = await t.eval('PLAN_ID');
+      for (let i = 0; i < 3; i++) await t.key('ArrowRight', 'ArrowRight', 39);
+      await t.key('ArrowDown', 'ArrowDown', 40, 8);
+      await t.waitFor(`DOC.baseImage.ox>0 && DOC.baseImage.oy>0`, 5000, '底图挪了');
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`!imgMove`, 5000, 'Esc 退出「移动底图」');
+      const movedTo = await t.eval(`[+DOC.baseImage.ox.toFixed(4), +DOC.baseImage.oy.toFixed(4)]`);
+      await t.reload();
+      await t.waitFor(
+        `typeof DOC!=='undefined' && !!DOC.baseImage && PLAN_ID===${JSON.stringify(pid)}`,
+        15000,
+        '刷新后回到这份户型'
+      );
+      const after = await t.eval(
+        `[+DOC.baseImage.ox.toFixed(4), +DOC.baseImage.oy.toFixed(4), effWalls().length, !!imgMove]`
+      );
+      t.assert(
+        'print-baseimg-move-survives-reload',
+        movedTo[0] > 0 &&
+          movedTo[1] > 0 &&
+          Math.abs(after[0] - movedTo[0]) < 1e-6 &&
+          Math.abs(after[1] - movedTo[1]) < 1e-6 &&
+          after[3] === false,
+        `挪到 ${JSON.stringify(movedTo)} ft → 真刷新后 ${JSON.stringify(after.slice(0, 2))}（墙 ${after[2]} 段、移动模式=${after[3]}）`
       );
     },
   },

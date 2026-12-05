@@ -204,3 +204,61 @@ describe('S28f-2 复核第 2 轮：楼层列 / 层头', () => {
     expect(t.some((x) => x.startsWith('【'))).toBe(false);
   });
 });
+
+/* S28f-2 复核第 3 轮 R3-04：文本清单的房间小计头〔房间 · N 件 · 小计〕按（层序, 层名, 房间名）查表 ——
+   以前只按层名 + 房间名：两层同名（旧档里已有的同名楼层）又各有「客厅」时，第一层的〔客厅〕写的是第二层的件数与金额 */
+describe('S28f-2 复核第 3 轮：同名两层、同名房间的小计头', () => {
+  it('R3-04：层序 0 的客厅 1 件 $100、层序 1 的客厅 2 件 $550 → 两段层头下各自的小计头各是各的', () => {
+    const l = buildShoppingList([
+      buy({ level: '一层', levelOrder: 0, room: '客厅', roomOrder: 0, price: { v: 100, exact: true } }),
+      buy({
+        level: '一层',
+        levelOrder: 1,
+        room: '客厅',
+        roomOrder: 0,
+        key: 'b',
+        name: '床',
+        price: { v: 500, exact: true },
+      }),
+      buy({
+        level: '一层',
+        levelOrder: 1,
+        room: '客厅',
+        roomOrder: 0,
+        key: 'c',
+        name: '柜',
+        price: { v: 50, exact: true },
+      }),
+    ]);
+    expect(l.rooms.map((r) => [r.levelOrder, r.level, r.room, r.qty, r.total])).toEqual([
+      [0, '一层', '客厅', 1, 100],
+      [1, '一层', '客厅', 2, 550],
+    ]);
+    const t = shoppingText(l, { title: 'T', money }).split('\n');
+    const heads = t.filter((x) => x.startsWith('〔客厅'));
+    expect(heads).toEqual(['〔客厅 · 1 件 · 小计 US$100.00〕', '〔客厅 · 2 件 · 小计 US$550.00〕']);
+    // 第一段层头之后紧跟第一层的小计头，再是 KIVIK 那一行
+    const i0 = t.indexOf('【一层】');
+    expect(t[i0 + 1]).toBe('〔客厅 · 1 件 · 小计 US$100.00〕');
+    expect(t[i0 + 2]).toMatch(/^· KIVIK/);
+  });
+  it('对照：两层不同名、各有「客厅」时照旧各是各的', () => {
+    const l = buildShoppingList([
+      buy({ level: '一层', levelOrder: 0, room: '客厅', roomOrder: 0, price: { v: 100, exact: true } }),
+      buy({
+        level: '二层',
+        levelOrder: 1,
+        room: '客厅',
+        roomOrder: 0,
+        key: 'b',
+        name: '床',
+        price: { v: 500, exact: true },
+      }),
+    ]);
+    const t = shoppingText(l, { title: 'T', money }).split('\n');
+    expect(t.filter((x) => x.startsWith('〔客厅'))).toEqual([
+      '〔客厅 · 1 件 · 小计 US$100.00〕',
+      '〔客厅 · 1 件 · 小计 US$500.00〕',
+    ]);
+  });
+});

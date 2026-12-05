@@ -31152,12 +31152,16 @@ async function runPBTest() {
           const nx = wall ? -(wall.y2 - wall.y1) / wl : 0,
             ny = wall ? (wall.x2 - wall.x1) / wl : 0;
           const added = [];
-          for (const k of ['std', 'lan', 'supply', 'gas', 'supplyVent', 'floorDrain']) {
+          const ux = wall ? (wall.x2 - wall.x1) / wl : 0,
+            uy = wall ? (wall.y2 - wall.y1) / wl : 0;
+          let k2 = 0;
+          for (const k of ['std', 'switch', 'coax', 'lan', 'supply', 'gas', 'supplyVent', 'floorDrain']) {
             const def = ptDef(k);
             let o = null;
             if (def && def.hosts.includes('wall') && mid) {
+              const a = (k2++ - 2.5) * 0.9; /* 沿墙错开（复核第 3 轮加了开关 / 同轴：符号里带字的那两种） */
               for (const sg of [1, -1]) {
-                const sn = pointSnap(mid[0] + nx * 0.45 * sg, mid[1] + ny * 0.45 * sg, k, 'wall');
+                const sn = pointSnap(mid[0] + nx * 0.45 * sg + ux * a, mid[1] + ny * 0.45 * sg + uy * a, k, 'wall');
                 if (sn) o = pushUserOutlet(sn, k, 1);
                 if (o) break;
               }
@@ -31232,6 +31236,38 @@ async function runPBTest() {
               JSON.stringify(lightLow) +
               '）· 屏幕上窗帘仍是 ' +
               screenCur
+          );
+          /* 80.2 复核第 3 轮 R3-02（P2）：79.4 只量线 / 字对白纸 —— 符号底 #1b1f25 原样进纸时，压暗到对白纸 ≥ 4.5 的内线 / 字（开关「S」、同轴「TV」、插座两道线、燃气斜线）对符号底只剩 3.2（屏幕上 7.7–8.7）。
+             纸上符号底换成白：每个点位符号里的内线 / 字对它自己的底 ≥ 4.5，#1b1f25 残留 0 */
+          const inner = [...sv.querySelectorAll('.outletSym')].flatMap((g) => {
+            const sh = [...g.querySelectorAll('circle,polygon')]
+              .map((e) => e.getAttribute('fill'))
+              .find((f) => f && f !== 'none' && !/^rgba?\(/.test(f));
+            if (!sh) return [];
+            const cols = [...g.querySelectorAll('line')].slice(1).map((l) => l.getAttribute('stroke'));
+            for (const t of g.querySelectorAll('text')) cols.push(t.getAttribute('fill'));
+            return cols
+              .filter((c) => c && c !== 'none')
+              .map((c) => +contrast78(c, sh).toFixed(2))
+              .filter((c) => c < 4.5);
+          });
+          const fills = [...sv.querySelectorAll('.outletSym circle, .outletSym polygon')].map((e) =>
+            e.getAttribute('fill')
+          );
+          const withText = [...sv.querySelectorAll('.outletSym')].filter((g) => g.querySelector('text')).length;
+          T(
+            'pb-s28f2-r3-outlet-ink-vs-symbol-fill',
+            pts >= 6 && withText >= 2 && !inner.length && !fills.includes('#1b1f25') && fills.includes('#ffffff'),
+            '点位 ' +
+              pts +
+              ' 个（带字的 ' +
+              withText +
+              '）· 内线 / 字对符号底 < 4.5 的 ' +
+              JSON.stringify(inner) +
+              ' · 符号底 #1b1f25 残留 ' +
+              fills.filter((f) => f === '#1b1f25').length +
+              ' / 白底 ' +
+              fills.filter((f) => f === '#ffffff').length
           );
         } catch (e) {
           T('pb-s28f2-r2-sheet-lines-legible', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
@@ -31859,6 +31895,613 @@ async function runPBTest() {
             mpClose();
             printClose();
             if (wallEdit.on) setWallEdit(false);
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        /* ===== 第 80 节 · S28f-2 复核第 3 轮（三名独立审查者 R3-01–04 · QA S28f-2-r3-01–04 · R3ADV-01–04）：
+             每条自己 try / catch、自己收尾（沿用第 78 节的 reset78 / ring78 / dropPlan78 / contrast78 / sheetPix78 / sheetPt78 / solidPng78）。 ===== */
+        try {
+          /* 80.1 R3-01 = QA r3-01 / r3-03（P1）：只有名字的房间不借「标签点落在谁的轮廓里」那间房的面积 —— 示例户型在装修里点一下客厅（识别范围）再出图，厨房名下以前写着客厅的 54.4 m²
+             （清单的地面用量里却没有厨房：floorUsage 对同一间房是 roomForRegion 归别人就不算）；纸上带面积的标签之和不许超过标题面积。
+             plan-independent：从运行时找「没有轮廓、它那一块归别的房间 A 的房间 B」（示例户型 = 厨房 / 客厅，个人户型 = 开放空间里的另一个名字），给 A 识别范围后 B 仍不带面积。
+             再用真 DXF fixture：识别「房间 1」后在同一块里另起一个只有名字的「储藏」—— 纸上空着、地面用量只有房间 1、validate 仍过 */
+          await reset78();
+          const keepRooms = JSON.parse(JSON.stringify(DOC.rooms || []));
+          const hadMat = Object.prototype.hasOwnProperty.call(DOC, 'floorMat'),
+            keepMat = DOC.floorMat;
+          DOC.floorMat = 'oakSmoke';
+          geoChanged();
+          await tick();
+          const lbl = (sv, name) => {
+            const t = [...sv.querySelectorAll('text.roomlabel')].find(
+              (x) => (x.querySelector('tspan') || {}).textContent === name
+            );
+            return t ? (t.querySelector('tspan.dim') || {}).textContent || '' : '（没有标签）';
+          };
+          const s0 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const named = new Set(
+            [...s0.svg.querySelectorAll('text.roomlabel')].map((t) => (t.querySelector('tspan') || {}).textContent)
+          );
+          const ownerOf = (r) => {
+            try {
+              const res = roomRegionAt(r.pos[0], r.pos[1]);
+              return res.region && !res.leaked ? roomForRegion(res.region) : null;
+            } catch (_e) {
+              return null;
+            }
+          };
+          let A = null,
+            B = null;
+          for (const r of effRooms()) {
+            if (r.poly || !r.pos || !r.label || !named.has(r.label)) continue;
+            const o = ownerOf(r);
+            if (o && o !== r && o.label && named.has(o.label)) {
+              A = o;
+              B = r;
+              break;
+            }
+          }
+          setWallEdit(true, 'deco');
+          await tick();
+          const picked = A ? pickRoomAt(A.pos[0], A.pos[1]) : null;
+          await tick();
+          setWallEdit(false);
+          await tick();
+          const bInA = !!(A && A.poly && B && !B.poly && ptInPoly(B.pos, A.poly));
+          const per = new Map();
+          for (const [, e] of floorUsage()) e.rooms.forEach((nm, i) => per.set(nm, e.roomAreas ? e.roomAreas[i] : NaN));
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const bDim = B ? lbl(s.svg, B.label) : '（没有这样的房间）',
+            aDim = A ? lbl(s.svg, A.label) : '';
+          const sum = [...s.svg.querySelectorAll('text.roomlabel tspan.dim')]
+            .map((t) => {
+              const m = t.textContent.match(/([\d.]+)\s*m²\s*$/);
+              return m ? +m[1] : 0;
+            })
+            .reduce((a, b) => a + b, 0);
+          const tm = [...s.svg.querySelectorAll('text.ts')]
+            .map((t) => t.textContent)
+            .join(' ')
+            .match(/面积 ([\d.]+) m²/);
+          const titleArea = tm ? +tm[1] : 0;
+          const pairOk = !A
+            ? true
+            : !!picked &&
+              bInA &&
+              bDim === '' &&
+              per.has(A.label) &&
+              !per.has(B.label) &&
+              aDim.endsWith(fmtArea(per.get(A.label)));
+          DOC.rooms = keepRooms;
+          if (hadMat) DOC.floorMat = keepMat;
+          else delete DOC.floorMat;
+          geoChanged();
+          await tick();
+          const n0 = PLAN_REG.plans.length;
+          const txt = await (await fetch('../tests/fixtures/apartment-mm.dxf')).text();
+          const imp = window.MINIDEN_GEO.importDxf(new window.DxfParser().parseSync(txt), { name: 'pb-r3-dxf' });
+          applyImportedDoc(imp.doc, imp.info);
+          await tick();
+          state.unit = 'cm';
+          const r1 = (DOC.rooms || []).find((q) => q.label === '房间 1');
+          setWallEdit(true, 'deco');
+          await tick();
+          const p1 = r1 ? pickRoomAt(r1.pos[0], r1.pos[1]) : null;
+          await tick();
+          setWallEdit(false);
+          await tick();
+          if (r1)
+            DOC.rooms.push({
+              id: SCHEMA.Project.nextId(DOC, 'room'),
+              label: '储藏',
+              pos: [FT4(r1.pos[0] + 3), FT4(r1.pos[1])],
+              src: 'user',
+            });
+          DOC.floorMat = 'oakSmoke';
+          geoChanged();
+          await tick();
+          const fu = floorUsage(),
+            fe = fu.get('oakSmoke');
+          const dxfUsage = fe ? fe.rooms.slice() : [],
+            dxfMissing = fu.missingRooms.map((m) => m.name),
+            r1Area = fe && fe.roomAreas && fe.rooms[0] === '房间 1' ? fe.roomAreas[0] : null;
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const stoDim = lbl(s2.svg, '储藏'),
+            r1Dim = lbl(s2.svg, '房间 1');
+          const vErr = SCHEMA.Project.validate(DOC).length;
+          await dropPlan78();
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-r3-sheet-area-own-poly-only',
+            !!A &&
+              pairOk &&
+              sum > 0 &&
+              titleArea > 0 &&
+              sum <= titleArea + 0.05 &&
+              !!p1 &&
+              stoDim === '' &&
+              r1Area != null &&
+              r1Dim === fmtArea(r1Area) &&
+              dxfUsage.length === 1 &&
+              dxfUsage[0] === '房间 1' &&
+              !dxfMissing.length &&
+              vErr === 0 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            (A
+              ? '识别「' + A.label + '」的范围后：同一块里只有名字的「' + B.label + '」'
+              : '（这份户型里没有「只有名字、那一块归别人」的房间）') +
+              '「' +
+              bDim +
+              '」（标签点在它的轮廓里=' +
+              bInA +
+              '）· 「' +
+              (A ? A.label : '') +
+              '」「' +
+              aDim +
+              '」vs 用量 ' +
+              (A && per.has(A.label) ? fmtArea(per.get(A.label)) : '（没算）') +
+              '（用量里有那间=' +
+              (B ? per.has(B.label) : '') +
+              '）· 标签面积之和 ' +
+              sum.toFixed(1) +
+              ' vs 标题 ' +
+              titleArea +
+              ' · DXF 识别房间 1 后加「储藏」：储藏「' +
+              stoDim +
+              '」房间 1「' +
+              r1Dim +
+              '」（识别过范围：只写它自己的面积）vs 用量 ' +
+              (r1Area == null ? '（没算）' : fmtArea(r1Area)) +
+              ' · 用量 ' +
+              JSON.stringify(dxfUsage) +
+              ' 缺 ' +
+              JSON.stringify(dxfMissing) +
+              ' · validate 错 ' +
+              vErr
+          );
+        } catch (e) {
+          T('pb-s28f2-r3-sheet-area-own-poly-only', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (wallEdit.on) setWallEdit(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 80.3 R3-03 = R3ADV-02（P2）：选中一盏灯时出图 —— 纸上（sheetSvgFor / 预览纸）不带只在选中时才画的色温字「3500K」；屏幕上照旧有，建完出图页还选着 */
+          await reset78();
+          const lamp = CATALOG.find((c) => c.kind === 'ceilingLight') || CATALOG.find((c) => isLight(c));
+          addItem(lamp.id, { x: LABELS[0].p[0] + 2, y: LABELS[0].p[1] });
+          await tick();
+          const it = state.items[state.items.length - 1];
+          selOnly(it.uid);
+          drawFurniture();
+          await tick();
+          const kTexts = (sv) =>
+            [...sv.querySelectorAll('.furn text')].map((t) => t.textContent).filter((x) => /\dK$/.test(x));
+          const onScreen = kTexts(svg);
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const onSheet = kTexts(s.svg);
+          printOpen();
+          await tick();
+          const pg = document.querySelector('#printPages .ppage.plan svg.sheet');
+          const onPrint = pg ? kTexts(pg) : ['（没有纸）'];
+          const stillSel = selected === it.uid && getComputedStyle(Q('#printModal')).display === 'flex';
+          printClose();
+          await tick();
+          const afterScreen = kTexts(svg);
+          state.items = state.items.filter((i) => i.uid !== it.uid);
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          T(
+            'pb-s28f2-r3-selected-lamp-no-cct-on-sheet',
+            !!lamp &&
+              onScreen.length === 1 &&
+              !onSheet.length &&
+              !onPrint.length &&
+              stillSel &&
+              afterScreen.length === 1,
+            '选中的吸顶灯：屏幕上 ' +
+              JSON.stringify(onScreen) +
+              ' · 出图页 ' +
+              JSON.stringify(onSheet) +
+              ' · 预览纸 ' +
+              JSON.stringify(onPrint) +
+              ' · 建完还选着且预览开着=' +
+              stillSel +
+              ' · 关掉后屏幕上 ' +
+              JSON.stringify(afterScreen)
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r3-selected-lamp-no-cct-on-sheet',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            printClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 80.4 R3ADV-01 = QA r3-02（P1 / P2）：移动底图之后文档真的写进存档（STORE 里 DOC_KEY 那份的 baseImage.ox / oy = 内存里的）—— 以前拖完 / Esc 调的是 save()（家具存档），刷新后底图回到上一次 saveGeo 时的位置。
+             四条路：方向键 + Esc、方向键 + 点「移动底图」按钮退出、拖动 + 松手、方向键后不退出（停下 400ms 也写） */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          pushUndo('r3wall', true);
+          pushUserWall(2, 2, 8, 2, 'w', 6);
+          geoChanged();
+          await tick();
+          for (let i = 0; i < 60 && planArchiveUnknown.has(DOC_KEY); i++) await tick();
+          const stored = () => {
+            try {
+              const d = JSON.parse(STORE.get(DOC_KEY) || 'null');
+              return d && d.baseImage ? [d.baseImage.ox, d.baseImage.oy] : null;
+            } catch (_e) {
+              return null;
+            }
+          };
+          const same = (a) =>
+            !!a && Math.abs(a[0] - DOC.baseImage.ox) < 1e-9 && Math.abs(a[1] - DOC.baseImage.oy) < 1e-9;
+          const key = (k, sh) =>
+            document.body.dispatchEvent(
+              new KeyboardEvent('keydown', { key: k, code: k, shiftKey: !!sh, bubbles: true, cancelable: true })
+            );
+          const s0 = stored();
+          setImgMove(true);
+          await tick();
+          key('ArrowRight');
+          key('ArrowRight');
+          key('ArrowRight');
+          await tick();
+          key('Escape');
+          await tick();
+          const s1 = stored(),
+            ok1 = same(s1) && DOC.baseImage.ox > 0 && !imgMove;
+          setImgMove(true);
+          await tick();
+          key('ArrowDown', true);
+          await tick();
+          Q('#btnImgMove').click();
+          await tick();
+          const s2 = stored(),
+            ok2 = same(s2) && DOC.baseImage.oy > 0 && !imgMove;
+          setImgMove(true);
+          await tick();
+          const m = svg.getScreenCTM(),
+            p0 = new DOMPoint(5 * S, 5 * S).matrixTransform(m);
+          imgMoveDown({ pointerId: 1, clientX: p0.x, clientY: p0.y });
+          imgMoveMove({ pointerId: 1, clientX: p0.x + 40, clientY: p0.y + 20 });
+          const oxDrag = DOC.baseImage.ox;
+          imgMoveUp();
+          await tick();
+          const s3 = stored(),
+            ok3 = same(s3) && !imgMove && Math.abs(oxDrag - s1[0]) > 1e-6;
+          setImgMove(true);
+          await tick();
+          key('ArrowLeft');
+          await tick();
+          const s4a = stored();
+          await new Promise((r) => setTimeout(r, 700));
+          const s4 = stored(),
+            ok4 = same(s4) && !!imgMove;
+          /* ⑤ 刚按完方向键（还没到 400ms）就做了别的要进撤销环的事：pushUndo 先把底图那几下写盘 */
+          key('ArrowRight');
+          await tick();
+          const s5a = stored();
+          pushUndo('r3other', true);
+          const s5 = stored(),
+            ok5 = same(s5) && !same(s5a);
+          setImgMove(false);
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-r3-imgmove-writes-doc-archive',
+            !!r1 &&
+              !!s0 &&
+              s0[0] === 0 &&
+              s0[1] === 0 &&
+              ok1 &&
+              ok2 &&
+              ok3 &&
+              ok4 &&
+              ok5 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '起点存档 ' +
+              JSON.stringify(s0) +
+              ' · 3× → + Esc 后存档 ' +
+              JSON.stringify(s1 && s1.map((v) => +v.toFixed(4))) +
+              '=' +
+              ok1 +
+              ' · Shift ↓ + 点按钮退出 ' +
+              JSON.stringify(s2 && s2.map((v) => +v.toFixed(4))) +
+              '=' +
+              ok2 +
+              ' · 拖动松手 ' +
+              JSON.stringify(s3 && s3.map((v) => +v.toFixed(4))) +
+              '=' +
+              ok3 +
+              ' · ← 不退出：按下时存档 ' +
+              JSON.stringify(s4a && s4a.map((v) => +v.toFixed(4))) +
+              ' → 700ms 后 ' +
+              JSON.stringify(s4 && s4.map((v) => +v.toFixed(4))) +
+              '=' +
+              ok4 +
+              ' · 再按一下就 pushUndo 别的：按下时 ' +
+              JSON.stringify(s5a && s5a.map((v) => +v.toFixed(4))) +
+              ' → pushUndo 后 ' +
+              JSON.stringify(s5 && s5.map((v) => +v.toFixed(4))) +
+              '=' +
+              ok5
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r3-imgmove-writes-doc-archive',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            setImgMove(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 80.5 R3ADV-03（P2）：打印预览开着时「移动底图」「移动这一层」的方向键不动文档、不进撤销环（纸上不跟着变）—— 与 r2-01 的 ⌘Z 同一道 modalOpen() 门；关掉以后照常 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          pushUndo('r3wall2', true);
+          pushUserWall(2, 2, 8, 2, 'w', 6);
+          geoChanged();
+          await tick();
+          const key = (k) =>
+            document.body.dispatchEvent(
+              new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true })
+            );
+          const modal = () => getComputedStyle(Q('#printModal')).display === 'flex';
+          setImgMove(true);
+          await tick();
+          printOpen();
+          await tick();
+          const open1 = modal(),
+            ring0 = undoRing.length,
+            ox0 = DOC.baseImage.ox;
+          key('ArrowRight');
+          key('ArrowRight');
+          key('ArrowRight');
+          await tick();
+          const a = { dOx: +(DOC.baseImage.ox - ox0).toFixed(4), ring: undoRing.length - ring0, still: modal() };
+          printClose();
+          await tick();
+          key('ArrowRight');
+          await tick();
+          const a2 = { dOx: +(DOC.baseImage.ox - ox0).toFixed(4), ring: undoRing.length - ring0 };
+          setImgMove(false);
+          await tick();
+          const lv2 = addLevelUI('above');
+          await tick();
+          switchLevel(LV.BASE_LEVEL_ID, true);
+          await tick();
+          setLvMove(true);
+          await tick();
+          printOpen();
+          await tick();
+          const wallsJ = () => JSON.stringify(effWalls().map((w) => [w.x1, w.y1, w.x2, w.y2]));
+          const w0 = wallsJ(),
+            ring1 = undoRing.length;
+          key('ArrowRight');
+          key('ArrowRight');
+          await tick();
+          const b = { moved: wallsJ() !== w0, ring: undoRing.length - ring1, still: modal(), on: !!lvMove };
+          printClose();
+          await tick();
+          key('ArrowRight');
+          await tick();
+          const b2 = { moved: wallsJ() !== w0, ring: undoRing.length - ring1 };
+          setLvMove(false);
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-r3-move-modes-blocked-by-modal',
+            !!r1 &&
+              open1 &&
+              a.dOx === 0 &&
+              a.ring === 0 &&
+              a.still &&
+              a2.dOx > 0 &&
+              a2.ring === 1 &&
+              !!lv2 &&
+              b.on &&
+              !b.moved &&
+              b.ring === 0 &&
+              b.still &&
+              b2.moved &&
+              b2.ring === 1 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '移动底图 + 预览开着 3× →：' +
+              JSON.stringify(a) +
+              ' · 关掉后 →：' +
+              JSON.stringify(a2) +
+              ' · 移动这一层 + 预览开着 2× →：' +
+              JSON.stringify(b) +
+              ' · 关掉后 →：' +
+              JSON.stringify(b2)
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r3-move-modes-blocked-by-modal',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            printClose();
+            setImgMove(false);
+            if (lvMove) setLvMove(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 80.6 QA r3-04（P2）：出图页上的家具名带一圈反色晕（白字配 #333、深字配白；以前 sheetCSS 把屏幕上的晕去掉，白字压在床体的高光 / 浅色区上只剩 2.5），
+             压在房间名下面的家具名让位（房间名在最上层，它的白晕会盖掉下面的字）。像素：不压房间名的深色件名字周围既有晕色也有字色的像素（真画出来了） */
+          await reset78();
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          state.unit = 'cm';
+          const { X, Y } = await ring78();
+          setWallEdit(true, 'deco');
+          await tick();
+          const rm = pickRoomAt(X + 7, Y + 5);
+          await tick();
+          if (rm) rm.label = '卧室A';
+          geoChanged();
+          await tick();
+          setWallEdit(false);
+          await tick();
+          state.customCat.push({
+            id: 'pb-r3-dark',
+            cat: '自定义',
+            name: 'Darkbox',
+            w: 200,
+            d: 100,
+            h: 40,
+            color: '#6d7072',
+            kind: 'box',
+          });
+          state.customCat.push({
+            id: 'pb-r3-light',
+            cat: '自定义',
+            name: 'Lightbox',
+            w: 200,
+            d: 100,
+            h: 40,
+            color: '#e8e2d6',
+            kind: 'box',
+          });
+          buildCatalog('');
+          const lp = rm ? rm.pos : [X + 7, Y + 5];
+          addItem('pb-r3-dark', { x: lp[0], y: lp[1] });
+          addItem('pb-r3-dark', { x: X + 3.5, y: Y + 2 });
+          addItem('pb-r3-light', { x: X + 10.5, y: Y + 8 });
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          const onScreen = svg.querySelectorAll('#furn text.fl').length;
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const fl = [...s.svg.querySelectorAll('.furn text.fl')].map((t) => ({
+            txt: t.textContent,
+            fill: t.getAttribute('fill'),
+            stroke: t.style.stroke,
+            c: +contrast78(t.getAttribute('fill'), t.style.stroke || '#ffffff').toFixed(1),
+          }));
+          const css = (s.svg.querySelector('style') || {}).textContent || '';
+          const cssOk =
+            /\.sheet text\.fl\{[^}]*paint-order:stroke/.test(css) && !/text\.fl\{[^}]*stroke:none/.test(css);
+          const roomLbl = [...s.svg.querySelectorAll('text.roomlabel')].map(
+            (t) => (t.querySelector('tspan') || {}).textContent
+          );
+          const it2 = state.items.find((i) => i.ref === 'pb-r3-dark' && Math.abs(i.x - (X + 3.5)) < 1e-6);
+          const [cx, cy] = sheetPt78(s, it2.x, it2.y);
+          const pts = [];
+          for (let dy = -12; dy <= 12; dy += 2) for (let dx = -60; dx <= 60; dx += 2) pts.push([cx + dx, cy + dy]);
+          const pix = await sheetPix78(s, pts);
+          let halo = 0,
+            ink = 0,
+            body = 0;
+          if (pix && pix.px)
+            for (const p of pix.px) {
+              if (p[0] < 75 && p[1] < 75 && p[2] < 75) halo++;
+              else if (p[0] > 235 && p[1] > 235 && p[2] > 235) ink++;
+              else if (Math.abs(p[0] - 109) < 14 && Math.abs(p[1] - 112) < 14) body++;
+            }
+          state.items = state.items.filter((i) => !/^pb-r3-/.test(i.ref));
+          state.customCat = state.customCat.filter((c) => !/^pb-r3-/.test(c.id));
+          selOnly(null);
+          buildCatalog('');
+          await dropPlan78();
+          const dark = fl.find((f) => f.txt === 'Darkbox'),
+            light = fl.find((f) => f.txt === 'Lightbox');
+          T(
+            'pb-s28f2-r3-sheet-furniture-name-halo-yields',
+            !!r1 &&
+              !!rm &&
+              roomLbl.includes('卧室A') &&
+              onScreen === 3 &&
+              fl.length === 2 &&
+              !!dark &&
+              dark.fill === '#ffffff' &&
+              /51, 51, 51|#333333/.test(dark.stroke) &&
+              dark.c >= 4.5 &&
+              !!light &&
+              light.fill !== '#ffffff' &&
+              /255, 255, 255|#ffffff/.test(light.stroke) &&
+              light.c >= 4.5 &&
+              cssOk &&
+              !(pix && pix.err) &&
+              halo >= 15 &&
+              ink >= 8 &&
+              body >= 100 &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '屏幕上家具名 ' +
+              onScreen +
+              ' → 纸上 ' +
+              fl.length +
+              '（压在「卧室A」上的那件让位）' +
+              JSON.stringify(fl) +
+              ' · sheetCSS 带晕=' +
+              cssOk +
+              ' · Darkbox 名字周围像素：晕色 ' +
+              halo +
+              ' / 字色 ' +
+              ink +
+              ' / 件体 ' +
+              body +
+              (pix && pix.err ? ' · PNG 失败 ' + pix.err : '')
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r3-sheet-furniture-name-halo-yields',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (wallEdit.on) setWallEdit(false);
+            state.customCat = state.customCat.filter((c) => !/^pb-r3-/.test(c.id));
+            if (PLAN_ID !== plan78) await dropPlan78();
           } catch (_e) {
             /* 收尾失败不影响结果 */
           }
