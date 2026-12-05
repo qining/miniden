@@ -83,6 +83,8 @@ export interface ShopRoomSum {
 
 export interface ShopRow {
   level: string;
+  /** 楼层排序（低层在前）—— S28f-2 复核第 2 轮 ADV-04：文本按它分层头，两层同名时不归并 */
+  levelOrder: number;
   cat: string;
   name: string;
   qty: number;
@@ -118,7 +120,7 @@ export interface ShopList {
   unknown: number;
   builtin: number;
   ghost: number;
-  /** 出现了几个楼层（> 1 时文本输出按楼层分组） */
+  /** 出现了几个楼层（按层序数，不按层名：两层同名也算两层）。S28f-2 复核第 2 轮 ADV-03 起文本的层头不看它，看行上有没有层名 */
   levels: number;
   /** S28-11：已有（不计价、不进采购件数） */
   own: number;
@@ -153,7 +155,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
     rooms: [],
   };
   const groups = new Map<string, { inp: ShopInput; qty: number; st: ShopStatus }>();
-  const levelSet = new Set<string>();
+  const levelSet = new Set<number>();
   const roomSums = new Map<string, ShopRoomSum & { lo: number; ro: number }>();
   /* R3ADV-05：有一件在有名字的房间里才分房间（全是「未分房间」= 空白户型，当作没给房间） */
   const named = inputs.some((i) => i.kind === 'buy' && i.room !== undefined && i.room !== ROOM_NONE);
@@ -165,7 +167,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
       out.builtin++;
       continue;
     }
-    levelSet.add(inp.level);
+    levelSet.add(inp.levelOrder);
     const st: ShopStatus = inp.kind === 'buy' && (inp.status === 'own' || inp.status === 'maybe') ? inp.status : 'buy';
     const priced = inp.kind === 'buy' && !!inp.price && Number.isFinite(inp.price.v);
     if (inp.kind === 'ghost') out.ghost++;
@@ -233,6 +235,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
     const p = !ghost && st !== 'own' && inp.price && Number.isFinite(inp.price.v) ? inp.price : null;
     out.rows.push({
       level: inp.level,
+      levelOrder: inp.levelOrder,
       cat: inp.cat,
       name: inp.name,
       qty,
@@ -477,15 +480,19 @@ export interface TextOpts {
 /** 纯文本（贴进聊天 / 备忘录）：一件一行，多层时按楼层分组；≈ / * 的含义写在合计尾巴里 */
 export function shoppingText(list: ShopList, opts: TextOpts): string {
   const L: string[] = [opts.title];
+  /* S28f-2 复核第 2 轮 ADV-03：多层户型里每一行都带着层名、单层一律空 —— 行上有层名就写层头（哪怕家具都在一层；与 CSV 的楼层列 / 地面 · 装修用量的层头同一口径）。
+     ADV-04：按层序分组，两层同名时各写一次 */
+  const byLevel = list.rows.some((r) => r.level);
   let lastLevel: string | null = null;
   /* S28-11：要买的件分了不止一个房间 → 每个房间一个小标题（带小计）；候选 / 已有各一个小标题。只有一个房间（或调用方没给房间）= 不加，与以前一致 */
   const byRoom = list.rooms.length > 1;
   const roomSum = new Map(list.rooms.map((r) => [r.level + '\u0000' + r.room, r]));
   let lastGroup: string | null = null;
   for (const r of list.rows) {
-    if (list.levels > 1 && r.level !== lastLevel) {
+    const lvKey = r.levelOrder + '\u0000' + r.level;
+    if (byLevel && lvKey !== lastLevel) {
       L.push('', `【${r.level || '未分层'}】`);
-      lastLevel = r.level;
+      lastLevel = lvKey;
       lastGroup = null;
     }
     const grp = r.ghost ? 'ghost' : r.status === 'buy' ? 'buy\u0000' + r.room : r.status;
