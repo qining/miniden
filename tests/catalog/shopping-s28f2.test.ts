@@ -136,4 +136,37 @@ describe('S28-48 纯文本合计：不再「合计约 ≈」', () => {
     }).split('\n');
     expect(t1[t1.length - 1]).toBe('· 自然橡木 — 10.4 m²（客厅）');
   });
+
+  /* S28f-2 复核第 1 轮 QA-04：多层户型里只有一层有装修用量时，文本也要带层名（与 CSV / 打印清单页同一口径）——
+     装修行的 level 只在多层户型里才有值，所以「有行带着层名」就是多层，照样写层头 */
+  it('装修那一节：行上带着层名就按层写层头（哪怕只有一层有用量）', () => {
+    const l = buildShoppingList([buy()]);
+    const t = shoppingText(l, {
+      title: 'T',
+      money,
+      deco: [
+        {
+          cat: '涂料',
+          name: '纯白',
+          qty: 8,
+          unit: 'L',
+          approx: true,
+          basis: '2 遍 · 35.7 m²',
+          where: '未命名房间',
+          level: '一层',
+        },
+      ],
+    }).split('\n');
+    expect(t.slice(-2)).toEqual(['【一层】', '· 涂料 · 纯白 — 约 8 L（2 遍 · 35.7 m²；未命名房间）']);
+  });
+  it('装修那一节：单层户型（行上没有层名）照旧不写层头', () => {
+    const l = buildShoppingList([buy()]);
+    const t = shoppingText(l, {
+      title: 'T',
+      money,
+      deco: [{ cat: '涂料', name: '纯白', qty: 8, unit: 'L', approx: true, basis: '2 遍 · 35.7 m²', where: '客厅' }],
+    }).split('\n');
+    expect(t[t.length - 1]).toBe('· 涂料 · 纯白 — 约 8 L（2 遍 · 35.7 m²；客厅）');
+    expect(t.some((x) => x.startsWith('【'))).toBe(false);
+  });
 });

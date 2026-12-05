@@ -3619,7 +3619,7 @@ export const FLOWS = [
       /* research/17 §3.8 门禁「E2E 新增『已有家具不计价』」。真实鼠标 / 键盘 / 下载 / 刷新；断言读用户看得到的东西（芯片、清单文字、下载的文件）。 */
       const chip = () => t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ').trim()`);
       const chipNum = async () => {
-        const m = (await chip()).match(/合计约\s*≈?\s*US\$([\d,]+)/);
+        const m = (await chip()).match(/合计(?:约\s*|\s*≈\s*)US\$([\d,]+)/);
         return m ? +m[1].replace(/,/g, '') : NaN;
       };
       const kiv = await t.eval(
@@ -6807,12 +6807,167 @@ export const FLOWS = [
         !!pngPath && size > 20000 && fname.indexOf(info.name) >= 0 && fname !== '2D平面布局.png',
         `下载「${fname}」${size} 字节`
       );
+      /* S28f-2 复核第 1 轮 QA-05：DOM 计数测不出「画出来看不见」—— 读真下载的 PNG 的像素：四角是白纸、图里有一定比例的深色像素（黑墙） */
+      if (pngPath) {
+        const { PNG } = await import('pngjs');
+        const png = PNG.sync.read(fs.readFileSync(pngPath));
+        const px = (x, y) => {
+          const i = (y * png.width + x) * 4;
+          return [png.data[i], png.data[i + 1], png.data[i + 2]];
+        };
+        const white = (p) => p[0] >= 250 && p[1] >= 250 && p[2] >= 250;
+        let dark = 0;
+        for (let i = 0; i < png.data.length; i += 4)
+          if (png.data[i] < 60 && png.data[i + 1] < 60 && png.data[i + 2] < 60) dark++;
+        const ratio = dark / (png.width * png.height);
+        const corners = [px(2, 2), px(png.width - 3, 2), px(2, png.height - 3), px(png.width - 3, png.height - 3)];
+        t.assert(
+          'print-png-pixels',
+          png.width === 2240 && png.height === 1504 && corners.every(white) && ratio > 0.003 && ratio < 0.3,
+          `PNG ${png.width}×${png.height} · 四角 ${JSON.stringify(corners)} · 深色像素 ${(ratio * 100).toFixed(2)}%`
+        );
+      }
 
       await t.step('收尾：删掉摆进来的那件');
       await t.eval(
         `(()=>{state.items=state.items.filter(i=>i.uid!==${uid}); selOnly(null); drawFurniture(); save();})()`
       );
       await t.eval(`document.querySelector('#catSearch').value=''; buildCatalog('')`);
+    },
+  },
+
+  {
+    name: 'print-baseimg-follows-toggle',
+    title:
+      'S28f-2 复核第 1 轮 R1-01 / QA-01：真选一张纯红的照片当底图导入（新建户型）→ 文件 ▾ 真点「打印 / 存成 PDF…」→ 纸上房子范围内取样是红的（底图透出来，不被白色地板底盖住）→ 真 Esc → 改户型 → 底图 ▾ 真点「显示底图」关掉 → 再开预览：同一处是白的 → 再开回来 → 真点「导出平面图图片」读真下载 PNG 的中心像素是红的',
+    run: async (t) => {
+      /* QA-05：出图页的「底图跟随开关」以前只有 DOM 计数断言（sheet 里 image 的个数），像素全白也绿。这里按 AGENTS §8.4 的第三层探针读屏幕 / 文件里的像素。 */
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const dir = t.tmpPack('s28f2-baseimg-dir.json', {})[0].replace(/\/[^/]+$/, '');
+      const img = new PNG({ width: 300, height: 200 });
+      for (let i = 0; i < img.data.length; i += 4) {
+        img.data[i] = 224;
+        img.data[i + 1] = 16;
+        img.data[i + 2] = 16;
+        img.data[i + 3] = 255;
+      }
+      const imgPath = dir + '/s28f2-red-plan.png';
+      fs.writeFileSync(imgPath, PNG.sync.write(img));
+
+      await t.step('文件 ▾ → 真选一张纯红照片 → 导入（新建一份户型）');
+      await ensureProTools(t);
+      await t.setFiles('#fileImg', [imgPath]);
+      await t.waitFor(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`, 8000, '底图对话框打开');
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage && showBaseImg`, 8000, '底图户型建好、「显示底图」开着');
+      /* 底图在纸上按 0.62 不透明度画：纯红 (224,16,16) 透过来约 (236,107,107)，白纸是 (255,255,255) —— 判「红」只看红色明显压过绿蓝 */
+      const red = (c) => c[0] > 170 && c[1] < 150 && c[2] < 150 && c[0] - c[1] > 60;
+      const white = (c) => c[0] >= 245 && c[1] >= 245 && c[2] >= 245;
+      const sampleSheet = async () => {
+        const r = await t.eval(
+          `(()=>{const fb=document.querySelector('#printPages .ppage.plan svg.sheet .floorBase'); if(!fb) return null; const b=fb.getBoundingClientRect();
+             return {x:Math.round(b.left+b.width/2-15), y:Math.round(b.top+b.height/2-15), w:30, h:30, imgs:document.querySelectorAll('#printPages .ppage.plan svg.sheet image').length, fill:fb.getAttribute('fill')};})()`
+        );
+        if (!r) return { imgs: -1, mean: null, fill: null };
+        const mean = await t.meanColor(r);
+        return { imgs: r.imgs, mean: mean.map((v) => Math.round(v)), fill: r.fill };
+      };
+
+      await t.step('文件 ▾ → 真点「打印 / 存成 PDF…」：纸上房子范围内取样');
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#printModal')).display==='flex'`,
+        10000,
+        '打印预览打开'
+      );
+      const shown = await sampleSheet();
+      await t.shot('print-baseimg-shown');
+      t.assert(
+        'print-baseimg-visible',
+        shown.imgs === 1 && !!shown.mean && red(shown.mean),
+        `开着：出图页 image ${shown.imgs} · .floorBase fill=${shown.fill} · 房子中心均色 ${JSON.stringify(shown.mean)}（要红）`
+      );
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='none'`, 5000, 'Esc 关闭预览');
+
+      await t.step('改户型 → 底图 ▾ → 真点「显示底图」关掉');
+      const inBuild = await t.eval(`wallEdit.on`);
+      if (!inBuild) {
+        await t.click('#btnWallEdit');
+        await t.waitFor(`wallEdit.on`, 6000, '进改户型');
+      }
+      await t.click('#btnUnderlayMenu');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
+        5000,
+        '底图 ▾ 展开'
+      );
+      await t.click('#btnBaseImg');
+      await t.waitFor(
+        `!showBaseImg && document.querySelectorAll('#svg2d image').length===0`,
+        5000,
+        '底图关掉、2D 里没有 image'
+      );
+      await t.key('Escape', 'Escape', 27);
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#printModal')).display==='flex'`,
+        10000,
+        '打印预览再次打开'
+      );
+      const hidden = await sampleSheet();
+      await t.shot('print-baseimg-hidden');
+      t.assert(
+        'print-baseimg-hidden-white',
+        hidden.imgs === 0 && !!hidden.mean && white(hidden.mean),
+        `关掉：出图页 image ${hidden.imgs} · 房子中心均色 ${JSON.stringify(hidden.mean)}（要白）`
+      );
+      await t.key('Escape', 'Escape', 27);
+      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='none'`, 5000, 'Esc 关闭预览');
+
+      await t.step('底图 ▾ → 真点「显示底图」开回来 → 文件 ▾ → 真点「导出平面图图片」：读真下载 PNG 的中心像素');
+      await t.click('#btnUnderlayMenu');
+      await t.waitFor(
+        `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
+        5000,
+        '底图 ▾ 展开'
+      );
+      await t.click('#btnBaseImg');
+      await t.waitFor(`showBaseImg && document.querySelectorAll('#svg2d image').length===1`, 5000, '底图开回来');
+      await t.key('Escape', 'Escape', 27);
+      if (fs.existsSync(t.downloads))
+        for (const n of fs.readdirSync(t.downloads))
+          if (n.endsWith('.png')) fs.rmSync(t.downloads + '/' + n, { force: true });
+      await ensureProTools(t);
+      await t.click('#btnExport');
+      let pngPath = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && !pngPath) {
+        if (fs.existsSync(t.downloads)) {
+          const f = fs.readdirSync(t.downloads).find((n) => /平面图.*\.png$/.test(n) && !n.endsWith('.crdownload'));
+          if (f) pngPath = t.downloads + '/' + f;
+        }
+        if (!pngPath) await new Promise((r) => setTimeout(r, 300));
+      }
+      let center = null,
+        corner = null;
+      if (pngPath) {
+        const png = PNG.sync.read(fs.readFileSync(pngPath));
+        const px = (x, y) => {
+          const i = (y * png.width + x) * 4;
+          return [png.data[i], png.data[i + 1], png.data[i + 2]];
+        };
+        center = px(Math.round(png.width / 2), Math.round((png.height - 64 * 2) / 2));
+        corner = px(2, 2);
+      }
+      t.assert(
+        'print-baseimg-export-png-red',
+        !!pngPath && !!center && red(center) && white(corner),
+        `下载「${pngPath ? pngPath.split('/').pop() : '（没下载）'}」· 中心像素 ${JSON.stringify(center)}（要红）· 角 ${JSON.stringify(corner)}（要白）`
+      );
     },
   },
 ];

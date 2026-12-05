@@ -6982,7 +6982,7 @@ async function runPBTest() {
       drawFurniture();
       await tick();
       const totNum = () => {
-        const m = (Q('#totals').textContent || '').match(/合计约\s*≈?\s*(?:US|CA)\$([\d,]+)/);
+        const m = (Q('#totals').textContent || '').match(/合计(?:约\s*|\s*≈\s*)(?:US|CA)\$([\d,]+)/);
         return m ? +m[1].replace(/,/g, '') : NaN;
       };
       const L = shoppingListNow();
@@ -25133,7 +25133,7 @@ async function runPBTest() {
       };
       const chip72 = () => (Q('#totals').textContent || '').replace(/\s+/g, ' ').trim();
       const totNum72 = () => {
-        const m = chip72().match(/合计约\s*≈?\s*US\$([\d,]+)/);
+        const m = chip72().match(/合计(?:约\s*|\s*≈\s*)US\$([\d,]+)/);
         return m ? +m[1].replace(/,/g, '') : NaN;
       };
       const vis72 = (sel) => {
@@ -30010,6 +30010,887 @@ async function runPBTest() {
           resetUndoRings();
           undoRing.push(...keepRing77);
           redoRing.push(...keepRedo77);
+          selOnly(null);
+          buildCatalog('');
+          geoChanged();
+          drawFurniture();
+          save();
+          await tick();
+        } catch (_e) {
+          /* 收尾失败不影响结果 */
+        }
+      }
+
+      /* ===== 78. S28f-2 复核第 1 轮：三位审查者 18 条 = 14 个问题（R1-01 = QA-01 底图被白底盖住、R1-02 = QA-02「合计约 ≈」、R1-03 原型键、QA-03 拉丁同义词按整词、
+       QA-04 文本装修行层名、ADV-01 块名字色、ADV-02 房间名在家具之上、ADV-03 白纸上的线色、ADV-04 放大不变的小件、ADV-05 组序、ADV-06 单人沙发、ADV-07 移动底图、
+       ADV-08 面积口径、ADV-09 ⌘P）。先在修复之前的 29b9619 快照上红。 ===== */
+      {
+        const plan78 = PLAN_ID;
+        try {
+          if (wallEdit.on) setWallEdit(false);
+          if (state.view !== '2d') setView('2d');
+          if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+        } catch (_e) {
+          /* 下面的断言会说清楚 */
+        }
+        await tick();
+        const keepItems78 = JSON.parse(JSON.stringify(state.items));
+        const keepCat78 = JSON.parse(JSON.stringify(state.customCat));
+        const keepLay78 = JSON.parse(JSON.stringify(LAY));
+        const keepRooms78 = JSON.parse(JSON.stringify(DOC.rooms || []));
+        const keepKit78 = DOC.kitchenLook ? JSON.parse(JSON.stringify(DOC.kitchenLook)) : undefined;
+        const keepRing78 = undoRing.slice(),
+          keepRedo78 = redoRing.slice();
+        const cards78 = (q) => {
+          buildCatalog(q);
+          return [...document.querySelectorAll('#catList .catGroup .catCard .ph')].map(
+            (e) => catalogAll().find((c) => c.id === e.dataset.thumb) || {}
+          );
+        };
+        const kiv78 = CATALOG.find(
+          (c) => /KIVIK/.test(c.name) && c.cat === '沙发 / 单椅' && c.kind === 'sofa' && c.price > 0
+        );
+        const reset78 = async () => {
+          if (catSwap) swapEnd();
+          if (wallEdit.on) setWallEdit(false);
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+          LAY = LAYOUTS.defaultLayouts();
+          state.items = [];
+          state.customCat = [];
+          resetUndoRings();
+          selOnly(null);
+          buildCatalog('');
+          drawFurniture();
+          save();
+          await tick();
+        };
+        /* 一张纯色 1×1 PNG（底图用）：放大铺满整栋房子，中心一点就是这个颜色 */
+        const solidPng78 = (col) => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 1;
+          const g = c.getContext('2d');
+          g.fillStyle = col;
+          g.fillRect(0, 0, 1, 1);
+          return c.toDataURL('image/png');
+        };
+        /* 出图页 → 2 倍 PNG → 读几个点的像素（与「导出平面图图片」同一条路：sheetPNG） */
+        const sheetPix78 = (sheet, pts) =>
+          new Promise((res) => {
+            let done = false;
+            const fin = (v) => {
+              if (!done) {
+                done = true;
+                res(v);
+              }
+            };
+            try {
+              sheetPNG(
+                sheet,
+                2,
+                (url) => {
+                  const im = new Image();
+                  im.onload = () => {
+                    try {
+                      const c = document.createElement('canvas');
+                      c.width = im.width;
+                      c.height = im.height;
+                      const g = c.getContext('2d');
+                      g.drawImage(im, 0, 0);
+                      fin({
+                        w: im.width,
+                        h: im.height,
+                        px: pts.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3)),
+                      });
+                    } catch (e) {
+                      fin({ err: e.message });
+                    }
+                  };
+                  im.onerror = () => fin({ err: 'onerror' });
+                  im.src = url;
+                },
+                (e) => fin({ err: e.message })
+              );
+            } catch (e) {
+              fin({ err: e.message });
+            }
+            (async () => {
+              for (let i = 0; i < 200 && !done; i++) await tick();
+              fin({ err: 'timeout' });
+            })();
+          });
+        /* 图纸坐标（ft）→ 出图页 2 倍 PNG 的像素坐标 */
+        const sheetPt78 = (s, fx, fy) => [
+          Math.round((s.vb.dx + (fx * S - s.vb.x) * s.k) * 2),
+          Math.round((s.vb.dy + (fy * S - s.vb.y) * s.k) * 2),
+        ];
+        const contrast78 = (a, b) => {
+          const la = relLum(cssRGB(a)),
+            lb = relLum(cssRGB(b));
+          return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+        const capA78 = async (fn, maxTicks) => {
+          let cap = null;
+          const ac0 = HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click = function () {
+            cap = { href: this.href || '', name: this.download || '' };
+          };
+          try {
+            fn();
+            for (let i = 0; i < (maxTicks || 80) && !cap; i++) await tick();
+          } finally {
+            HTMLAnchorElement.prototype.click = ac0;
+          }
+          return cap;
+        };
+        /* 空白户型 + 一圈墙（14 × 10 ft）；返回起点 */
+        const ring78 = async () => {
+          const X = 200,
+            Y = 200;
+          pushUserWall(X, Y, X + 14, Y, 'w', 6);
+          pushUserWall(X + 14, Y, X + 14, Y + 10, 'w', 6);
+          pushUserWall(X + 14, Y + 10, X, Y + 10, 'w', 6);
+          pushUserWall(X, Y + 10, X, Y, 'w', 6);
+          geoChanged();
+          await tick();
+          return { X, Y };
+        };
+        const dropPlan78 = async () => {
+          deleteCurrentPlan();
+          await tick();
+          deleteCurrentPlan();
+          await tick();
+          if (PLAN_ID !== plan78) switchPlan(plan78, true);
+          await tick();
+        };
+        try {
+          await reset78();
+        } catch (e) {
+          T('pb-s28f2-r1-setup', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.1 R1-01 = QA-01（P1）+ R1-04 = QA-05（test-gap）：带底图的户型，「显示底图」开着时出图页 / 导出 PNG 里要真看得见底图 ——
+             以前 .floorBase 在克隆里被填成不透明白、压在底图之上（DOM 里 <image> 在、纸上是白的）。像素读数：房子中心一点开着 = 底图的红、关掉 = 白 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const { X, Y } = await ring78();
+          DOC.baseImage = {
+            data: solidPng78('#e01010'),
+            w: 1,
+            h: 1,
+            mPerPx: 18 * 0.3048,
+            ox: X - 2,
+            oy: Y - 2,
+            rot: 0,
+          };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          const s1 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const fb1 = s1.svg.querySelector('.floorBase');
+          const fbFill = fb1 ? fb1.getAttribute('fill') : null;
+          const img1 = s1.svg.querySelectorAll('image').length;
+          const p1 = await sheetPix78(s1, [sheetPt78(s1, X + 7, Y + 5), sheetPt78(s1, X + 2, Y + 2)]);
+          setBaseImgShown(false);
+          await tick();
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const img2 = s2.svg.querySelectorAll('image').length;
+          const p2 = await sheetPix78(s2, [sheetPt78(s2, X + 7, Y + 5)]);
+          setBaseImgShown(true);
+          await tick();
+          await dropPlan78();
+          const red = (p) => !!p && p[0] > 170 && p[1] < 110 && p[2] < 110;
+          const white = (p) => !!p && p[0] >= 250 && p[1] >= 250 && p[2] >= 250;
+          T(
+            'pb-s28f2-r1-baseimg-visible-on-sheet',
+            !!r1 &&
+              img1 === 1 &&
+              !p1.err &&
+              red(p1.px[0]) &&
+              red(p1.px[1]) &&
+              (fbFill === 'none' || fbFill === null) &&
+              img2 === 0 &&
+              !p2.err &&
+              white(p2.px[0]) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '开：出图页 image ' +
+              img1 +
+              ' · .floorBase fill=' +
+              fbFill +
+              ' · 房子中心像素 ' +
+              JSON.stringify(p1.px || p1) +
+              ' · 关：image ' +
+              img2 +
+              ' 像素 ' +
+              JSON.stringify(p2.px || p2) +
+              ' · 户型数 ' +
+              n0 +
+              '→' +
+              PLAN_REG.plans.length
+          );
+        } catch (e) {
+          T('pb-s28f2-r1-baseimg-visible-on-sheet', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.2 R1-02 = QA-02（P2）：右下角芯片 / 清单底部 #plSum / 多选的 #pGroupInfo 与文本清单同一句式 —— 有汇率折算时「合计 ≈CA$x」，不再「合计约 ≈」；都是当地实价照旧「合计约 US$x」 */
+          await reset78();
+          const noCa = CATALOG.find((c) => c.price > 0 && !c.priceCA && !c.caNA && !isBuiltIn(c) && !c.sourcePack);
+          addItem(noCa.id);
+          await tick();
+          addItem(noCa.id);
+          await tick();
+          const uids = state.items.slice(-2).map((i) => i.uid);
+          setCurrency('cad');
+          await tick();
+          const chip = Q('#totals').textContent.replace(/\s+/g, ' ').trim();
+          const sum = Q('#plSum').textContent.replace(/\s+/g, ' ').trim();
+          selSetMany(uids, uids[1]);
+          drawFurniture();
+          updateProps();
+          await tick();
+          const grp = Q('#pGroupInfo').textContent.replace(/\s+/g, ' ').trim();
+          selOnly(null);
+          setCurrency('usd');
+          await tick();
+          const chipUsd = Q('#totals').textContent.replace(/\s+/g, ' ').trim();
+          const noDouble = (s) => !/合计约\s*≈/.test(s);
+          T(
+            'pb-s28f2-r1-chip-total-no-double-approx',
+            /合计 ≈CA\$/.test(chip) &&
+              noDouble(chip) &&
+              /合计 ≈CA\$/.test(sum) &&
+              noDouble(sum) &&
+              /这一组合计 ≈CA\$/.test(grp) &&
+              noDouble(grp) &&
+              /合计约 US\$/.test(chipUsd),
+            '芯片「' + chip + '」· 清单底「' + sum + '」· 多选「' + grp.slice(0, 40) + '」· 回美元「' + chipUsd + '」'
+          );
+        } catch (e) {
+          T('pb-s28f2-r1-chip-total-no-double-approx', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.3 R1-03（P2）：搜索词是对象原型上的键（constructor / __proto__）时同义词表 / 提示表的普通对象查表拿到的是函数 / 原型 —— 零结果区里写出「function Object() …」 */
+          const got = ['constructor', '__proto__'].map((q) => {
+            const n = cards78(q).length;
+            const txt = (Q('#catEmpty') || {}).textContent || '';
+            return { q, n, txt };
+          });
+          const note = catSearchNote('constructor') + catSearchNote('__proto__');
+          const syn = catSynFor('constructor') || catSynFor('__proto__');
+          buildCatalog('');
+          T(
+            'pb-s28f2-r1-search-proto-keys',
+            got.every((g) => g.n === 0 && !/native code|function|\[object/.test(g.txt) && /没有/.test(g.txt)) &&
+              note === '' &&
+              !syn,
+            got.map((g) => g.q + '=' + g.n + '「' + g.txt.slice(0, 60) + '」').join(' · ') +
+              ' · note=' +
+              JSON.stringify(note).slice(0, 40) +
+              ' · syn=' +
+              (syn ? typeof syn : 'null')
+          );
+        } catch (e) {
+          T('pb-s28f2-r1-search-proto-keys', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.4 QA-03（P2）：同义词表里名字里的拉丁词（queen / king / twin …）按整词匹配 —— 搜「双人床」「大床」不再把 Blekinge（含 king）的单人扶手椅搜出来 */
+          const seat = (c) => ['armchair', 'tubChair', 'recliner', 'chair', 'sofa', 'sofaL'].includes(c.kind);
+          const a = cards78('双人床'),
+            b = cards78('大床');
+          buildCatalog('');
+          T(
+            'pb-s28f2-r1-latin-synonym-whole-word',
+            a.length > 0 &&
+              b.length > 0 &&
+              !a.some(seat) &&
+              !b.some(seat) &&
+              a.some((c) => /bed/i.test(c.kind || '')) &&
+              b.some((c) => /bed/i.test(c.kind || '')),
+            '双人床 ' +
+              a.length +
+              '（座椅类 ' +
+              a
+                .filter(seat)
+                .map((c) => c.name)
+                .join('，') +
+              '）· 大床 ' +
+              b.length +
+              '（座椅类 ' +
+              b
+                .filter(seat)
+                .map((c) => c.name)
+                .join('，') +
+              '）'
+          );
+        } catch (e) {
+          T('pb-s28f2-r1-latin-synonym-whole-word', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.5 QA-04（P2）：多层户型里只有一层有装修用量时，复制清单的文本也要带层名（与打印清单页 / CSV 同一口径）—— 以前只在装修行跨 >1 层时写层头 */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          const { X, Y } = await ring78();
+          const ra = pickRoomAt(X + 7, Y + 5);
+          if (ra) {
+            ra.floor = { mat: 'oakSmoke' };
+            ra.wallColor = '#4f604f';
+          }
+          geoChanged();
+          await tick();
+          const lv = addLevelUI('above');
+          await tick();
+          const rb = pickRoomAt(X + 7, Y + 5);
+          if (rb) rb.floor = { mat: 'oakSmoke' };
+          geoChanged();
+          await tick();
+          const D = shoppingDeco();
+          const txt = CATPACK.shoppingText(shoppingListNow(), {
+            title: 'T',
+            money: (v) => fmtMoney2(v),
+            floors: shoppingFloors(),
+            deco: D,
+          });
+          const csv = CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', floors: shoppingFloors(), deco: D });
+          const lines = txt.split('\n');
+          const iD = lines.indexOf(CATPACK.DECO_USAGE_TITLE);
+          const decoPart = iD >= 0 ? lines.slice(iD + 1) : [];
+          const csvPaint = csv.split('\r\n').find((l) => /"涂料"/.test(l)) || '';
+          await dropPlan78();
+          T(
+            'pb-s28f2-r1-text-deco-level-when-multi',
+            !!r1 &&
+              !!ra &&
+              !!rb &&
+              !!lv &&
+              D.length >= 1 &&
+              D.every((d) => d.level === '一层') &&
+              decoPart.some((l) => /^【一层】/.test(l)) &&
+              /^"一层",/.test(csvPaint) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '装修行 ' +
+              D.length +
+              ' 层名 ' +
+              JSON.stringify(D.map((d) => d.level)) +
+              ' · 文本装修段 ' +
+              JSON.stringify(decoPart.slice(0, 3)) +
+              ' · CSV 涂料行「' +
+              csvPaint.slice(0, 40) +
+              '」'
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-r1-text-deco-level-when-multi',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.6 ADV-01（P1）：出图页上块名字（台面 / 设备块 / 柱 / 中岛）的颜色按底色挑（与屏幕同一条 labelInkOn 规则），不再被 .sheet .dimlabel 的 #333 !important 盖掉 ——
+             台面换「黑色哑光」后纸上「台面」两个字是白的；每个块名字与它那块的对比度 ≥ 3。顺带：装修里选中厨房时出图页里的块名字不带 .sel */
+          await reset78();
+          const kit0 = DOC.kitchenLook;
+          DOC.kitchenLook = { top: 'blackMatte' };
+          geoChanged();
+          await tick();
+          enterArea('deco');
+          await tick();
+          wallEdit.sel = { kind: 'kitchen' };
+          drawWallEdit();
+          blockLabelSelUI();
+          await tick();
+          const selOnScreen = svg.querySelectorAll('text.dimlabel.bl.sel').length;
+          printOpen();
+          await tick();
+          const sv = Q('#printPages .ppage.plan svg.sheet');
+          const bls = sv ? [...sv.querySelectorAll('text.dimlabel.bl')] : [];
+          const rows = bls.map((t) => {
+            const blk = t.previousElementSibling;
+            const bf = blk ? blk.getAttribute('fill') || getComputedStyle(blk).fill : '#ffffff';
+            const tf = getComputedStyle(t).fill;
+            return { name: t.textContent, tf, bf, c: contrast78(tf, bf === 'none' ? '#ffffff' : bf) };
+          });
+          const tops = rows.filter((r) => r.name === '台面');
+          const selInSheet = sv ? sv.querySelectorAll('.dimlabel.sel, .dimlabel.hov').length : -1;
+          printClose();
+          await tick();
+          setWallEdit(false);
+          if (kit0 === undefined) delete DOC.kitchenLook;
+          else DOC.kitchenLook = kit0;
+          geoChanged();
+          await tick();
+          T(
+            'pb-s28f2-adv-blocklabel-ink-on-sheet',
+            !!sv &&
+              rows.length >= 1 &&
+              tops.length >= 1 &&
+              tops.every((r) => r.tf === 'rgb(255, 255, 255)' && r.c >= 4.5) &&
+              rows.every((r) => r.c >= 3) &&
+              selOnScreen >= 1 &&
+              selInSheet === 0,
+            '块名字 ' +
+              rows.length +
+              ' 个 · 台面 ' +
+              JSON.stringify(tops.map((r) => [r.tf, r.bf, +r.c.toFixed(2)])) +
+              ' · 最低对比度 ' +
+              (rows.length ? Math.min(...rows.map((r) => r.c)).toFixed(2) : '-') +
+              ' · 屏幕上 .sel ' +
+              selOnScreen +
+              ' → 出图页 .sel/.hov ' +
+              selInSheet
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-blocklabel-ink-on-sheet', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            printClose();
+            setWallEdit(false);
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.7 ADV-02（P2）：出图页里房间名和面积画在家具层之上、带白色光晕 —— 床 / 沙发压在标签上时纸上照样读得出这间房 */
+          await reset78();
+          const L0 = docImported()
+            ? (DOC.rooms || []).find((r) => r.pos && r.label)
+            : (typeof LABELS !== 'undefined' ? LABELS : []).find((L) => L.wd && L.dp);
+          if (!L0) throw new Error('没有房间标签');
+          const p = docImported() ? L0.pos : L0.p,
+            name = docImported() ? L0.label : L0.t;
+          addItem(kiv78.id);
+          await tick();
+          const it = state.items[state.items.length - 1];
+          it.x = p[0];
+          it.y = p[1];
+          drawFurniture();
+          await tick();
+          printOpen();
+          await tick();
+          const sv = Q('#printPages .ppage.plan svg.sheet');
+          const lbl = sv
+            ? [...sv.querySelectorAll('text.roomlabel')].find((t) => t.textContent.indexOf(name) === 0)
+            : null;
+          let hit = false,
+            tops = [];
+          if (lbl) {
+            lbl.scrollIntoView({ block: 'center' });
+            await tick();
+            const r = lbl.querySelector('tspan').getBoundingClientRect();
+            for (const f of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+              const e = document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2);
+              tops.push(e ? e.tagName + '.' + (e.getAttribute('class') || '') : null);
+              if (e && (e === lbl || lbl.contains(e))) hit = true;
+            }
+          }
+          const cs = lbl ? getComputedStyle(lbl) : null;
+          const halo = !!cs && /stroke/.test(cs.paintOrder) && cs.stroke === 'rgb(255, 255, 255)';
+          const furn = sv ? sv.querySelector('#furn, .furn') : null;
+          const above = !!(lbl && furn && furn.compareDocumentPosition(lbl) & Node.DOCUMENT_POSITION_FOLLOWING);
+          printClose();
+          await tick();
+          T(
+            'pb-s28f2-adv-roomlabel-above-furniture',
+            !!lbl && hit && halo && above,
+            '标签「' +
+              name +
+              '」' +
+              (lbl ? '' : '没找到') +
+              ' · 标签中心命中标签=' +
+              hit +
+              '（' +
+              tops.join(',') +
+              '）· 白晕=' +
+              halo +
+              ' · 在家具层之后=' +
+              above
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-adv-roomlabel-above-furniture',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            printClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.8 ADV-03（P2）：暗色主题的线色不进白纸 —— 门扇 #e2ded4、窗沿 #cfe6ff、窗款式符号 #5f9fd8、门弧 #8b929b、洁具 / 台面轮廓 #aab0b8、吊柜 #e8e4dc、分区线 #d8c48a
+             在出图页里一律换成在白底上对比度 ≥ 4.5 的颜色；门扇 / 窗沿按 class 逐条量 */
+          await reset78();
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          await tick();
+          const sv = s.svg;
+          const dark = ['#e2ded4', '#cfe6ff', '#5f9fd8', '#8b929b', '#aab0b8', '#e8e4dc', '#d8c48a'];
+          const left = dark.map((c) => [c, sv.querySelectorAll('[stroke="' + c + '"]').length]).filter((x) => x[1] > 0);
+          const vsWhite = (el) => {
+            const st = el.getAttribute('stroke') || getComputedStyle(el).stroke;
+            return !st || st === 'none' ? 0 : contrast78(st, '#ffffff');
+          };
+          const leafs = [...sv.querySelectorAll('.doorLeaf')].map(vsWhite);
+          const sills = [...sv.querySelectorAll('.winSill')].map(vsWhite);
+          const nDoors = effDoors().length,
+            nWin = effWalls().filter((w) => w.t === 'g').length;
+          T(
+            'pb-s28f2-adv-sheet-ink-contrast',
+            !left.length &&
+              (nDoors === 0 || (leafs.length >= nDoors && leafs.every((c) => c >= 4.5))) &&
+              (nWin === 0 || (sills.length >= nWin && sills.every((c) => c >= 4.5))) &&
+              (nDoors > 0 || nWin > 0),
+            '残留的暗主题线色 ' +
+              (left.length ? JSON.stringify(left) : '无') +
+              ' · 门扇 ' +
+              leafs.length +
+              ' / 门 ' +
+              nDoors +
+              ' 最低对比度 ' +
+              (leafs.length ? Math.min(...leafs).toFixed(2) : '-') +
+              ' · 窗沿 ' +
+              sills.length +
+              ' / 窗 ' +
+              nWin +
+              ' 最低 ' +
+              (sills.length ? Math.min(...sills).toFixed(2) : '-')
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-sheet-ink-contrast', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.9 ADV-04（test-gap）：77.16 只用两张名字永远放得下的 KIVIK —— 把出图页的字号退回屏幕口径照样全绿。
+             加三件名字放不下的小件（目录里占地最小的三件），缩小 / 放大各导一次：PNG 逐字节相同、纸上家具名的个数三次相同 */
+          await reset78();
+          addItem(kiv78.id);
+          await tick();
+          const smalls = CATALOG.filter((c) => !isBuiltIn(c) && c.price > 0 && !c.sourcePack && c.w > 0 && c.d > 0)
+            .sort((a, b) => a.w * a.d - b.w * b.d)
+            .slice(0, 3);
+          for (const c of smalls) {
+            addItem(c.id);
+            await tick();
+          }
+          const base = state.items[state.items.length - 4];
+          state.items.slice(-3).forEach((it, i) => {
+            it.x = base.x + 4 + i * 2.5;
+            it.y = base.y + 4;
+          });
+          selOnly(null);
+          drawFurniture();
+          await tick();
+          const flN = () => {
+            const s = sheetSvgFor(curLevelId());
+            sheetRestore(selected, selGroup);
+            return s.svg.querySelectorAll('text.fl').length;
+          };
+          const hidN = () => svg.querySelectorAll('#furn text.fl.fitHide').length;
+          const vb0 = Object.assign({}, vb);
+          const zoom = (f) => {
+            const cx = vb0.x + vb0.w / 2,
+              cy = vb0.y + vb0.h / 2;
+            vb.w = vb0.w * f;
+            vb.h = vb0.h * f;
+            vb.x = cx - vb.w / 2;
+            vb.y = cy - vb.h / 2;
+            svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+            gridZoomUI();
+          };
+          const res = [];
+          for (const f of [1, 0.3, 3]) {
+            zoom(f);
+            await tick();
+            const hid = hidN();
+            const n = flN();
+            const cap = await capA78(() => Q('#btnExport').click());
+            res.push({ f, hid, n, href: cap ? cap.href : '' });
+          }
+          zoom(1);
+          await tick();
+          const same = res.every((r) => r.href && r.href === res[0].href);
+          const sameN = res.every((r) => r.n === res[0].n);
+          T(
+            'pb-s28f2-adv-png-zoom-invariant-small-items',
+            smalls.length === 3 && same && sameN && res[0].n >= 1 && res[0].n <= 4,
+            '小件 ' +
+              smalls.map((c) => c.name.split(' ')[0] + ' ' + Math.round(c.w) + '×' + Math.round(c.d)).join('，') +
+              ' · 三种缩放：屏幕上收起的名字 ' +
+              res.map((r) => r.hid).join('/') +
+              ' · 纸上家具名 ' +
+              res.map((r) => r.n).join('/') +
+              ' · PNG 逐字节相同=' +
+              same
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-png-zoom-invariant-small-items', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.10 ADV-05（P2）：有搜索词时分类组按组内最好的分数排 —— 同义词直接命中类名的组在前（搜 light 先出灯，不先出名字里碰巧带 light 的儿童沙发；搜「置物架」先出搁架） */
+          const first = (q) => cards78(q)[0] || {};
+          const l = first('light'),
+            z = first('置物架'),
+            s5 = cards78('沙发').slice(0, 5);
+          buildCatalog('');
+          T(
+            'pb-s28f2-adv-search-group-order',
+            !!l.kind &&
+              SEARCH_SYN.light.k.includes(l.kind) &&
+              !!z.kind &&
+              ['shelf', 'bookcase'].includes(z.kind) &&
+              s5.length === 5 &&
+              s5.every((c) => c.kind === 'sofa' || c.kind === 'sofaL'),
+            'light 第一张 ' +
+              (l.name || '-') +
+              '（' +
+              l.kind +
+              '）· 置物架 第一张 ' +
+              (z.name || '-') +
+              '（' +
+              z.kind +
+              '）· 沙发前 5 ' +
+              s5.map((c) => c.kind).join(',')
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-search-group-order', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.11 ADV-06（P2）：「单人沙发」「沙发椅」「休闲沙发」搜得到扶手椅（目录里有 5 把，以前这三个最常用的叫法 0 结果） */
+          const ks = ['单人沙发', '沙发椅', '休闲沙发'];
+          const got = ks.map((k) => [k, cards78(k)]);
+          buildCatalog('');
+          const ok = got.every(
+            ([, a]) => a.length > 0 && a.every((c) => ['armchair', 'tubChair', 'recliner'].includes(c.kind))
+          );
+          T(
+            'pb-s28f2-adv-armchair-synonyms',
+            ok,
+            got
+              .map(([k, a]) => k + '=' + a.length + '（' + [...new Set(a.map((c) => c.kind))].join('/') + '）')
+              .join(' · ')
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-armchair-synonyms', false, 'EXC ' + e.message);
+        }
+
+        try {
+          /* 78.12 ADV-07（P2）：「显示底图」关着时点「移动底图…」—— 先把底图显示出来再进移动（挪一个看得见的东西），而不是对着空画布改 ox / oy */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          DOC.baseImage = { data: solidPng78('#e01010'), w: 1, h: 1, mPerPx: 3, ox: 0, oy: 0, rot: 0 };
+          if (!showBaseImg) setBaseImgShown(true);
+          build2D();
+          underlayMenuUI();
+          await tick();
+          setBaseImgShown(false);
+          await tick();
+          const hid = svg.querySelectorAll('image').length === 0 && !showBaseImg;
+          setImgMove(true);
+          await tick();
+          const after = {
+            show: showBaseImg,
+            img: svg.querySelectorAll('image').length,
+            on: Q('#btnBaseImg').classList.contains('on'),
+            move: !!imgMove,
+          };
+          setImgMove(false);
+          await tick();
+          await dropPlan78();
+          T(
+            'pb-s28f2-adv-imgmove-shows-baseimg',
+            !!r1 &&
+              hid &&
+              after.show &&
+              after.img === 1 &&
+              after.on &&
+              after.move &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '先隐藏=' + hid + ' · 点「移动底图」后 ' + JSON.stringify(after)
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-imgmove-shows-baseimg', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          try {
+            setImgMove(false);
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.13 ADV-08（P2）：出图页房间面积与清单「地面用量」同一口径 —— 有范围的用房间轮廓、没范围的按标签位置的区域算（取不到再退回宽 × 深）；
+             导入 / 旧档里只有宽 × 深、没有范围的房间也给面积 */
+          await reset78();
+          const s = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          await tick();
+          const lbls = [...s.svg.querySelectorAll('text.roomlabel')].map((t) => ({
+            name: (t.querySelector('tspan') || {}).textContent || '',
+            dim: (t.querySelector('tspan.dim') || {}).textContent || '',
+          }));
+          const srcs = docImported()
+            ? (DOC.rooms || [])
+                .filter((r) => r.pos && r.label)
+                .map((r) => ({ name: r.label, p: r.pos, wd: r.wd, dp: r.dp, room: r }))
+            : (typeof LABELS !== 'undefined' ? LABELS : [])
+                .filter((L) => L.wd && L.dp)
+                .map((L) => ({ name: L.t, p: L.p, wd: L.wd, dp: L.dp }));
+          const exp = srcs.map((o) => {
+            const r = o.room && o.room.poly ? o.room : effRooms().find((q) => q.poly && ptInPoly(o.p, q.poly));
+            let a = null;
+            if (r) a = roomArea(r);
+            else {
+              try {
+                const res = roomRegionAt(o.p[0], o.p[1]);
+                if (res.region && !res.leaked) a = GEO_PTS.polyArea(res.region.poly);
+              } catch (_e) {
+                /* 退回宽 × 深 */
+              }
+            }
+            if (a == null && o.wd && o.dp) a = o.wd * o.dp;
+            return { name: o.name, area: a == null ? '' : fmtArea(a), naive: o.wd && o.dp ? fmtArea(o.wd * o.dp) : '' };
+          });
+          const miss = exp.filter((e) => {
+            const l = lbls.find((x) => x.name === e.name);
+            return !l || !e.area || !l.dim.endsWith(e.area);
+          });
+          const differs = exp.filter((e) => e.area && e.naive && e.area !== e.naive).length;
+          /* 第二半：只有宽 × 深、没有范围的房间（DXF 导入的样子） */
+          const n0 = PLAN_REG.plans.length;
+          const r1 = createBlankPlan();
+          await tick();
+          DOC.rooms = [{ id: 'r1', label: '房间 1', pos: [5, 5], wd: 20, dp: 26, src: 'user' }];
+          geoChanged();
+          await tick();
+          const s2 = sheetSvgFor(curLevelId());
+          sheetRestore(selected, selGroup);
+          const l2 = [...s2.svg.querySelectorAll('text.roomlabel')].find((t) => t.textContent.indexOf('房间 1') === 0);
+          const dim2 = l2 ? (l2.querySelector('tspan.dim') || {}).textContent || '' : '（没有标签）';
+          await dropPlan78();
+          T(
+            'pb-s28f2-adv-sheet-area-matches-usage',
+            exp.length >= 1 &&
+              !miss.length &&
+              !!r1 &&
+              dim2.endsWith(fmtArea(20 * 26)) &&
+              PLAN_REG.plans.length === n0 &&
+              PLAN_ID === plan78,
+            '标签 ' +
+              exp.length +
+              ' 个 · 口径不一的 ' +
+              (miss.length
+                ? JSON.stringify(miss.map((m) => [m.name, (lbls.find((x) => x.name === m.name) || {}).dim, m.area]))
+                : '无') +
+              ' · 区域面积≠宽×深的 ' +
+              differs +
+              ' 个 · 只有宽×深的房间：「' +
+              dim2 +
+              '」'
+          );
+        } catch (e) {
+          T(
+            'pb-s28f2-adv-sheet-area-matches-usage',
+            false,
+            'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+          );
+          try {
+            if (PLAN_ID !== plan78) await dropPlan78();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          /* 78.14 ADV-09（P2）：不经「文件 ▾」直接 ⌘P / 浏览器菜单「打印」：beforeprint 时自动建出图页（打出来的是纸、不是深色编辑界面），afterprint 收回；
+             自己从对话框点「打印」的那次 afterprint 不关对话框（接着还能导出 PNG） */
+          await reset78();
+          const closed0 = getComputedStyle(Q('#printModal')).display === 'none';
+          window.dispatchEvent(new Event('beforeprint'));
+          await tick();
+          const open1 =
+            getComputedStyle(Q('#printModal')).display === 'flex' &&
+            document.body.classList.contains('printing') &&
+            document.querySelectorAll('#printPages .ppage.plan').length >= 1;
+          window.dispatchEvent(new Event('afterprint'));
+          await tick();
+          const closed1 =
+            getComputedStyle(Q('#printModal')).display === 'none' && !document.body.classList.contains('printing');
+          printOpen();
+          await tick();
+          window.dispatchEvent(new Event('beforeprint'));
+          await tick();
+          window.dispatchEvent(new Event('afterprint'));
+          await tick();
+          const still =
+            getComputedStyle(Q('#printModal')).display === 'flex' && document.body.classList.contains('printing');
+          printClose();
+          await tick();
+          T(
+            'pb-s28f2-adv-beforeprint-opens-sheet',
+            closed0 && open1 && closed1 && still,
+            '起初关着=' +
+              closed0 +
+              ' · beforeprint 后开着且有纸=' +
+              open1 +
+              ' · afterprint 后收回=' +
+              closed1 +
+              ' · 自己打开的那次 afterprint 不关=' +
+              still
+          );
+        } catch (e) {
+          T('pb-s28f2-adv-beforeprint-opens-sheet', false, 'EXC ' + e.message);
+          try {
+            printClose();
+          } catch (_e) {
+            /* 收尾失败不影响结果 */
+          }
+        }
+
+        try {
+          if (catSwap) swapEnd();
+          if (wallEdit.on) setWallEdit(false);
+          if (curNow() !== 'usd') setCurrency('usd');
+          state.unit = 'cm';
+          if (PLAN_ID !== plan78) switchPlan(plan78, true);
+          DOC.rooms = keepRooms78;
+          if (keepKit78 === undefined) delete DOC.kitchenLook;
+          else DOC.kitchenLook = keepKit78;
+          LAY = LAYOUTS.normalizeLayouts(LAYOUTS.serializeLayouts(keepLay78) || undefined);
+          state.items = keepItems78;
+          state.customCat = keepCat78;
+          resetUndoRings();
+          undoRing.push(...keepRing78);
+          redoRing.push(...keepRedo78);
           selOnly(null);
           buildCatalog('');
           geoChanged();

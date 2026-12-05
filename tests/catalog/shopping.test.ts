@@ -292,10 +292,12 @@ describe('S27d 装修用量：纯文本 / CSV 带上这一节，不进合计', (
       '【二层】',
       '· 涂料 · 雾蓝 — 约 8 L（2 遍 · 38.1 m²；二层北）',
     ]);
+    /* S28f-2 复核第 1 轮 QA-04：单层 = 行上没有层名（装修行的 level 只在多层户型里才有值）；
+       多层户型里只有一层有用量时照样写层头，见 shopping-s28f2.test */
     const one = shoppingText(buildShoppingList([buy()]), {
       title: 'T',
       money: (v) => '$' + v,
-      deco: decoLv.filter((d) => d.level === '一层'),
+      deco: decoLv.filter((d) => d.level === '一层').map((d) => ({ ...d, level: '' })),
     }).split('\n');
     expect(one.some((l) => l.startsWith('【'))).toBe(false);
   });
