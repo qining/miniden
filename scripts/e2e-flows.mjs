@@ -2581,7 +2581,7 @@ export const FLOWS = [
         await t.click(await t.planPoint(X + a, Y + b));
       await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
       const c0 = await t.eval(`Object.assign(${st}, {plan:PLAN_ID})`);
-      await t.key('2', 'Digit2', 50);
+      await t.click('#btnDoll'); // S28g（S28-33）起画墙链上有点时数字归「键入长度」（按 2 不再切视图），改成真点顶栏「3D 俯瞰」
       await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
       await t.key('z', 'KeyZ', 90, 4); // ⌘（Meta）
       await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '俯瞰里 ⌘Z 撤掉一个点');
@@ -2641,7 +2641,7 @@ export const FLOWS = [
       ])
         await t.click(await t.planPoint(X + a, Y + b));
       await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
-      await t.key('2', 'Digit2', 50);
+      await t.click('#btnDoll'); // S28g：画墙链上有点时按 2 = 键入长度，不切视图 → 真点顶栏「3D 俯瞰」
       await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
       await t.key('Escape', 'Escape', 27);
       await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '俯瞰里 Esc 收口');
@@ -2833,7 +2833,7 @@ export const FLOWS = [
       ])
         await altClick(X + a, Y + b);
       await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '链上 3 个点');
-      await t.key('2', 'Digit2', 50);
+      await t.click('#btnDoll'); // S28g：画墙链上有点时按 2 = 键入长度，不切视图 → 真点顶栏「3D 俯瞰」
       await t.waitFor(`state.view==='doll'`, 8000, '进俯瞰');
       await t.key('Backspace', 'Backspace', 8);
       await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '俯瞰里 Backspace 撤掉一个点').catch(() => false); // 等不到也接着往下断言（读数里写清楚）
@@ -7133,6 +7133,296 @@ export const FLOWS = [
           Math.abs(after2[0] - moved2[0]) < 1e-6 &&
           Math.abs(after2[1] - moved2[1]) < 1e-6,
         `↓ ×2 + Esc 挪到 ${JSON.stringify(moved2.slice(0, 2))} ft（已退出=${moved2[2]}）→ 50ms 内真刷新后 ${JSON.stringify(after2.slice(0, 2))}`
+      );
+    },
+  },
+  {
+    name: 's28g-rooms-auto',
+    title:
+      'S28g · S29-11 墙围合即成房间 + S28-33 键入长度（真实键鼠）：空白户型真鼠标点 16×12 ft 四个角再点回起点 = 收口 → 自动成「房间 1」且面积 = 净宽 × 净深 → 两点 + 真回车画一道隔墙 → 「房间 1 / 房间 2」、applyScheme(nordic).rooms=2 → 真 ⌘Z 一步墙和房间一起消失、真 ⌘⇧Z 回来 → 画墙时真打 4 0 0 回车 = 沿光标方向落下 400cm；真按 3 不切视图、真 Esc 只清数字',
+    run: async (t) => {
+      await t.step('新建空白户型 → 改户型 → 画墙');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '切到空白户型');
+      await t.eval(`(()=>{ state.unit='cm'; })()`);
+      const cv = await t.eval(
+        `(()=>{const P=floorPts();let x1=1e9,y1=1e9;for(const q of P){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);}return {x1,y1};})()`
+      );
+      const X = cv.x1 + 2,
+        Y = cv.y1 + 2;
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进入编辑');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await t.waitFor(`wallEdit.tool==='wall'`, 5000, 'tool=wall');
+      const st = `({w:effWalls().filter(s=>s._src==='u').length, r:effRooms().map(r=>[r.label, +(roomArea(r)*0.092903).toFixed(3)]), u:undoRing.length, n:wallEdit.drawPts.length, view:state.view, typed:wallEdit.typed||''})`;
+      const a0 = await t.eval(st);
+
+      await t.step('真鼠标点 16×12 的四个角，再点回起点 = 收口 → 自动成「房间 1」');
+      for (const [a, b] of [
+        [0, 0],
+        [16, 0],
+        [16, 12],
+        [0, 12],
+        [0, 0],
+      ])
+        await t.click(await t.planPoint(X + a, Y + b));
+      await t.waitFor(
+        `wallEdit.drawPts.length===0 && effWalls().filter(s=>s._src==='u').length===4`,
+        6000,
+        '收口成 4 段墙'
+      );
+      const a1 = await t.eval(st);
+      const th = await t.eval(`(effWalls().filter(s=>s._src==='u')[0].wd||6.5)/S`); // 画出来的墙厚（ft）
+      const want1 = (16 - th) * (12 - th) * 0.092903;
+      t.assert(
+        's28g-closed-walls-make-room',
+        a1.w === 4 &&
+          a1.r.length === 1 &&
+          a1.r[0][0] === '房间 1' &&
+          Math.abs(a1.r[0][1] - want1) < 0.1 &&
+          a1.u === a0.u + 1,
+        `墙 ${a1.w} · 房间 ${JSON.stringify(a1.r)}（净面积要 ${want1.toFixed(2)} m²）· 撤销环 +${a1.u - a0.u}`
+      );
+      await t.shot('s28g-room-auto');
+
+      await t.step('两点 + 真回车画隔墙 → 房间 1 / 房间 2；applyScheme(nordic).rooms=2');
+      await t.click(await t.planPoint(X + 8, Y));
+      await t.click(await t.planPoint(X + 8, Y + 12));
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`effWalls().filter(s=>s._src==='u').length===5`, 6000, '隔墙加上');
+      const a2 = await t.eval(st);
+      const dry = await t.eval(`applyScheme('nordic','all','fill',true)`);
+      const each = (8 - th) * (12 - th) * 0.092903;
+      t.assert(
+        's28g-partition-second-room',
+        a2.w === 5 &&
+          a2.r.length === 2 &&
+          a2.r
+            .map((x) => x[0])
+            .sort()
+            .join('/') === '房间 1/房间 2' &&
+          a2.r.every((x) => Math.abs(x[1] - each) < 0.1) &&
+          dry.rooms === 2 &&
+          a2.u === a1.u + 1,
+        `墙 ${a2.w} · 房间 ${JSON.stringify(a2.r)}（各要 ${each.toFixed(2)} m²）· applyScheme(nordic).rooms=${dry.rooms} · 撤销环 +${a2.u - a1.u}`
+      );
+      await t.shot('s28g-two-rooms');
+
+      await t.step('真 ⌘Z 一步：隔墙和「房间 2」一起消失 → 真 ⌘⇧Z 回来');
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`effWalls().filter(s=>s._src==='u').length===4`, 6000, '撤掉隔墙');
+      const a3 = await t.eval(st);
+      await t.key('Z', 'KeyZ', 90, 12);
+      await t.waitFor(`effWalls().filter(s=>s._src==='u').length===5`, 6000, '重做');
+      const a4 = await t.eval(st);
+      t.assert(
+        's28g-undo-wall-and-room-together',
+        a3.w === 4 && a3.r.length === 1 && Math.abs(a3.r[0][1] - want1) < 0.1 && a4.w === 5 && a4.r.length === 2,
+        `⌘Z：墙 ${a3.w} 房间 ${JSON.stringify(a3.r)} · ⌘⇧Z：墙 ${a4.w} 房间 ${a4.r.length}`
+      );
+
+      await t.step('画墙：点起点，光标往右，真打 4 0 0 回车 = 400cm；真按 3 视图不变；真 Esc 只清数字；回车收口');
+      const sx = X + 1,
+        sy = Y + 13.2;
+      await t.click(await t.planPoint(sx, sy));
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '起点');
+      const hp = await t.planPoint(sx + 6, sy + 0.2);
+      await t.mouse('mouseMoved', hp.x, hp.y);
+      for (const [k, c, v] of [
+        ['4', 'Digit4', 52],
+        ['0', 'Digit0', 48],
+        ['0', 'Digit0', 48],
+      ])
+        await t.key(k, c, v);
+      const b0 = await t.eval(st);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '回车落下一点');
+      const seg = await t.eval(
+        `(()=>{const p=wallEdit.drawPts; return [Math.hypot(p[1][0]-p[0][0], p[1][1]-p[0][1])*30.48, Math.abs(p[1][1]-p[0][1])];})()`
+      );
+      await t.key('3', 'Digit3', 51);
+      const b1 = await t.eval(st);
+      await t.key('Escape', 'Escape', 27);
+      const b2 = await t.eval(st);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '收口');
+      const last = await t.eval(
+        `(()=>{const ws=effWalls().filter(s=>s._src==='u'), s=ws[ws.length-1]; return Math.hypot(s.x2-s.x1, s.y2-s.y1)*30.48;})()`
+      );
+      t.assert(
+        's28g-typed-length-no-view-switch',
+        b0.typed === '400' &&
+          Math.abs(seg[0] - 400) <= 0.5 &&
+          seg[1] < 1e-6 &&
+          b1.view === '2d' &&
+          b1.typed === '3' &&
+          b1.n === 2 &&
+          b2.typed === '' &&
+          b2.n === 2 &&
+          Math.abs(last - 400) <= 0.5,
+        `打「${b0.typed}」回车 → 一段 ${seg[0].toFixed(2)} cm（水平）· 真按 3：视图 ${b1.view}、数字「${b1.typed}」· Esc 后数字「${b2.typed}」链 ${b2.n} 点 · 收口后墙长 ${last.toFixed(2)} cm`
+      );
+      await t.shot('s28g-typed-length');
+    },
+  },
+  {
+    name: 's28g-baseimg-manage',
+    title:
+      'S28g · S28-23 / S29-12 底图管理（真实键鼠）：真选一张照片 → 标定框真点两点、单位英尺真打 20\'0" = 6.096 m；换成米真打 610 → 读数标红、提示「你是不是填的 cm」、一键按 6.10 m → 导入 → 空状态卡「照着底图描外墙」且不盖画布中心、有比例尺 → 改户型 → 底图 ▾ 真点透明度滑块（一步撤销）、真点「画墙时吸附图上的墙线」= #trace 只在改户型里 → 真点「删除底图…」两下、真 ⌘Z 回来 → 真刷新：透明度与底图都还在',
+    run: async (t) => {
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const dir = t.tmpPack('s28g-baseimg-dir.json', {})[0].replace(/\/[^/]+$/, '');
+      const img = new PNG({ width: 300, height: 200 });
+      for (let i = 0; i < img.data.length; i += 4) {
+        const x = (i / 4) % 300,
+          y = Math.floor(i / 4 / 300);
+        const edge = x < 12 || x >= 288 || y < 12 || y >= 188;
+        img.data[i] = edge ? 20 : 235;
+        img.data[i + 1] = edge ? 20 : 235;
+        img.data[i + 2] = edge ? 20 : 235;
+        img.data[i + 3] = 255;
+      }
+      const imgPath = dir + '/s28g-plan.png';
+      fs.writeFileSync(imgPath, PNG.sync.write(img));
+
+      await t.step('文件 ▾ → 真选一张照片 → 标定：真点图上两点、英尺单位真打 20\'0"');
+      await ensureProTools(t);
+      await t.setFiles('#fileImg', [imgPath]);
+      await t.waitFor(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`, 8000, '底图对话框打开');
+      const pr = await t.rectOf('#imgPrev');
+      const cw = await t.eval(`document.querySelector('#imgPrev').getBoundingClientRect().width`);
+      await t.click({ x: pr.x - cw * 0.3, y: pr.y });
+      await t.click({ x: pr.x + cw * 0.3, y: pr.y });
+      await t.waitFor(`_imgPending && _imgPending.pts.length===2`, 5000, '两个标定点');
+      await t.eval(
+        `(()=>{const u=document.querySelector('#imgDistU'); u.value='ftin'; u.dispatchEvent(new Event('change'));})()`
+      );
+      await t.type('#imgDist', '20\'0"');
+      const c1 = await t.eval(
+        `({m:imgDistMeters(), lbl:document.querySelector('#imgScaleLbl').textContent, bad:document.querySelector('#imgScaleLbl').classList.contains('bad'), warn:getComputedStyle(document.querySelector('#imgDistWarn')).display})`
+      );
+      t.assert(
+        's28g-calib-ftin-parsed',
+        Math.abs(c1.m - 6.096) < 1e-9 && !c1.bad && c1.warn === 'none' && /整图 ≈/.test(c1.lbl),
+        `真打 20'0" → ${c1.m} m · 读数「${c1.lbl}」标红=${c1.bad} · 警示=${c1.warn}`
+      );
+
+      await t.step('单位换成米、真打 610 → 读数标红 + 「你是不是填的 cm」+ 一键按 6.10 m');
+      await t.eval(
+        `(()=>{const u=document.querySelector('#imgDistU'); u.value='m'; u.dispatchEvent(new Event('change'));})()`
+      );
+      await t.type('#imgDist', '610');
+      const c2 = await t.eval(
+        `({bad:document.querySelector('#imgScaleLbl').classList.contains('bad'), warn:getComputedStyle(document.querySelector('#imgDistWarn')).display, txt:document.querySelector('#imgDistWarn .t').textContent, btn:document.querySelector('#imgDistFix').textContent})`
+      );
+      await t.shot('s28g-calib-610-warn');
+      await t.click('#imgDistFix');
+      const c3 = await t.eval(
+        `({v:document.querySelector('#imgDist').value, u:document.querySelector('#imgDistU').value, m:imgDistMeters(), warn:getComputedStyle(document.querySelector('#imgDistWarn')).display})`
+      );
+      t.assert(
+        's28g-calib-cm-mistake-one-click',
+        c2.bad &&
+          c2.warn !== 'none' &&
+          /cm/.test(c2.txt) &&
+          /6\.10 m/.test(c2.btn) &&
+          c3.v === '6.10' &&
+          c3.u === 'm' &&
+          Math.abs(c3.m - 6.1) < 1e-9 &&
+          c3.warn === 'none',
+        `610 → 标红=${c2.bad} 提示「${c2.txt.slice(0, 40)}…」按钮「${c2.btn}」→ 一键后框「${c3.v}」单位 ${c3.u} = ${c3.m} m，警示 ${c3.warn}`
+      );
+
+      await t.step('导入 → 空状态卡「照着底图描外墙」不盖画布中心；画布角上有比例尺');
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage && showBaseImg`, 8000, '底图户型建好');
+      const e1 = await t.eval(
+        `(()=>{const c=document.querySelector('#emptyCard'), r=c.getBoundingClientRect(), s=document.querySelector('#svg2d').getBoundingClientRect(), cx=s.left+s.width/2, cy=s.top+s.height/2;
+          return {disp:getComputedStyle(c).display, title:document.querySelector('#ecTitle').textContent, btn:document.querySelector('#ecDraw').textContent, inside: r.left<=cx&&cx<=r.right&&r.top<=cy&&cy<=r.bottom, w:r.width, sb:!!document.querySelector('#scaleBar'), grid:!!document.querySelector('#bgGrid'), mpp:+DOC.baseImage.mPerPx.toFixed(5)};})()`
+      );
+      t.assert(
+        's28g-emptycard-trace-wording',
+        e1.disp === 'flex' &&
+          e1.title === '照着底图描外墙' &&
+          e1.btn === '开始描墙' &&
+          !e1.inside &&
+          e1.w >= 8 &&
+          e1.sb &&
+          !e1.grid,
+        `卡「${e1.title}」按钮「${e1.btn}」· 盖住画布中心=${e1.inside} · 比例尺=${e1.sb} 网格=${e1.grid} · mPerPx ${e1.mpp}`
+      );
+      await t.shot('s28g-after-import');
+
+      await t.step('改户型 → 底图 ▾ 真点透明度滑块中点 → 底图变 55%、一步撤销');
+      await t.click('#ecDraw');
+      await t.waitFor(`wallEdit.on && wallEdit.tool==='wall'`, 5000, '开始描墙');
+      const u0 = await t.eval(`undoRing.length`);
+      await t.click('#baseImgOp');
+      const o1 = await t.eval(
+        `(()=>{const im=document.querySelector('#svg2d image[href^="data:image"]'); return {op:im && im.getAttribute('opacity'), doc:DOC.baseImage.opacity, u:undoRing.length, lbl:document.querySelector('#baseImgOpV').textContent};})()`
+      );
+      t.assert(
+        's28g-opacity-slider',
+        o1.op === '0.55' && o1.doc === 0.55 && o1.u === u0 + 1 && o1.lbl === '55%',
+        `真点滑块中点：图上 opacity=${o1.op} · 文档 ${o1.doc} · 读数「${o1.lbl}」· 撤销环 ${u0}→${o1.u}`
+      );
+      await t.shot('s28g-opacity-55');
+
+      await t.step('底图 ▾ 真点「画墙时吸附图上的墙线」→ #trace 只在改户型里：回摆家具就没有');
+      /* 导入时「画墙时吸附图上的墙线」缺省勾着 → 特征线在导入那一步就提好并开着（showTrace=true）；只在没开着时才真点一下菜单项 */
+      const trWasOn = await t.eval(`showTrace===true`);
+      if (!trWasOn) await t.click('#btnTrace');
+      const trOk = await t
+        .waitFor(`showTrace===true`, 15000, '特征线提好')
+        .then(() => true)
+        .catch(() => false);
+      const trInfo = await t.eval(
+        `({st:showTrace, cache:!!_traceCache, head:(DOC.baseImage&&DOC.baseImage.data||'').slice(0,22), w:DOC.baseImage&&DOC.baseImage.w, on:document.querySelector('#btnTrace').classList.contains('on'), toast:(document.querySelector('#toast')||{}).textContent||''})`
+      );
+      const tr1 = await t.eval(`!!document.querySelector('#svg2d #trace')`);
+      await t.click('#btnWallEdit');
+      await t.waitFor(`!wallEdit.on`, 5000, '回摆家具');
+      const tr2 = await t.eval(`!!document.querySelector('#svg2d #trace')`);
+      const exp = await t.eval(
+        `(()=>{const c=export2DClone(); return {trace:!!c.querySelector('#trace'), img:!!c.querySelector('image[href^="data:image"]')};})()`
+      );
+      t.assert(
+        's28g-trace-only-in-build',
+        trOk && tr1 && !tr2 && !exp.trace && exp.img,
+        `导入时已提好=${trWasOn} 特征线开着=${trOk}（${JSON.stringify(trInfo)}）· 改户型里 #trace=${tr1} · 摆家具里 #trace=${tr2} · 导出克隆 #trace=${exp.trace} 底图=${exp.img}`
+      );
+
+      await t.step('改户型 → 底图 ▾ 真点「删除底图…」两下 → 底图没了 → 真 ⌘Z 回来 → 真刷新：透明度 55% 和底图都在');
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进改户型');
+      await t.click('#btnImgDel');
+      const d1 = await t.eval(
+        `({armed:/再点一次/.test(document.querySelector('#btnImgDel').textContent), has:!!DOC.baseImage})`
+      );
+      await t.click('#btnImgDel');
+      await t.waitFor(`!DOC.baseImage`, 5000, '底图删掉');
+      const d2 = await t.eval(
+        `({has:!!DOC.baseImage, img:!!document.querySelector('#svg2d image[href^="data:image"]'), u:undoRing.length})`
+      );
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`!!DOC.baseImage`, 5000, '⌘Z 底图回来');
+      const d3 = await t.eval(`({has:!!DOC.baseImage, op:DOC.baseImage && DOC.baseImage.opacity})`);
+      t.assert(
+        's28g-delete-baseimg-two-step-undo',
+        d1.armed && d1.has && !d2.has && !d2.img && d3.has && d3.op === 0.55,
+        `第一下只亮确认=${d1.armed} · 第二下删掉=${!d2.has}（图上 image=${d2.img}）· ⌘Z 回来=${d3.has}（透明度 ${d3.op}）`
+      );
+      await t.reload();
+      await t.waitFor(`typeof DOC!=='undefined' && DOC && !!DOC.baseImage`, 15000, '刷新后底图在');
+      const r1 = await t.eval(
+        `({op:DOC.baseImage.opacity, shown:!!document.querySelector('#svg2d image[href^="data:image"]'), attr:(document.querySelector('#svg2d image[href^="data:image"]')||{getAttribute(){return null}}).getAttribute('opacity'), valid:SCHEMA.Project.validate(DOC).length})`
+      );
+      t.assert(
+        's28g-opacity-survives-reload',
+        r1.op === 0.55 && r1.shown && r1.attr === '0.55' && r1.valid === 0,
+        `刷新后 opacity=${r1.op} · 图上 ${r1.attr} · validate 错 ${r1.valid}`
       );
     },
   },

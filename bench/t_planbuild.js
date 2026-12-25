@@ -1732,10 +1732,11 @@ async function runPBTest() {
             'wMsg=' + Math.round(mr.width) + 'x' + Math.round(mr.height) + ' hint=' + getComputedStyle(hint).display
           );
         }
-        // 改这段：+2ft，起点必须不动（等价于拖终点）
+        // 改这段：+2ft，起点必须不动（等价于拖终点）。S28g（S28-32）起固定哪一头可选（缺省固定离点击处远的那一头）：这里显式选「固定起点」
         const live = selWallSeg();
         const x1b = live.x1,
           y1b = live.y1;
+        Q('#wLenFixSeg button[data-fix="0"]').click();
         const target = L0 + 2;
         Q('#wLen').value = String(Math.round(target * 30.48));
         Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
@@ -21603,6 +21604,7 @@ async function runPBTest() {
           runTopH: { pick: selK('run', run67), vals: [300, -90, 0] },
           wThick: { pick: selW(wR67.id), vals: [0, -5, 99999, 'x'] },
           wLen: { pick: selW(wR67.id), vals: [0, -3, 'x'], how: 'enter' },
+          wRunLen: { pick: selW(wR67.id), vals: [0, -3, 'x', 99999999], how: 'enter' }, // S28g：整面墙的长度（applyRunLenEdit：正数、5cm–50m）
           imgDist: '不写文档：底图标定的已知距离（只在确认框里用，<= 0 拒收）',
           catW: '不写文档：目录包条目编辑（自定义目录走 sanitizeCustomEntry）',
           catD: '不写文档：同上',
@@ -33261,9 +33263,1253 @@ async function runPBTest() {
           /* 收尾失败不影响结果 */
         }
       }
-
-      I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');
     }
+
+    /* ===== 第 82 节 · S28g 改户型基本功 + 导入底图管理 + 墙围合即成房间（research/17 §3.9 · research/18 §3.9）=====
+       每个小节自己 try / catch；坐标全部从空白户型的占位画布派生（plan-independent）。 */
+    {
+      const plans82 = PLAN_REG.plans.length;
+      const made82 = [];
+      const newBlank82 = async () => {
+        await enterEdit();
+        Q('#btnPlanNew').click();
+        await tick();
+        made82.push(PLAN_ID);
+        const fp = floorPts();
+        return {
+          id: PLAN_ID,
+          X0:
+            Math.min.apply(
+              null,
+              fp.map((p) => p[0])
+            ) + 2,
+          Y0:
+            Math.min.apply(
+              null,
+              fp.map((p) => p[1])
+            ) + 2,
+        };
+      };
+      const uWalls = () => effWalls().filter((s) => s._src === 'u');
+      const segLen = (s) => Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+      const near = (a, b, tol) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= (tol == null ? 0.0328 : tol); // 1cm
+      const cornersClosed = (segs) => {
+        // 每段的每个端点都有另一段的端点与它重合（≤ 1cm）
+        return segs.every((s) =>
+          [
+            [s.x1, s.y1],
+            [s.x2, s.y2],
+          ].every((P) => segs.some((o) => o !== s && (near(P, [o.x1, o.y1]) || near(P, [o.x2, o.y2]))))
+        );
+      };
+      const m2 = (ft2) => ft2 * 0.092903;
+      const msg82 = () => (Q('#wMsg') || {}).textContent || '';
+      const hoverAt = async (fx, fy) => {
+        const [x, y] = SPT(fx, fy);
+        fire('pointermove', x, y, { buttons: 0 });
+        await tick();
+      };
+      state.unit = 'cm';
+
+      /* 82.1 S29-11：空白户型真实点击画 16×12 ft 闭合矩形（点回起点收口）→ 1 间「房间 1」，面积 = 净宽 × 净深（±0.1 m²） */
+      let P1 = null,
+        W = 16,
+        D = 12,
+        t82 = NaN;
+      try {
+        P1 = await newBlank82();
+        await setTool('wall');
+        Q('#wThick').value = '9';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        const w0 = uWalls().length,
+          r0 = effRooms().length,
+          u0 = undoRing.length;
+        for (const [a, b] of [
+          [0, 0],
+          [W, 0],
+          [W, D],
+          [0, D],
+        ])
+          await tap(P1.X0 + a, P1.Y0 + b);
+        await tap(P1.X0, P1.Y0); // 点回起点 = 收口
+        await tick();
+        const ws = uWalls(),
+          rs = effRooms();
+        t82 = pbDrawnThick(ws[0]);
+        const want = m2((W - t82) * (D - t82));
+        const got = rs.length ? m2(roomArea(rs[0])) : NaN;
+        T(
+          'pb-s28g-walls-close-makes-room',
+          ws.length === w0 + 4 &&
+            rs.length === r0 + 1 &&
+            rs[0].label === '房间 1' &&
+            Math.abs(got - want) < 0.1 &&
+            undoRing.length === u0 + 1 &&
+            /房间 1/.test(msg82()),
+          '墙 ' +
+            w0 +
+            '→' +
+            ws.length +
+            ' · 房间 ' +
+            r0 +
+            '→' +
+            rs.length +
+            '「' +
+            (rs[0] || {}).label +
+            '」' +
+            ' · 面积 ' +
+            got.toFixed(2) +
+            ' m²（净 ' +
+            want.toFixed(2) +
+            '）· 撤销环 +' +
+            (undoRing.length - u0) +
+            ' · 提示「' +
+            msg82().slice(0, 40) +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s28g-walls-close-makes-room', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.2 S29-11：加一道隔墙（两点 + 回车）→ 2 间「房间 1 / 房间 2」，面积各 = (8 − t)(12 − t)；applyScheme('nordic','all','fill',true).rooms === 2；一步撤销墙和房间一起消失、重做回来 */
+      try {
+        const r1 = effRooms().length,
+          w1 = uWalls().length,
+          u1 = undoRing.length;
+        await tap(P1.X0 + 8, P1.Y0);
+        await tap(P1.X0 + 8, P1.Y0 + D);
+        key('Enter');
+        await tick();
+        const rs = effRooms(),
+          names = rs.map((r) => r.label).sort(),
+          each = m2((8 - t82) * (D - t82));
+        const areasOk = rs.length === 2 && rs.every((r) => Math.abs(m2(roomArea(r)) - each) < 0.1);
+        const dry = applyScheme('nordic', 'all', 'fill', true);
+        T(
+          'pb-s28g-partition-makes-second-room',
+          uWalls().length === w1 + 1 &&
+            rs.length === r1 + 1 &&
+            names.join('/') === '房间 1/房间 2' &&
+            areasOk &&
+            dry.rooms === 2 &&
+            undoRing.length === u1 + 1,
+          '墙 ' +
+            w1 +
+            '→' +
+            uWalls().length +
+            ' · 房间 ' +
+            names.join(' / ') +
+            ' · 面积 ' +
+            rs.map((r) => m2(roomArea(r)).toFixed(2)).join(' / ') +
+            ' m²（各要 ' +
+            each.toFixed(2) +
+            '）· applyScheme(nordic).rooms=' +
+            dry.rooms +
+            ' · 撤销环 +' +
+            (undoRing.length - u1)
+        );
+        undoKey();
+        await tick();
+        const afterUndo = {
+          w: uWalls().length,
+          r: effRooms().length,
+          big: effRooms().length ? m2(roomArea(effRooms()[0])) : NaN,
+        };
+        redoKey();
+        await tick();
+        T(
+          'pb-s28g-undo-removes-wall-and-room-together',
+          afterUndo.w === w1 &&
+            afterUndo.r === 1 &&
+            Math.abs(afterUndo.big - m2((W - t82) * (D - t82))) < 0.1 &&
+            uWalls().length === w1 + 1 &&
+            effRooms().length === 2,
+          '撤销：墙 ' +
+            afterUndo.w +
+            ' · 房间 ' +
+            afterUndo.r +
+            '（面积 ' +
+            afterUndo.big.toFixed(2) +
+            ' m² = 整间）· 重做：墙 ' +
+            uWalls().length +
+            ' · 房间 ' +
+            effRooms().length
+        );
+      } catch (e) {
+        T('pb-s28g-partition-makes-second-room', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.3 S28-33：画墙时键入 400 回车 = 沿光标方向落下 400cm 的一段（≤ 0.5cm）；画线中按 3 不切视图；Esc 先清数字；墙厚换工具不重置 */
+      try {
+        await setTool('wall');
+        const sx = P1.X0 + 1,
+          sy = P1.Y0 + D + 1.2; // 矩形下面那一条空地
+        await tap(sx, sy);
+        await hoverAt(sx + 5, sy + 0.3); // 光标在右边（略带一点斜：方向要吸到 0°）
+        for (const k of ['4', '0', '0']) key(k);
+        await tick();
+        const typed = wallEdit.typed;
+        key('Enter');
+        await tick();
+        const pts = wallEdit.drawPts.map((p) => p.slice());
+        const L = pts.length === 2 ? Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) * 30.48 : NaN;
+        key('3');
+        await tick();
+        const viewAfter3 = state.view,
+          typedAfter3 = wallEdit.typed;
+        key('Escape');
+        await tick();
+        const typedAfterEsc = wallEdit.typed,
+          nAfterEsc = wallEdit.drawPts.length;
+        key('Enter');
+        await tick(); // 收口这一段
+        const last = uWalls()[uWalls().length - 1];
+        T(
+          'pb-s28g-typed-length-and-no-view-switch',
+          typed === '400' &&
+            pts.length === 2 &&
+            Math.abs(L - 400) <= 0.5 &&
+            Math.abs(pts[1][1] - pts[0][1]) < 1e-6 &&
+            viewAfter3 === '2d' &&
+            typedAfter3 === '3' &&
+            typedAfterEsc === '' &&
+            nAfterEsc === 2 &&
+            wallEdit.drawPts.length === 0 &&
+            !!last &&
+            Math.abs(segLen(last) * 30.48 - 400) <= 0.5,
+          '键入「' +
+            typed +
+            '」回车 → 第二点离起点 ' +
+            L.toFixed(2) +
+            ' cm（水平 ' +
+            (pts.length === 2 ? Math.abs(pts[1][1] - pts[0][1]).toFixed(4) : '?') +
+            '）· 按 3：视图 ' +
+            viewAfter3 +
+            '、数字「' +
+            typedAfter3 +
+            '」· Esc 后数字「' +
+            typedAfterEsc +
+            '」链 ' +
+            nAfterEsc +
+            ' 点 · 回车后墙长 ' +
+            (last ? (segLen(last) * 30.48).toFixed(2) : '?') +
+            ' cm'
+        );
+        Q('#wThick').value = '20';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        await setTool('select');
+        await setTool('wall');
+        T(
+          'pb-s28g-thickness-sticks-across-tools',
+          Q('#wThick').value === '20',
+          '切到选择再回画墙：#wThick=' + Q('#wThick').value + '（要 20）'
+        );
+        Q('#wThick').value = '9';
+        Q('#wThick').dispatchEvent(new Event('change'));
+      } catch (e) {
+        T(
+          'pb-s28g-typed-length-and-no-view-switch',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
+      }
+
+      /* 82.4 S28-33 画房间：新空白户型，点一角 → 键入 400 Tab 300 回车 = 4 段墙、房间 12.0 m²（±0.1，室内净尺寸）；再贴着它画第二间（点在它的右墙上）= 只加 3 段（共线的边不出双墙） */
+      let P2 = null;
+      try {
+        P2 = await newBlank82();
+        await setTool('rect');
+        Q('#wThick').value = '9';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        const w0 = uWalls().length,
+          r0 = effRooms().length;
+        await tap(P2.X0, P2.Y0);
+        await hoverAt(P2.X0 + 3, P2.Y0 + 3);
+        for (const k of ['4', '0', '0']) key(k);
+        key('Tab');
+        for (const k of ['3', '0', '0']) key(k);
+        await tick();
+        const typed = wallEdit.rectW + '×' + wallEdit.rectD;
+        key('Enter');
+        await tick();
+        const rs = effRooms(),
+          rA = rs[rs.length - 1];
+        const areaA = rA ? m2(roomArea(rA)) : NaN;
+        T(
+          'pb-s28g-rect-room-typed-size',
+          typed === '400×300' &&
+            uWalls().length === w0 + 4 &&
+            rs.length === r0 + 1 &&
+            Math.abs(areaA - 12.0) < 0.1 &&
+            wallEdit.sel &&
+            wallEdit.sel.kind === 'room' &&
+            wallEdit.sel.id === rA.id,
+          '键入 ' +
+            typed +
+            ' → 墙 ' +
+            w0 +
+            '→' +
+            uWalls().length +
+            ' · 房间 ' +
+            r0 +
+            '→' +
+            rs.length +
+            ' · 面积 ' +
+            areaA.toFixed(2) +
+            ' m²（要 12.0）· 选中=' +
+            JSON.stringify(wallEdit.sel)
+        );
+        // 第二间：第一下点在 A 的右墙中心线上（吸附），第二下在右下方
+        const vert = uWalls().filter((s) => Math.abs(s.x1 - s.x2) < 0.05);
+        const right = vert.reduce((b, s) => (s.x1 > b.x1 ? s : b), vert[0]);
+        const cx = (right.x1 + right.x2) / 2,
+          ytop = Math.min(right.y1, right.y2);
+        const w1 = uWalls().length,
+          r1 = effRooms().length;
+        await setTool('rect');
+        await tap(cx, ytop + 1);
+        await hoverAt(cx + 5, ytop + 6);
+        await tap(cx + 5, ytop + 6);
+        await tick();
+        const rB = effRooms()[effRooms().length - 1];
+        T(
+          'pb-s28g-rect-room-shares-existing-wall',
+          uWalls().length === w1 + 3 &&
+            effRooms().length === r1 + 1 &&
+            !!rB &&
+            rB.label !== rA.label &&
+            uWalls().filter((s) => Math.abs((s.x1 + s.x2) / 2 - cx) < 0.05 && Math.abs(s.x1 - s.x2) < 0.05).length ===
+              1,
+          '贴着右墙画第二间：墙 ' +
+            w1 +
+            '→' +
+            uWalls().length +
+            '（要 +3）· 房间 ' +
+            r1 +
+            '→' +
+            effRooms().length +
+            '「' +
+            (rB || {}).label +
+            '」· x=' +
+            cx.toFixed(2) +
+            ' 上的竖墙 ' +
+            uWalls().filter((s) => Math.abs((s.x1 + s.x2) / 2 - cx) < 0.05 && Math.abs(s.x1 - s.x2) < 0.05).length +
+            ' 段 · 提示「' +
+            msg82().slice(0, 50) +
+            '」'
+        );
+      } catch (e) {
+        T('pb-s28g-rect-room-typed-size', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.5 S28-32 改长度：回到第一份户型（16×12 + 隔墙），右墙固定起点改成 400cm → 四个角仍闭合（< 1cm）、对边（左墙）x 不动、底墙平移、隔墙跟着伸长；一步撤销全部回去 */
+      try {
+        switchPlan(P1.id, true);
+        await tick();
+        await enterEdit();
+        await setTool('select');
+        const snap0 = JSON.stringify(uWalls().map((s) => [s.x1, s.y1, s.x2, s.y2]));
+        const right = uWalls().find((s) => Math.abs(s.x1 - (P1.X0 + W)) < 0.05 && Math.abs(s.x2 - (P1.X0 + W)) < 0.05);
+        const left = () => uWalls().find((s) => Math.abs(s.x1 - P1.X0) < 0.05 && Math.abs(s.x2 - P1.X0) < 0.05);
+        const bottom = () =>
+          uWalls().find(
+            (s) => Math.abs(s.y1 - s.y2) < 0.05 && Math.min(s.y1, s.y2) > P1.Y0 + D / 2 && Math.abs(s.x2 - s.x1) > 10
+          );
+        const part = () =>
+          uWalls().find((s) => Math.abs(s.x1 - (P1.X0 + 8)) < 0.05 && Math.abs(s.x2 - (P1.X0 + 8)) < 0.05);
+        await tap((right.x1 + right.x2) / 2, right.y1 + 2); // 点在靠上那一头 → 缺省固定终点；下面显式固定起点
+        wallEdit.lenFix = 0;
+        fillLenCtl();
+        const fixVis = vis('#wLenFixSeg') !== 'missing' && getComputedStyle(Q('#wLenFixSeg')).display !== 'none';
+        Q('#wLen').value = '400';
+        const u0 = undoRing.length;
+        Q('#wLenApply').click();
+        await tick();
+        const R = uWalls().find((s) => s._id === right._id),
+          Lf = left(),
+          B = bottom(),
+          Pw = part();
+        const outer = [
+          R,
+          Lf,
+          uWalls().find((s) => Math.abs(s.y1 - P1.Y0) < 0.05 && Math.abs(s.y2 - P1.Y0) < 0.05),
+          B,
+        ].filter(Boolean);
+        const closed = outer.length === 4 && cornersClosed(outer);
+        const leftOk =
+          Lf &&
+          Math.abs(Lf.x1 - P1.X0) < 0.011 &&
+          Math.abs(Lf.x2 - P1.X0) < 0.011 &&
+          Math.abs(segLen(Lf) * 30.48 - 400) < 1;
+        const partOk = Pw && Math.abs(segLen(Pw) * 30.48 - 400) < 1;
+        const rOk = R && Math.abs(segLen(R) * 30.48 - 400) < 0.5 && Math.abs(R.y1 - P1.Y0) < 1e-6; // 起点（上头）不动
+        T(
+          'pb-s28g-len-edit-keeps-corners-closed',
+          fixVis && rOk && closed && leftOk && partOk && undoRing.length === u0 + 1,
+          '「固定起点 / 终点」可见=' +
+            fixVis +
+            ' · 右墙 ' +
+            (R ? (segLen(R) * 30.48).toFixed(1) : '?') +
+            ' cm 起点不动=' +
+            (R && Math.abs(R.y1 - P1.Y0) < 1e-6) +
+            ' · 四角闭合=' +
+            closed +
+            ' · 左墙 x=' +
+            (Lf ? Lf.x1.toFixed(2) + '/' + Lf.x2.toFixed(2) : '?') +
+            ' 长 ' +
+            (Lf ? (segLen(Lf) * 30.48).toFixed(1) : '?') +
+            ' · 隔墙长 ' +
+            (Pw ? (segLen(Pw) * 30.48).toFixed(1) : '?') +
+            ' · 撤销环 +' +
+            (undoRing.length - u0)
+        );
+        undoStep();
+        await tick();
+        T(
+          'pb-s28g-len-edit-one-undo',
+          JSON.stringify(uWalls().map((s) => [s.x1, s.y1, s.x2, s.y2])) === snap0,
+          '撤销一步后 ' +
+            uWalls().length +
+            ' 段墙逐位回到原样=' +
+            (JSON.stringify(uWalls().map((s) => [s.x1, s.y1, s.x2, s.y2])) === snap0)
+        );
+      } catch (e) {
+        T('pb-s28g-len-edit-keeps-corners-closed', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.6 S28-32 拖墙身：真实指针把底墙往外拖 30cm → 两侧墙 + 隔墙跟着伸长 30cm、拐角闭合；按住 ⌘ 拖 = 只动这一段 */
+      try {
+        await setTool('select');
+        wallEdit.sel = null;
+        drawWallEdit();
+        const bottom = () =>
+          uWalls().find(
+            (s) => Math.abs(s.y1 - s.y2) < 0.05 && Math.min(s.y1, s.y2) > P1.Y0 + D / 2 && Math.abs(s.x2 - s.x1) > 10
+          );
+        const B0 = bottom(),
+          y0 = B0.y1,
+          lenL0 = segLen(uWalls().find((s) => Math.abs(s.x1 - P1.X0) < 0.05 && Math.abs(s.x2 - P1.X0) < 0.05)),
+          lenP0 = segLen(
+            uWalls().find((s) => Math.abs(s.x1 - (P1.X0 + 8)) < 0.05 && Math.abs(s.x2 - (P1.X0 + 8)) < 0.05)
+          );
+        const [cx, cy] = SPT(P1.X0 + 4, y0); // 不在隔墙的 T 口上
+        const dyPx = (30 / 30.48) * pxPerFtNow();
+        const u0 = undoRing.length;
+        await dragBy(cx, cy, 0, dyPx);
+        const B1 = bottom(),
+          Lf = uWalls().find((s) => Math.abs(s.x1 - P1.X0) < 0.05 && Math.abs(s.x2 - P1.X0) < 0.05),
+          Rt = uWalls().find((s) => Math.abs(s.x1 - (P1.X0 + W)) < 0.05 && Math.abs(s.x2 - (P1.X0 + W)) < 0.05),
+          Pw = uWalls().find((s) => Math.abs(s.x1 - (P1.X0 + 8)) < 0.05 && Math.abs(s.x2 - (P1.X0 + 8)) < 0.05);
+        const dy = B1 ? B1.y1 - y0 : NaN;
+        const outer = [
+          Lf,
+          Rt,
+          B1,
+          uWalls().find((s) => Math.abs(s.y1 - P1.Y0) < 0.05 && Math.abs(s.y2 - P1.Y0) < 0.05),
+        ].filter(Boolean);
+        T(
+          'pb-s28g-body-drag-stretches-neighbours',
+          Math.abs(dy * 30.48 - 30) < 1.5 &&
+            Math.abs(B1.x1 - B0.x1) < 1e-6 &&
+            outer.length === 4 &&
+            cornersClosed(outer) &&
+            Math.abs((segLen(Lf) - lenL0) * 30.48 - 30) < 1.5 &&
+            Math.abs((segLen(Pw) - lenP0) * 30.48 - 30) < 1.5 &&
+            undoRing.length === u0 + 1,
+          '底墙往下 ' +
+            (dy * 30.48).toFixed(1) +
+            ' cm（x 不动=' +
+            (Math.abs(B1.x1 - B0.x1) < 1e-6) +
+            '）· 四角闭合=' +
+            (outer.length === 4 && cornersClosed(outer)) +
+            ' · 左墙 +' +
+            ((segLen(Lf) - lenL0) * 30.48).toFixed(1) +
+            ' cm · 隔墙 +' +
+            ((segLen(Pw) - lenP0) * 30.48).toFixed(1) +
+            ' cm · 撤销环 +' +
+            (undoRing.length - u0) +
+            ' · 提示「' +
+            msg82().slice(0, 40) +
+            '」'
+        );
+        undoStep();
+        await tick();
+        const B2 = bottom();
+        // ⌘ 拖：只动这一段
+        wallEdit.sel = null;
+        drawWallEdit();
+        const [cx2, cy2] = SPT(P1.X0 + 4, B2.y1);
+        fire('pointerdown', cx2, cy2, { metaKey: true });
+        await tick();
+        fire('pointermove', cx2, cy2 + dyPx, { metaKey: true });
+        await tick();
+        await tick();
+        fire('pointerup', cx2, cy2 + dyPx, { metaKey: true });
+        await tick();
+        const B3 = bottom(),
+          Lf3 = uWalls().find((s) => Math.abs(s.x1 - P1.X0) < 0.05 && Math.abs(s.x2 - P1.X0) < 0.05);
+        T(
+          'pb-s28g-body-drag-meta-moves-only-this',
+          Math.abs(B2.y1 - y0) < 1e-6 &&
+            B3 &&
+            Math.abs((B3.y1 - y0) * 30.48 - 30) < 1.5 &&
+            Math.abs(segLen(Lf3) - lenL0) < 1e-6,
+          '撤销后底墙 y 回到原位=' +
+            (Math.abs(B2.y1 - y0) < 1e-6) +
+            ' · ⌘ 拖：底墙 +' +
+            ((B3.y1 - y0) * 30.48).toFixed(1) +
+            ' cm、左墙长不变=' +
+            (Math.abs(segLen(Lf3) - lenL0) < 1e-6)
+        );
+        undoStep();
+        await tick();
+      } catch (e) {
+        T('pb-s28g-body-drag-stretches-neighbours', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.7 S28-32 拖墙角：左上角的圆点往左上拖 1ft → 左墙与顶墙的端点一起走（墙角不裂开）；Esc 中途回滚 */
+      try {
+        await setTool('select');
+        const left = uWalls().find((s) => Math.abs(s.x1 - P1.X0) < 0.05 && Math.abs(s.x2 - P1.X0) < 0.05);
+        await tap((left.x1 + left.x2) / 2, (left.y1 + left.y2) / 2);
+        const handles = pbSvg.querySelectorAll('.wEnd').length;
+        const [hx, hy] = SPT(P1.X0, P1.Y0);
+        const tgt = document.elementFromPoint(hx, hy);
+        const onHandle = !!(tgt && tgt.classList && tgt.classList.contains('wEnd'));
+        const px = pxPerFtNow();
+        const u0 = undoRing.length;
+        await dragBy(hx, hy, px, px); // 往房间里拖 1ft × 1ft（往外拖会拖到画布左上角的楼层条上，事件就不经过 svg 了）
+        const L2 = uWalls().find((s) => s._id === left._id),
+          Tp = uWalls().find((s) => Math.abs(s.y1 - (P1.Y0 + 1)) < 0.1 || Math.abs(s.y2 - (P1.Y0 + 1)) < 0.1);
+        const corner = L2 ? (Math.abs(L2.x1 - P1.X0) > 0.5 ? [L2.x1, L2.y1] : [L2.x2, L2.y2]) : null;
+        const topEnds = Tp
+          ? [
+              [Tp.x1, Tp.y1],
+              [Tp.x2, Tp.y2],
+            ]
+          : [];
+        const joined = !!corner && topEnds.some((P) => near(P, corner));
+        T(
+          'pb-s28g-corner-drag-moves-junction',
+          handles === 2 &&
+            onHandle &&
+            !!corner &&
+            Math.abs(corner[0] - (P1.X0 + 1)) < 0.05 &&
+            Math.abs(corner[1] - (P1.Y0 + 1)) < 0.05 &&
+            joined &&
+            undoRing.length === u0 + 1,
+          '手柄 ' +
+            handles +
+            ' 个、圆点在最上层=' +
+            onHandle +
+            ' · 拖后左墙这头在 ' +
+            (corner ? corner.map((v) => v.toFixed(2)) : '?') +
+            '（要 ' +
+            (P1.X0 + 1).toFixed(2) +
+            ',' +
+            (P1.Y0 + 1).toFixed(2) +
+            '）· 顶墙端点跟着=' +
+            joined +
+            ' · 撤销环 +' +
+            (undoRing.length - u0)
+        );
+        undoStep();
+        await tick();
+      } catch (e) {
+        T('pb-s28g-corner-drag-moves-junction', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.8 S28-32 同一直线上相连的几段 + 门：新空白户型里 20×12 + 中间一面 [墙｜门洞｜墙] 带门；拖右段的墙身往下 20cm → 三段 + 门一起平移，两侧外墙不动，上下两间都认得出；
+         按住 Ctrl 拖 = 只动这一段；「整面」显示三段合起来的长度、改整面 = 固定起点那头、另一头的外墙平移过去 */
+      try {
+        const P3 = await newBlank82();
+        const wd = cmToWd(9),
+          X = P3.X0,
+          Y = P3.Y0,
+          AW = 20,
+          AH = 12;
+        pushUserWall(X, Y, X + AW, Y, 'w', wd);
+        pushUserWall(X + AW, Y, X + AW, Y + AH, 'w', wd);
+        pushUserWall(X + AW, Y + AH, X, Y + AH, 'w', wd);
+        pushUserWall(X, Y + AH, X, Y, 'w', wd);
+        const pa = pushUserWall(X, Y + 6, X + 8, Y + 6, 'w', wd);
+        const pd = pushUserWall(X + 8, Y + 6, X + 11, Y + 6, 'd', wd);
+        const pb = pushUserWall(X + 11, Y + 6, X + AW, Y + 6, 'w', wd);
+        const door = pushUserDoor(X + 8.35, Y + 6, X + 10.65, Y + 6);
+        geoChanged();
+        fit2DToContent();
+        drawWallEdit();
+        await tick();
+        await setTool('select');
+        const [cx, cy] = SPT(X + 16, Y + 6);
+        const dyPx = (20 / 30.48) * pxPerFtNow();
+        const u0 = undoRing.length;
+        await dragBy(cx, cy, 0, dyPx);
+        const g = (id) => uWalls().find((s) => s._id === id);
+        const a1 = g(pa.id),
+          d1 = g(pd.id),
+          b1 = g(pb.id),
+          dr = effDoors().find((d) => d._id === door.id);
+        const dy = b1 ? b1.y1 - (Y + 6) : NaN;
+        const moved =
+          [a1, d1, b1].every(
+            (s) => s && Math.abs(s.y1 - (Y + 6) - dy) < 1e-6 && Math.abs(s.y2 - (Y + 6) - dy) < 1e-6
+          ) &&
+          dr &&
+          Math.abs(dr.y1 - (Y + 6) - dy) < 1e-6;
+        const leftWall = uWalls().find((s) => Math.abs(s.x1 - X) < 0.05 && Math.abs(s.x2 - X) < 0.05),
+          rightWall = uWalls().find((s) => Math.abs(s.x1 - (X + AW)) < 0.05 && Math.abs(s.x2 - (X + AW)) < 0.05);
+        const outerSame =
+          leftWall && rightWall && Math.abs(segLen(leftWall) - AH) < 1e-6 && Math.abs(segLen(rightWall) - AH) < 1e-6;
+        const up = roomRegionAt(X + 10, Y + 3),
+          dn = roomRegionAt(X + 10, Y + 10);
+        const t3 = pbDrawnThick(a1);
+        const upOk = up.region && !up.leaked && Math.abs(m2(up.region.area) - m2((AW - t3) * (6 + dy - t3))) < 0.1;
+        const dnOk = dn.region && !dn.leaked && Math.abs(m2(dn.region.area) - m2((AW - t3) * (6 - dy - t3))) < 0.1;
+        T(
+          'pb-s28g-collinear-run-moves-with-door',
+          Math.abs(dy * 30.48 - 20) < 1.5 && moved && outerSame && upOk && dnOk && undoRing.length === u0 + 1,
+          '右段往下 ' +
+            (dy * 30.48).toFixed(1) +
+            ' cm · 三段 + 门一起=' +
+            moved +
+            ' · 两侧外墙长不变=' +
+            outerSame +
+            ' · 上间 ' +
+            (up.region ? m2(up.region.area).toFixed(2) : '漏') +
+            ' m² 下间 ' +
+            (dn.region ? m2(dn.region.area).toFixed(2) : '漏') +
+            ' m²（要 ' +
+            m2((AW - t3) * (6 + dy - t3)).toFixed(2) +
+            ' / ' +
+            m2((AW - t3) * (6 - dy - t3)).toFixed(2) +
+            '）· 撤销环 +' +
+            (undoRing.length - u0)
+        );
+        undoStep();
+        await tick();
+        // Ctrl 拖：只动右段
+        wallEdit.sel = null;
+        drawWallEdit();
+        const [cx2, cy2] = SPT(X + 16, Y + 6);
+        fire('pointerdown', cx2, cy2, { ctrlKey: true });
+        await tick();
+        fire('pointermove', cx2, cy2 + dyPx, { ctrlKey: true });
+        await tick();
+        await tick();
+        fire('pointerup', cx2, cy2 + dyPx, { ctrlKey: true });
+        await tick();
+        const a2 = g(pa.id),
+          b2 = g(pb.id),
+          dr2 = effDoors().find((d) => d._id === door.id);
+        T(
+          'pb-s28g-ctrl-drag-moves-only-segment',
+          a2 &&
+            Math.abs(a2.y1 - (Y + 6)) < 1e-6 &&
+            dr2 &&
+            Math.abs(dr2.y1 - (Y + 6)) < 1e-6 &&
+            b2 &&
+            Math.abs((b2.y1 - (Y + 6)) * 30.48 - 20) < 1.5,
+          'Ctrl 拖：左段 y=' +
+            (a2 ? a2.y1.toFixed(2) : '?') +
+            '（不动）· 门 y=' +
+            (dr2 ? dr2.y1.toFixed(2) : '?') +
+            '（不动）· 右段 +' +
+            (b2 ? ((b2.y1 - (Y + 6)) * 30.48).toFixed(1) : '?') +
+            ' cm'
+        );
+        undoStep();
+        await tick();
+        // 整面墙：选右段 → 「整面」= 三段合起来 20ft；改成 700cm → 右外墙平移到 x = X + 700/30.48
+        await setTool('select');
+        await tap(X + 16, Y + 6);
+        wallEdit.lenFix = 0;
+        fillLenCtl();
+        const runVis = getComputedStyle(Q('#wRunL')).display !== 'none';
+        const runVal = +Q('#wRunLen').value;
+        Q('#wRunLen').value = '700';
+        const u1 = undoRing.length;
+        Q('#wRunApply').click();
+        await tick();
+        const run = wallRunOf(pb.id),
+          rw = uWalls().find((s) => Math.abs(s.x1 - s.x2) < 0.05 && Math.min(s.x1, s.x2) > X + AW - 0.5);
+        const topW = uWalls().find((s) => Math.abs(s.y1 - Y) < 0.05 && Math.abs(s.y2 - Y) < 0.05),
+          botW = uWalls().find((s) => Math.abs(s.y1 - (Y + AH)) < 0.05 && Math.abs(s.y2 - (Y + AH)) < 0.05);
+        const want = 700 / 30.48;
+        T(
+          'pb-s28g-run-length-shown-and-editable',
+          runVis &&
+            Math.abs(runVal - Math.round(AW * 30.48)) <= 1 &&
+            run &&
+            Math.abs(run.L * 30.48 - 700) < 0.6 &&
+            rw &&
+            Math.abs(rw.x1 - (X + want)) < 0.011 &&
+            topW &&
+            Math.abs(Math.max(topW.x1, topW.x2) - (X + want)) < 0.011 &&
+            botW &&
+            Math.abs(Math.max(botW.x1, botW.x2) - (X + want)) < 0.011 &&
+            undoRing.length === u1 + 1,
+          '「整面」可见=' +
+            runVis +
+            ' 读数 ' +
+            runVal +
+            '（要 ' +
+            Math.round(AW * 30.48) +
+            '）→ 改 700：整面 ' +
+            (run ? (run.L * 30.48).toFixed(1) : '?') +
+            ' cm · 右外墙 x=' +
+            (rw ? (rw.x1 - X).toFixed(3) : '?') +
+            '（要 ' +
+            want.toFixed(3) +
+            '）· 顶 / 底墙伸到 ' +
+            (topW ? (Math.max(topW.x1, topW.x2) - X).toFixed(3) : '?') +
+            ' / ' +
+            (botW ? (Math.max(botW.x1, botW.x2) - X).toFixed(3) : '?') +
+            ' · 撤销环 +' +
+            (undoRing.length - u1)
+        );
+        undoStep();
+        await tick();
+      } catch (e) {
+        T('pb-s28g-collinear-run-moves-with-door', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.9 S28-42：427 → 427400 拒收并说范围；厚度 500 画出来是 60cm；沿已有的墙再画一遍不新增；换工具 / 离开画布后没有残留的悬停描边 */
+      try {
+        switchPlan(P1.id, true);
+        await tick();
+        await enterEdit();
+        await setTool('select');
+        const top = uWalls().find((s) => Math.abs(s.y1 - P1.Y0) < 0.05 && Math.abs(s.y2 - P1.Y0) < 0.05);
+        await tap(P1.X0 + 4, top.y1); // 不点在隔墙的 T 口（X0+8）上
+        const L0 = segLen(top);
+        const u0 = undoRing.length;
+        Q('#wLen').value = '427400';
+        Q('#wLenApply').click();
+        await tick();
+        const topAfter = uWalls().find((s) => s._id === top._id);
+        const rejected = Math.abs(segLen(topAfter) - L0) < 1e-9 && undoRing.length === u0 && /50 m/.test(msg82());
+        // 3 倍要确认：先说一句、不改；再点一次才改
+        Q('#wLen').value = String(Math.round(L0 * 30.48 * 4));
+        Q('#wLenApply').click();
+        await tick();
+        const armed = Math.abs(segLen(uWalls().find((s) => s._id === top._id)) - L0) < 1e-9 && /3 倍/.test(msg82());
+        Q('#wLenApply').click();
+        await tick();
+        const grew = Math.abs(segLen(uWalls().find((s) => s._id === top._id)) - L0 * 4) < 0.02;
+        if (grew) {
+          undoStep();
+          await tick();
+        }
+        T(
+          'pb-s28g-len-limits-and-confirm',
+          rejected && armed && grew,
+          '427400 拒收=' +
+            rejected +
+            '（提示「' +
+            msg82().slice(0, 30) +
+            '…」）· 4 倍先确认=' +
+            armed +
+            ' · 再点一次才改=' +
+            grew
+        );
+        // 厚度 500 → 60cm
+        await setTool('wall');
+        Q('#wThick').value = '500';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        const clampMsg = msg82();
+        const w0 = uWalls().length;
+        await tap(P1.X0 + 1.5, P1.Y0 + 6);
+        await tap(P1.X0 + 5.5, P1.Y0 + 6);
+        key('Enter');
+        await tick();
+        const thick = pbDrawnThick(uWalls()[uWalls().length - 1]);
+        T(
+          'pb-s28g-thickness-clamped-60',
+          uWalls().length === w0 + 1 &&
+            Math.abs(thick * 30.48 - 60) < 1 &&
+            /2–60/.test(clampMsg) &&
+            Q('#wThick').value === '60',
+          '#wThick=500 → 框回到 ' +
+            Q('#wThick').value +
+            '、提示「' +
+            clampMsg.slice(0, 30) +
+            '」· 墙 ' +
+            w0 +
+            '→' +
+            uWalls().length +
+            ' · 画出来厚 ' +
+            (thick * 30.48).toFixed(1) +
+            ' cm'
+        );
+        undoStep();
+        await tick();
+        Q('#wThick').value = '9';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        // 重合墙
+        const w1 = uWalls().length,
+          u1 = undoRing.length;
+        await tap(top.x1, top.y1);
+        await tap(top.x2, top.y2);
+        key('Enter');
+        await tick();
+        T(
+          'pb-s28g-redraw-over-wall-no-duplicate',
+          uWalls().length === w1 && undoRing.length === u1 && /重合/.test(msg82()) && wallEdit.drawPts.length === 0,
+          '沿顶墙再画一遍：墙 ' +
+            w1 +
+            '→' +
+            uWalls().length +
+            ' · 撤销环 ' +
+            u1 +
+            '→' +
+            undoRing.length +
+            ' · 提示「' +
+            msg82().slice(0, 40) +
+            '」'
+        );
+        // 悬停残留
+        await setTool('select');
+        await hoverAt((top.x1 + top.x2) / 2, top.y1);
+        const hov1 = !!wallEdit.hoverSel;
+        await setTool('door');
+        const hov2 = wallEdit.hoverSel,
+          orange2 = pbSvg.querySelectorAll('#wedit polygon[stroke="#f59e42"]').length;
+        await setTool('select');
+        await hoverAt((top.x1 + top.x2) / 2, top.y1);
+        pbSvg.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+        await tick();
+        T(
+          'pb-s28g-hover-cleared-on-tool-switch-and-leave',
+          hov1 && hov2 === null && orange2 === 0 && wallEdit.hoverSel === null,
+          '悬停过=' +
+            hov1 +
+            ' · 换到门工具后 hoverSel=' +
+            JSON.stringify(hov2) +
+            ' 橙带 ' +
+            orange2 +
+            ' · 离开画布后 hoverSel=' +
+            JSON.stringify(wallEdit.hoverSel)
+        );
+      } catch (e) {
+        T('pb-s28g-len-limits-and-confirm', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.10 S28-15：房间 1 的底墙设成墨绿单面墙 → 把这面墙往外拖 30cm：墨绿还在新墙线上（faceOf / 用量 / 2D 色带）；撤销回原样；matUsed 读到单面墙的颜色、墙纸 */
+      try {
+        await setTool('select');
+        wallEdit.sel = null;
+        drawWallEdit();
+        const rA = effRooms().find((r) => r.label === '房间 1');
+        const poly = rA.poly;
+        let bi = 0,
+          by = -Infinity;
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i],
+            b = poly[(i + 1) % poly.length],
+            y = (a[1] + b[1]) / 2;
+          if (Math.abs(a[1] - b[1]) < 0.05 && y > by) {
+            by = y;
+            bi = i;
+          }
+        }
+        const ea = poly[bi].slice(),
+          eb = poly[(bi + 1) % poly.length].slice();
+        rA.faces = [{ a: ea, b: eb, wall: { color: '#4f604f' } }];
+        geoChanged();
+        await tick();
+        const before = finishOf(rA, ea, eb).wall;
+        const usage0 = decoUsage().some((u) => u.sw === '#4f604f' || /墨绿/.test(u.name));
+        const bottom = () =>
+          uWalls().find(
+            (s) => Math.abs(s.y1 - s.y2) < 0.05 && Math.min(s.y1, s.y2) > P1.Y0 + D / 2 && Math.abs(s.x2 - s.x1) > 10
+          );
+        const [cx, cy] = SPT(P1.X0 + 4, bottom().y1);
+        const dyPx = (30 / 30.48) * pxPerFtNow();
+        await dragBy(cx, cy, 0, dyPx);
+        const rA2 = effRooms().find((r) => r.id === rA.id),
+          poly2 = rA2.poly;
+        let bi2 = 0,
+          by2 = -Infinity;
+        for (let i = 0; i < poly2.length; i++) {
+          const a = poly2[i],
+            b = poly2[(i + 1) % poly2.length],
+            y = (a[1] + b[1]) / 2;
+          if (Math.abs(a[1] - b[1]) < 0.05 && y > by2) {
+            by2 = y;
+            bi2 = i;
+          }
+        }
+        const na = poly2[bi2],
+          nb = poly2[(bi2 + 1) % poly2.length];
+        const f2 = faceOf(rA2, na, nb);
+        const after = finishOf(rA2, na, nb).wall;
+        const usage1 = decoUsage().some((u) => u.sw === '#4f604f' || /墨绿/.test(u.name));
+        const movedFt = by2 - by;
+        T(
+          'pb-s28g-face-follows-moved-wall',
+          before &&
+            before.color === '#4f604f' &&
+            usage0 &&
+            Math.abs(movedFt * 30.48 - 30) < 1.5 &&
+            !!f2 &&
+            after &&
+            after.color === '#4f604f' &&
+            usage1 &&
+            rA2.faces.length === 1,
+          '挪前底边 y=' +
+            by.toFixed(2) +
+            ' 墨绿=' +
+            (before && before.color) +
+            ' 用量有=' +
+            usage0 +
+            ' → 挪 ' +
+            (movedFt * 30.48).toFixed(1) +
+            ' cm 后新底边 y=' +
+            by2.toFixed(2) +
+            ' 墨绿=' +
+            (after && after.color) +
+            ' 用量有=' +
+            usage1 +
+            ' · faces ' +
+            rA2.faces.length +
+            ' 面'
+        );
+        undoStep();
+        await tick();
+        const rA3 = effRooms().find((r) => r.id === rA.id);
+        const back =
+          rA3 &&
+          rA3.faces &&
+          rA3.faces.length === 1 &&
+          near(rA3.faces[0].a, ea, 1e-6) &&
+          near(rA3.faces[0].b, eb, 1e-6);
+        const paper = paperItems()[0].id;
+        rA3.wallPaper = paper;
+        const mu = matUsed('wall').map((x) => x[0]);
+        delete rA3.wallPaper;
+        T(
+          'pb-s28g-face-undo-and-matused',
+          !!back && mu.includes('#4f604f') && mu.includes(paper),
+          '撤销后 face 回到原边=' + !!back + ' · matUsed(wall)=' + JSON.stringify(mu)
+        );
+      } catch (e) {
+        T('pb-s28g-face-follows-moved-wall', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 82.11 S29-12 / S28-23 底图管理：新空白户型 + 一张 64×48 的底图 —— 透明度滑块（一步撤销）、叠原户型图对照 = 切换底图、#trace 只在改户型里、导出克隆不带 #trace、
+         空状态卡「照着底图描外墙」且不含画布中心、移动底图留在改户型里、比例尺、重新标定（一步撤销）、标定框各种写法 + 「你是不是填的 cm」、删除底图（两步确认、一步撤销） */
+      try {
+        const P4 = await newBlank82();
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 48;
+        const g2 = c.getContext('2d');
+        g2.fillStyle = '#e01010';
+        g2.fillRect(0, 0, 64, 48);
+        g2.fillStyle = '#ffffff';
+        g2.fillRect(8, 8, 48, 32);
+        const data = c.toDataURL('image/png');
+        DOC.baseImage = { data, w: 64, h: 48, mPerPx: 0.1, ox: P4.X0, oy: P4.Y0 };
+        saveGeo();
+        geoChanged();
+        fit2DToContent();
+        await tick();
+        if (!wallEdit.on) await enterEdit();
+        underlayMenuUI();
+        const op0 = pbSvg.querySelector('image[href^="data:image/png"]'),
+          op0v = op0 && op0.getAttribute('opacity');
+        const u0 = undoRing.length;
+        Q('#baseImgOp').value = '30';
+        Q('#baseImgOp').dispatchEvent(new Event('input'));
+        Q('#baseImgOp').dispatchEvent(new Event('change'));
+        await tick();
+        const op1 = pbSvg.querySelector('image[href^="data:image/png"]');
+        const opOk =
+          op0v === '0.62' &&
+          op1 &&
+          op1.getAttribute('opacity') === '0.3' &&
+          DOC.baseImage.opacity === 0.3 &&
+          undoRing.length === u0 + 1;
+        const stored = JSON.parse(STORE.get(DOC_KEY) || '{}');
+        undoStep();
+        await tick();
+        T(
+          'pb-s28g-baseimg-opacity-slider',
+          opOk &&
+            stored.baseImage &&
+            stored.baseImage.opacity === 0.3 &&
+            DOC.baseImage.opacity === undefined &&
+            SCHEMA.Project.validate(DOC).length === 0,
+          '缺省 opacity=' +
+            op0v +
+            ' → 滑到 30：' +
+            (op1 && op1.getAttribute('opacity')) +
+            ' · 文档 ' +
+            (stored.baseImage && stored.baseImage.opacity) +
+            ' · 撤销环 +' +
+            (undoRing.length - u0 + 1) +
+            ' · 撤销后 opacity=' +
+            DOC.baseImage.opacity
+        );
+        // 叠原户型图对照 = 底图显示开关（不弹「没有这张图」）
+        setUnderlay(false);
+        const hid = !showBaseImg && !pbSvg.querySelector('image[href^="data:image/png"]');
+        setUnderlay(true);
+        const shown = showBaseImg && !!pbSvg.querySelector('image[href^="data:image/png"]');
+        const ulBtn = Q('#btnUnderlay');
+        T(
+          'pb-s28g-underlay-toggles-baseimg',
+          hid &&
+            shown &&
+            !/没有这张图/.test((Q('#toast') || {}).textContent || '') &&
+            !ulBtn.disabled &&
+            ulBtn.classList.contains('on'),
+          'setUnderlay(false) 隐藏=' +
+            hid +
+            ' · setUnderlay(true) 显示=' +
+            shown +
+            ' · 菜单项可点=' +
+            !ulBtn.disabled +
+            ' 打勾=' +
+            ulBtn.classList.contains('on') +
+            ' · toast「' +
+            ((Q('#toast') || {}).textContent || '').slice(0, 30) +
+            '」'
+        );
+        // #trace 只在改户型里；导出克隆不带它、底图跟开关
+        _traceCache = {
+          key: DOC.baseImage.data,
+          segs: [
+            { a: { x: 2, y: 2 }, b: { x: 60, y: 2 } },
+            { a: { x: 2, y: 2 }, b: { x: 2, y: 40 } },
+          ],
+        };
+        showTrace = true;
+        build2D();
+        const traceBuild = !!pbSvg.querySelector('#trace');
+        const cloneBuild = export2DClone();
+        setWallEdit(false);
+        await tick();
+        const traceFurn = !!pbSvg.querySelector('#trace');
+        setWallEdit(true, 'deco');
+        await tick();
+        const traceDeco = !!pbSvg.querySelector('#trace');
+        setWallEdit(true, 'build');
+        await tick();
+        setBaseImgShown(false);
+        const cloneHidden = export2DClone();
+        setBaseImgShown(true);
+        T(
+          'pb-s28g-trace-only-in-build-and-export-clean',
+          traceBuild &&
+            !traceFurn &&
+            !traceDeco &&
+            !cloneBuild.querySelector('#trace') &&
+            !!cloneBuild.querySelector('image[href^="data:image/png"]') &&
+            !cloneHidden.querySelector('image[href^="data:image/png"]'),
+          '改户型里 #trace=' +
+            traceBuild +
+            ' · 摆家具=' +
+            traceFurn +
+            ' · 装修=' +
+            traceDeco +
+            ' · 导出克隆 #trace=' +
+            !!cloneBuild.querySelector('#trace') +
+            ' 底图开=' +
+            !!cloneBuild.querySelector('image[href^="data:image/png"]') +
+            ' 关=' +
+            !!cloneHidden.querySelector('image[href^="data:image/png"]')
+        );
+        showTrace = false;
+        _traceCache = null;
+        // 空状态卡：有底图 → 「照着底图描外墙」、不含画布中心
+        setWallEdit(false);
+        await tick();
+        const ec = Q('#emptyCard'),
+          er = ec.getBoundingClientRect(),
+          sr = pbSvg.getBoundingClientRect(),
+          cxs = sr.left + sr.width / 2,
+          cys = sr.top + sr.height / 2;
+        const inside = er.left <= cxs && cxs <= er.right && er.top <= cys && cys <= er.bottom;
+        T(
+          'pb-s28g-emptycard-trace-wording-off-center',
+          getComputedStyle(ec).display === 'flex' &&
+            /照着底图描外墙/.test(Q('#ecTitle').textContent) &&
+            Q('#ecDraw').textContent === '开始描墙' &&
+            !inside &&
+            er.width >= 8,
+          '卡「' +
+            Q('#ecTitle').textContent +
+            '」按钮「' +
+            Q('#ecDraw').textContent +
+            '」· 卡 ' +
+            Math.round(er.left) +
+            '–' +
+            Math.round(er.right) +
+            ' × ' +
+            Math.round(er.top) +
+            '–' +
+            Math.round(er.bottom) +
+            ' · 画布中心 (' +
+            Math.round(cxs) +
+            ',' +
+            Math.round(cys) +
+            ') 在卡里=' +
+            inside
+        );
+        // 比例尺（没画墙、有底图）
+        T(
+          'pb-s28g-scalebar-with-baseimg',
+          !!pbSvg.querySelector('#scaleBar') && !pbSvg.querySelector('#bgGrid'),
+          '#scaleBar=' + !!pbSvg.querySelector('#scaleBar') + ' · 网格=' + !!pbSvg.querySelector('#bgGrid')
+        );
+        // 移动底图留在改户型里
+        await enterEdit();
+        setImgMove(true);
+        const stay = wallEdit.on && !!imgMove;
+        setImgMove(false);
+        T('pb-s28g-imgmove-stays-in-build', stay && wallEdit.on, '进「移动底图」后 wallEdit.on=' + stay);
+        // 标定框：各种写法 + 防呆 + 重新标定一步撤销
+        const wd9 = cmToWd(9);
+        pushUserWall(P4.X0 + 1, P4.Y0 + 1, P4.X0 + 5, P4.Y0 + 1, 'w', wd9);
+        geoChanged();
+        await tick();
+        openImgRecal();
+        await tick();
+        const modalOn =
+          getComputedStyle(Q('#imgModal')).display === 'flex' &&
+          _imgPending &&
+          _imgPending.recal === true &&
+          Q('#imgTitle').textContent === '重新标定比例';
+        _imgPending.pts = [
+          { x: 0, y: 0 },
+          { x: 50, y: 0 },
+        ];
+        Q('#imgDistU').value = 'm';
+        Q('#imgDist').value = '610';
+        Q('#imgDist').dispatchEvent(new Event('input'));
+        const warnOn =
+          getComputedStyle(Q('#imgDistWarn')).display !== 'none' &&
+          /cm/.test(Q('#imgDistWarn').textContent) &&
+          /6\.10/.test(Q('#imgDistFix').textContent);
+        Q('#imgDistFix').click();
+        const fixed = Q('#imgDist').value === '6.10' && getComputedStyle(Q('#imgDistWarn')).display === 'none';
+        Q('#imgDistU').value = 'ftin';
+        Q('#imgDist').value = '20\'0"';
+        Q('#imgDist').dispatchEvent(new Event('input'));
+        const ftin = imgDistMeters();
+        const parsed = [
+          MINIDEN_GEO.parseDistance('29′ 6″', 'm'),
+          MINIDEN_GEO.parseDistance('8.99m', 'cm'),
+          MINIDEN_GEO.parseDistance('899cm', 'm'),
+        ];
+        Q('#imgDist').value = '10';
+        Q('#imgDistU').value = 'm';
+        Q('#imgDist').dispatchEvent(new Event('input')); // 50px → 10m：mPerPx 0.1 → 0.2 = ×2
+        const u1 = undoRing.length,
+          Lw0 = segLen(uWalls()[0]);
+        Q('#imgOk').click();
+        await tick();
+        const Lw1 = segLen(uWalls()[0]),
+          mpp1 = DOC.baseImage.mPerPx,
+          u1b = undoRing.length;
+        undoStep();
+        await tick();
+        T(
+          'pb-s28g-recalibrate-and-distance-parse',
+          modalOn &&
+            warnOn &&
+            fixed &&
+            Math.abs(ftin - 6.096) < 1e-9 &&
+            Math.abs(parsed[0] - 29.5 * 0.3048) < 1e-9 &&
+            Math.abs(parsed[1] - 8.99) < 1e-9 &&
+            Math.abs(parsed[2] - 8.99) < 1e-9 &&
+            Math.abs(mpp1 - 0.2) < 1e-9 &&
+            Math.abs(Lw1 / Lw0 - 2) < 0.01 &&
+            u1b === u1 + 1 &&
+            Math.abs(DOC.baseImage.mPerPx - 0.1) < 1e-9 &&
+            Math.abs(segLen(uWalls()[0]) - Lw0) < 1e-9 &&
+            getComputedStyle(Q('#imgModal')).display === 'none',
+          '对话框=' +
+            modalOn +
+            ' · 610 → 提示 cm=' +
+            warnOn +
+            ' 一键 6.10=' +
+            fixed +
+            ' · 20\'0"=' +
+            ftin +
+            ' · 29′ 6″ / 8.99m / 899cm = ' +
+            parsed.map((v) => (v == null ? 'null' : v.toFixed(4))).join(' / ') +
+            ' · 重新标定后 mPerPx ' +
+            mpp1 +
+            ' 墙 ×' +
+            (Lw1 / Lw0).toFixed(3) +
+            ' · 撤销后 mPerPx ' +
+            DOC.baseImage.mPerPx
+        );
+        // 删除底图：两步确认、一步撤销
+        underlayMenuUI();
+        const u2 = undoRing.length,
+          d0 = DOC.baseImage.data;
+        Q('#btnImgDel').click();
+        const armed = !!DOC.baseImage && /再点一次/.test(Q('#btnImgDel').textContent);
+        Q('#btnImgDel').click();
+        await tick();
+        const gone =
+          !DOC.baseImage &&
+          undoRing.length === u2 + 1 &&
+          !pbSvg.querySelector('image[href^="data:image/png"]') &&
+          uWalls().length === 1;
+        undoStep();
+        await tick();
+        T(
+          'pb-s28g-delete-baseimg-two-step-undo',
+          armed &&
+            gone &&
+            !!DOC.baseImage &&
+            DOC.baseImage.data === d0 &&
+            !!pbSvg.querySelector('image[href^="data:image/png"]'),
+          '第一下只亮确认=' +
+            armed +
+            ' · 第二下删掉（墙留着、撤销环 +1）=' +
+            gone +
+            ' · 撤销后底图回来=' +
+            (!!DOC.baseImage && DOC.baseImage.data === d0)
+        );
+      } catch (e) {
+        T('pb-s28g-baseimg-opacity-slider', false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+      }
+
+      /* 收尾：删掉本节建的户型，回到内置 */
+      try {
+        if (wallEdit.on) setWallEdit(false);
+        for (const id of made82) {
+          if (!PLANS.planById(PLAN_REG, id)) continue;
+          if (PLAN_ID !== id) switchPlan(id, true);
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+        }
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        await tick();
+        T(
+          'pb-s28g-clean-exit',
+          PLAN_ID === BUILTIN_PLAN_ID && PLAN_REG.plans.length === plans82,
+          'plans ' +
+            plans82 +
+            '→' +
+            PLAN_REG.plans.length +
+            ' · active=' +
+            (PLAN_ID === BUILTIN_PLAN_ID ? '内置' : PLAN_ID)
+        );
+      } catch (e) {
+        T('pb-s28g-clean-exit', false, 'EXC ' + e.message);
+      }
+    }
+    I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
