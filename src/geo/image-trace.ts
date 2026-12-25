@@ -318,6 +318,65 @@ export function traceLines(gray: ArrayLike<number>, w: number, h: number, opts: 
    y 向下系里顺时针；与 <image transform=rotate> 完全一致）。
 --------------------------------------------------------------------- */
 
+/* S28g（S28-23）：标定距离的解析 —— 一个框里能打 20'0" / 29′ 6″ / 20 ft 6 in / 6" / 8.99m / 899cm / 3660mm / 6米 / 610厘米；
+   裸数字按 unit 解释（'m' 米 / 'cm' 厘米 / 'ftin' 英尺）；全角数字、全角小数点、全角 / 弯引号的撇号与双撇号先归一。
+   返回米；认不出、≤ 0、不是有限数 → null（调用方说「填法」，不猜） */
+export type DistUnit = 'm' | 'cm' | 'ftin';
+export function parseDistance(raw: unknown, unit: DistUnit): number | null {
+  if (typeof raw !== 'string') return null;
+  let s = raw.trim();
+  if (!s) return null;
+  s = s
+    .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)) // 全角数字 / 字母
+    .toLowerCase()
+    .replace(/[\uFF0E\u3002]/g, '.') // 全角句点 / 句号
+    .replace(/[\u2032\u2019\uFF07\u00B4]/g, "'") // ′ ’ ＇ ´
+    .replace(/[\u2033\u201D\uFF02]/g, '"') // ″ ” ＂
+    .replace(/\s+/g, ' ');
+  const num = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
+  const pos = (v: number): number | null => (Number.isFinite(v) && v > 0 ? v : null);
+  let m = s.match(new RegExp(`^${num} ?(?:'|ft|feet|foot|英尺|尺) ?(?:${num} ?(?:"|in|inch|inches|英寸|寸)?)?$`));
+  if (m) return pos((parseFloat(m[1]) + (m[2] ? parseFloat(m[2]) / 12 : 0)) * 0.3048);
+  m = s.match(new RegExp(`^${num} ?(?:"|in|inch|inches|英寸)$`));
+  if (m) return pos(parseFloat(m[1]) * 0.0254);
+  m = s.match(new RegExp(`^${num} ?(mm|毫米|cm|厘米|公分|m|米|meter|meters|metre|metres)$`));
+  if (m) {
+    const v = parseFloat(m[1]);
+    const u = m[2];
+    return pos(u === 'mm' || u === '毫米' ? v / 1000 : u === 'cm' || u === '厘米' || u === '公分' ? v / 100 : v);
+  }
+  m = s.match(new RegExp(`^${num}$`));
+  if (m) {
+    const v = parseFloat(m[1]);
+    return pos(unit === 'cm' ? v / 100 : unit === 'ftin' ? v * 0.3048 : v);
+  }
+  return null;
+}
+
+/* 标定防呆（S28-23）：整张图按这个比例有多大。人住的房子一张户型图 3–60 m 宽；小于 3 m 多半把 cm 填成了 m（610 → 应是 6.10），
+   大于 60 m 多半把 m 填成了 cm 或少了小数点。返回 {ok, alt}：alt = 换一种读法（÷100 或 ×100）之后落进合理范围的米数，没有就 null */
+export function distanceSanity(
+  meters: number,
+  pxDist: number,
+  imgW: number,
+  imgH: number
+): { ok: boolean; extent: number; alt: number | null } {
+  if (!(meters > 0) || !(pxDist > 0)) return { ok: false, extent: 0, alt: null };
+  const ext = Math.max(imgW, imgH) * (meters / pxDist);
+  const ok = ext >= 3 && ext <= 60;
+  let alt: number | null = null;
+  if (!ok) {
+    for (const k of [1 / 100, 100, 1 / 10, 10]) {
+      const e2 = ext * k;
+      if (e2 >= 3 && e2 <= 60) {
+        alt = meters * k;
+        break;
+      }
+    }
+  }
+  return { ok, extent: ext, alt };
+}
+
 export interface BaseImageLike {
   w: number;
   h: number;

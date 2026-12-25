@@ -34,6 +34,9 @@ import * as Placement from './placement';
   // S7：图片底图特征提取（纯 JS Canny+Hough）与放置变换
   traceLines: Trace.traceLines,
   imgTransform: Trace.imgTransform,
+  // S28g：标定距离的解析与防呆（S28-23）
+  parseDistance: Trace.parseDistance,
+  distanceSanity: Trace.distanceSanity,
   // S15：点位被家具挡住的判据（单位 ft）
   pointBlockers: Points.pointBlockers,
   obbCorners: Points.obbCorners,
@@ -42,6 +45,7 @@ import * as Placement from './placement';
   buildGrid: Regions.buildGrid,
   regionAt: Regions.regionAt,
   footprint: Regions.footprint,
+  allRegions: Regions.allRegions, // S28g：墙围合即成房间（S29-11）
   polyArea: Regions.polyArea,
   simplifyClosed: Regions.simplifyClosed,
   // S17：楼梯几何（直跑 / L / U / 双跑 → 踏步 / 平台 / 外轮廓 / 箭头）；家具压在楼梯 / 楼梯口上的面积

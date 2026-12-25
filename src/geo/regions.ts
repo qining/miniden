@@ -571,6 +571,27 @@ export function regionAt(inpOrGrid: RegionInput | Grid, x: number, y: number): R
   return { region: regionFromMask(g, f.mask, f.count), leaked: false };
 }
 
+/** S28g（S29-11 墙围合即成房间）：所有被墙围住的区域 —— 不碰栅格边缘的每个连通块各一个 Region，按面积从大到小。
+    minArea（ft²，缺省 2 ≈ 0.19 m²）以下的碎块（两段墙之间的缝、柱子与墙的夹角）不算房间。
+    从左上角起逐格扫：扫到的每个没见过的空格泛洪一次，泛到边缘的就是「室外」（跳过），其余各成一块。 */
+export function allRegions(inpOrGrid: RegionInput | Grid, minArea = 2): Region[] {
+  const g = 'block' in inpOrGrid ? inpOrGrid : buildGrid(inpOrGrid);
+  if (!g) return [];
+  const seen = new Uint8Array(g.w * g.h);
+  const out: Region[] = [];
+  for (let k = 0; k < g.block.length; k++) {
+    if (g.block[k] || seen[k]) continue;
+    const f = flood(g, k);
+    for (let m = 0; m < f.mask.length; m++) if (f.mask[m]) seen[m] = 1;
+    if (f.touchesEdge) continue;
+    if (f.count * g.cell * g.cell < minArea) continue;
+    const r = regionFromMask(g, f.mask, f.count);
+    if (r && r.area >= minArea) out.push(r);
+  }
+  out.sort((a, b) => b.area - a.area);
+  return out;
+}
+
 /** 房屋外轮廓：从栅格边缘泛洪出「室外」，补集最大连通块的外环。墙没围合 → null */
 export function footprint(inpOrGrid: RegionInput | Grid): Pt2[] | null {
   const g = 'block' in inpOrGrid ? inpOrGrid : buildGrid(inpOrGrid);

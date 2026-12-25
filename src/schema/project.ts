@@ -492,6 +492,7 @@ export interface BaseImage {
   ox: number; // ft
   oy: number; // ft
   rot?: 0 | 90 | 180 | 270; // 默认 0
+  opacity?: number; // S28g：显示时的不透明度 0.05–1（缺省 0.62；底图 ▾ 的透明度滑块）
 }
 
 /* S11b：户型专属构件 / 参考的快照（纯增量可选字段，不进 docToLegacy 投影）。
@@ -880,6 +881,11 @@ export function validate(doc: unknown): ValidationError[] {
       if (!isNum(bi.oy)) fail('baseImage.oy', '必须是数（ft）');
       if (bi.rot !== undefined && bi.rot !== 0 && bi.rot !== 90 && bi.rot !== 180 && bi.rot !== 270)
         fail('baseImage.rot', '必须是 0|90|180|270');
+      if (
+        bi.opacity !== undefined &&
+        (!isNum(bi.opacity) || (bi.opacity as number) < 0.05 || (bi.opacity as number) > 1)
+      )
+        fail('baseImage.opacity', '必须是 0.05–1 的数（S28g 底图透明度）');
     }
   }
 
@@ -1455,6 +1461,7 @@ export function projectSchema(): object {
           ox: { type: 'number' },
           oy: { type: 'number' },
           rot: { enum: [0, 90, 180, 270] },
+          opacity: { type: 'number', minimum: 0.05, maximum: 1 },
         },
       },
       hidden: {

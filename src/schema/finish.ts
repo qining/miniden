@@ -363,10 +363,37 @@ export const RUN_RULES: Rule[] = [
   { key: 'h', ok: (v) => isNum(v) && v > 0, msg: '柜体高必须是正数（ft）' },
 ];
 const FLOORMAT_RULE: Rule = { key: 'floorMat', ok: matOk, msg: '整层地板预设名必须是 1–40 字符的文本' };
-/** S29-02：非当前层的外壳里能放的文档级字段只有 floorMat（LEVEL_KEYS）；kitchenLook 只在顶层 */
-const LEVEL_DOC_RULES: Rule[] = [FLOORMAT_RULE];
+/* S28g：底图透明度（baseImage.opacity，0.05–1）—— 写坏了只修这个字段：数就夹进范围，不是数就丢掉；别的 baseImage 字段归 validate（必填，坏了整份读不动是 S7 的口径）。
+   fresh 不设：validate 自己报 opacity（project.ts），这里只负责洗 */
+export const BASEIMG_OPACITY = [0.05, 1] as const;
+function fixBaseImage(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
+  if (!isObj(v)) return v;
+  const o: Rec = { ...v };
+  const op = o.opacity;
+  if (typeof op === 'number' && Number.isFinite(op)) {
+    const c = Math.min(BASEIMG_OPACITY[1], Math.max(BASEIMG_OPACITY[0], op));
+    drop(`${at}.opacity`, `底图透明度 ${op} 超出 ${BASEIMG_OPACITY[0]}–${BASEIMG_OPACITY[1]}，已按 ${c}`);
+    o.opacity = c;
+  } else {
+    drop(`${at}.opacity`, '底图透明度必须是数，已去掉（按缺省显示）');
+    delete o.opacity;
+  }
+  return o;
+}
+const BASEIMG_RULE: Rule = {
+  key: 'baseImage',
+  ok: (v) =>
+    !isObj(v) ||
+    v.opacity === undefined ||
+    (typeof v.opacity === 'number' && v.opacity >= BASEIMG_OPACITY[0] && v.opacity <= BASEIMG_OPACITY[1]),
+  msg: '底图透明度必须是 0.05–1 的数',
+  fix: fixBaseImage,
+};
+/** S29-02 / S28g：非当前层的外壳里能放的文档级字段只有 floorMat 与这一层的 baseImage（LEVEL_KEYS）；kitchenLook 只在顶层 */
+const LEVEL_DOC_RULES: Rule[] = [FLOORMAT_RULE, BASEIMG_RULE];
 const DOC_RULES: Rule[] = [
   FLOORMAT_RULE,
+  BASEIMG_RULE,
   {
     key: 'kitchenLook',
     ok: (v) => isObj(v) && issuesOf(v, KITCHEN_RULES).length === 0,
