@@ -12560,6 +12560,7 @@ function init3D(){
   // 光
   const amb = new THREE.AmbientLight(0xf2f4f8, .28); scene.add(amb);
   const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x3a3226, .55); scene.add(hemi);
+  const fill = new THREE.LightProbe(undefined, 0); scene.add(fill);   // 白天室内的反弹光（dayFill）：探针系数一直在着色器里，不加灯、不换 program
   const sun = new THREE.DirectionalLight(0xffeeda, 1.85);
   sun.position.set(-18, 30, 38);
   sun.castShadow = true;
@@ -12573,7 +12574,7 @@ function init3D(){
   sun.target.position.set(CTR[0],0,CTR[1]); scene.add(sun.target);
   scene.add(sun);
   three = {renderer, scene, cam, controls, canvas, furnGroup:new THREE.Group(), needsRender:true, dpr:Math.min(devicePixelRatio||1,2),
-           sun, amb, hemi, sunHome:sun.position.clone(), photo:null,
+           sun, amb, hemi, fill, sunHome:sun.position.clone(), photo:null,
            preset:envPresetKey(DOC.env&&DOC.env.preset), night:!!(DOC.env&&DOC.env.mode==='night')};
   three.pool = makeLightPool(scene);   // S28e：固定个数的光源池，必须赶在第一次 render（编 program）之前进场景
   $('#dnDay').classList.toggle('on', !three.night);
@@ -12610,6 +12611,7 @@ function init3D(){
     if(three.camMode!=='fp') controls.update();          // FP 由 fpAim 直接控相机
     if(three.photo) return;                              // 照片模式自己控制渲染
     if(three.needsRender){ three.needsRender=false; if(three.pickHi) three.pickHi.visible=!three.photo; selHiVis();
+      aoSync();                                          // 接触阴影：只在室内、东西变了才重算
       if(three.camMode==='fp') poolFollowCam();          // S28e：室内走动时光源池跟着相机换最近的几盏（带滞回）
       renderer.render(scene,cam); }
   })();
@@ -12638,6 +12640,7 @@ function init3D(){
    LIGHT_POOL.pt 个点光（前 LIGHT_POOL.sh 个带阴影）+ LIGHT_POOL.sp 个聚光：俯瞰 / 室内、0 盏 / 100 盏都是这几个 → program 不因灯数而变。
    室内把这一层、在相机这里估计贡献最大的几盏搬进池子（亮度 × 距离衰减，带滞回，见 lampScore / poolPick）；俯瞰全灭（俯瞰本来就是均匀泛光，以前灯具 ×0.06）。 */
 var LIGHT_POOL = {pt:6, sh:1, sp:2};
+var POOL_DAY = 0.4;
 /* S28e 复核（ADV-05）：池子里没分到灯的格强度是 0，可着色器照样逐像素把这 6 + 2 盏灯的光照算一遍 —— 俯瞰（池子全灭）、
    没有灯的场景每帧白算 8 盏灯（Metal、DPR2 俯瞰每帧 7.3 → 9.9ms）。灯数是 define（固定不变），这里给每盏点光 / 聚光的那段循环体
    外面套一道 uniform 判据：颜色 × 强度全是 0 就整段跳过（所有像素走同一个分支，几乎不花时间；跳过的那段本来加的就是 0，出图逐像素不变）。
@@ -12729,9 +12732,10 @@ function updateLightPool(force){
     shPick.push(keep && keep.s>=e0.s*Math.pow(e0.d/(e0.d+Math.max(1, 0.1*e0.d)), 2) ? keep : e0);
   }
   const queue=pickP.filter(c=>!shPick.includes(c));
+  const dim = three.night ? 1 : POOL_DAY;   // 白天屋里主要是天光来回反弹，灯只是点缀（光追读灯具自己的强度，不受影响）
   const setP=(L, c)=>{
     if(!c){ L.intensity=0; L.position.set(0,-1000,0); return; }
-    const o=c.o; L.color.copy(o.color); L.intensity=o.intensity; L.distance=o.distance; L.decay=o.decay; L.position.copy(c.w);
+    const o=c.o; L.color.copy(o.color); L.intensity=o.intensity*dim; L.distance=o.distance; L.decay=o.decay; L.position.copy(c.w);
   };
   let shChanged=false;
   for(let i=0;i<P.pts.length;i++){
@@ -12751,7 +12755,7 @@ function updateLightPool(force){
   for(let i=0;i<P.sps.length;i++){
     const L=P.sps[i], c=pickS[i];
     if(!c){ L.intensity=0; L.position.set(0,-1000,0); L.target.position.set(0,-1001,0); }
-    else { const o=c.o; L.color.copy(o.color); L.intensity=o.intensity; L.distance=o.distance; L.decay=o.decay; L.angle=o.angle; L.penumbra=o.penumbra;
+    else { const o=c.o; L.color.copy(o.color); L.intensity=o.intensity*dim; L.distance=o.distance; L.decay=o.decay; L.angle=o.angle; L.penumbra=o.penumbra;
       L.position.copy(c.w); if(o.target) o.target.getWorldPosition(L.target.position); else L.target.position.set(c.w.x, c.w.y-1, c.w.z); }
     L.target.updateMatrixWorld();
   }
@@ -14208,11 +14212,185 @@ function buildEnvironment(){
   const pm=new THREE.PMREMGenerator(three.renderer); pm.compileEquirectangularShader();
   const rt=pm.fromEquirectangular(tex), old=three.envRT;
   three.envRT=rt; three.env=rt.texture;
-  three.scene.environment=rt.texture;   // 环境反射两种视角都保留（玻璃/石材反射靠它）
   three.panorama=tex;
+  if(three.envInRT){ try{ three.envInRT.dispose(); }catch(e){ console.warn(e); } three.envInRT=null; }   // 昼夜 / 上下文换了：室内那张也重来
   applyBackdrop();
   pm.dispose();
   if(old && old!==rt){ try{ old.dispose(); }catch(e){ console.warn(e); } }
+}
+/* 白天室内的反弹光（五套实拍 × 同机位对照）。原来的填充光只有 ~1.3 的辐照度，天花 / 离机位远的墙全靠光源池里最近的 6 + 2 盏灯照亮：
+   池子够不着的地方就发灰（把灯全关掉量，天花 180/255，实拍 200 上下）。加灯会加 program，所以缺的那一截用一个光照探针补：
+   每个朝向想要多少总辐照度（DAY_FILL）减去环境光 + 半球光已经给的，写成 SH 系数。天花最亮（地面反弹直接打上去）、
+   两个方向的墙差两成（墙与墙之间有层次）、朝上的面不加（家具顶面不洗白）。光追有自己的反弹，不读这个探针。 */
+var DAY_FILL = {up:1.6, x:1.7, z:2.1, down:3.1};
+function dayFill(on){
+  const L=three.fill, c=L.sh.coefficients; L.intensity = on ? 1 : 0;
+  if(!on) return;
+  const lum=k=>0.2126*k.r+0.7152*k.g+0.0722*k.b, a=lum(three.amb.color)*three.amb.intensity,
+    s=lum(three.hemi.color)*three.hemi.intensity, g=lum(three.hemi.groundColor)*three.hemi.intensity;
+  const U=DAY_FILL.up-a-s, D=DAY_FILL.down-a-g, X=DAY_FILL.x-a-(s+g)/2, Z=DAY_FILL.z-a-(s+g)/2;
+  // E(n) = k + b·y + p·(x²−y²) + q·(z²−1/3)
+  const m=(U+D)/2, p=(X-m)/2, q=Z-(X+m)/2, k=(X+m)/2+q/3;
+  for(const v of c) v.set(0,0,0);
+  const put=(i, v)=>c[i].set(v, v*0.995, v*0.985);
+  put(0, k/0.886227); put(1, (U-D)/2/1.023328); put(6, q/0.743125); put(8, p/0.429043);
+}
+/* 室内的环境反射：一张中性的「房间」（亮天花、浅墙、两扇窗、木地板），给金属 / 石材 / 烤漆反射。以前室内也反射窗外全景：
+   冰箱、灶、洗碗机、拉手全是天蓝色。画布与窗外全景同尺寸 → PMREM 的规格一样 → 切视角不换 program。第一次进室内才做，昼夜切换时重做 */
+function envIndoor(){
+  if(three.envInRT) return three.envInRT.texture;
+  const im=three.panorama.image, W=im.width, H=im.height, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d'), nt=three.night;
+  const lin=(y0, y1, a, b)=>{ const q=g.createLinearGradient(0, y0*H, 0, y1*H); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle=q; g.fillRect(0, y0*H, W, (y1-y0)*H+1); };
+  lin(0, .3, '#f4f3f0', '#dedbd5'); lin(.3, .62, '#c9c5be', '#aaa59d'); lin(.62, 1, '#7d746a', '#9a9086');
+  for(const [x, w, col] of [[.06,.13,'#fbfbf8'],[.56,.16,'#f6f6f3'],[.27,.05,'#8b867f'],[.42,.04,'#77726b'],[.83,.07,'#827d76']]){ g.fillStyle=col; g.fillRect(x*W, .33*H, w*W, .24*H); }   // 窗、门洞、深色柜子：金属上要有明暗
+  if(nt){ g.fillStyle='rgba(16,14,14,.72)'; g.fillRect(0, 0, W, H); }
+  const tex=new THREE.CanvasTexture(c); tex.mapping=THREE.EquirectangularReflectionMapping; tex.encoding=THREE.sRGBEncoding;
+  const pm=new THREE.PMREMGenerator(three.renderer); three.envInRT=pm.fromEquirectangular(tex); pm.dispose(); tex.dispose();
+  return three.envInRT.texture;
+}
+/* ===== 接触阴影（五套实拍 × 同机位对照）：墙角、墙根、家具贴地处的自然暗部 =====
+   几何变了才在 CPU 上算一次，画成几片只变暗不发光的软影片：每层地面、天花各一张低分辨率遮蔽图，墙面一个顶点色网格，全部家具一个顶点色网格。
+   一种材质 = 一个 program；只在室内显示、出帧前才补算（俯瞰 / 2D / 校准里连几何都不建）；不挡点选、不投影、不进光追（光追自己算遮蔽）。 */
+var _aoSrc = null;
+const _aoWhite = ()=>{ const t=new THREE.DataTexture(new Uint8Array([0,0,0,255]), 1, 1); t.needsUpdate=true; return t; };
+/* 只用固定的深度偏移：按坡度偏移的话，侧着看的墙端面会从过梁里透出来 */
+function aoMat(map){ return new THREE.MeshBasicMaterial({map, color:0xffffff, vertexColors:true, transparent:true, depthWrite:false, toneMapped:false, fog:false, polygonOffset:true, polygonOffsetFactor:0, polygonOffsetUnits:-2}); }
+/* 建静态场景时把这一层的遮挡体记下来（坐标 = 层内 ft）：walls = 挡光的墙身（含门头 / 窗台下的墙），low = 落地的柜体与洁具（只压暗地面） */
+function aoCollect(lv, floorSh, ceilSh){
+  if(!_aoSrc) return;
+  const H=CEIL_H, walls=[], low=[];
+  for(const q of wallPolysNow()) walls.push({q:q.map(p=>[p[0],p[1]]), y0:0, y1:H});
+  const seg=(s, th, y0, y1)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<0.05 || y1-y0<0.3) return; const nx=-dy/L*th/2, ny=dx/L*th/2, ex=dx/L*th/2, ey=dy/L*th/2;   // 两头各伸半个墙厚，与 wallMesh(ext) 画出来的一样长
+    walls.push({q:[[s.x1-ex+nx,s.y1-ey+ny],[s.x2+ex+nx,s.y2+ey+ny],[s.x2+ex-nx,s.y2+ey-ny],[s.x1-ex-nx,s.y1-ey-ny]], y0, y1, part:1}); };
+  for(const s of effWalls()){
+    if(s.t==='d') seg(s, (s.wd||lintelWdOf(s))/S, 6.8, H);
+    else if(s.t==='g'){ const w=entById(s._id); if(w ? w.fullHeight : s.fc) continue; const hd=Math.min(w && w.head!=null ? w.head : 7.4, H-0.25), sl=Math.min(w && w.sill!=null ? w.sill : 2.2, Math.max(0, hd-1)); seg(s, .32, 0, sl); seg(s, .32, hd+.1, H); }   // 与 buildLevelStatic 里的窗台墙 / 过梁同一口径
+  }
+  for(const r of effRuns()) for(let i=0;i+1<r.path.length;i++){ const a=r.path[i], b=r.path[i+1], dx=b[0]-a[0], dy=b[1]-a[1]; if(Math.hypot(dx,dy)<0.05) continue;
+    const n=runNormal(dx,dy,a[0],a[1]), d=r.depth; low.push([a, b, [b[0]+n[0]*d,b[1]+n[1]*d], [a[0]+n[0]*d,a[1]+n[1]*d]]); }
+  for(const f of effFixtures()){ if(f.t==='mirror' || f.mount==='hang' || f.t==='shower') continue;
+    const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, t=(f.rot||0)*Math.PI/180, k=f.t==='toilet' ? .8 : 1, w=(f.x2-f.x1)/2*k, d=(f.y2-f.y1)/2*k;
+    low.push([[-w,-d],[w,-d],[w,d],[-w,d]].map(([x,y])=>[cx+x*Math.cos(t)-y*Math.sin(t), cy+x*Math.sin(t)+y*Math.cos(t)])); }
+  _aoSrc.push({y:lv ? lv.elev : 0, H, walls, low, floorSh, ceilSh});
+}
+/* 一张自上而下的遮蔽图：每格朝 16 个方向走 2.2 ft，碰到实心就按距离记一份（墙根约 0.5、墙角约 0.75），再抹平一次 */
+function aoField(quads, bb){
+  const st=0.25, nx=Math.ceil((bb[2]-bb[0])/st)+1, ny=Math.ceil((bb[3]-bb[1])/st)+1, occ=new Uint8Array(nx*ny), val=new Float32Array(nx*ny);
+  for(const q of quads){ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const p of q){ x0=Math.min(x0,p[0]); x1=Math.max(x1,p[0]); y0=Math.min(y0,p[1]); y1=Math.max(y1,p[1]); }
+    const a=v=>Math.max(0,v|0);
+    for(let j=a((y0-bb[1])/st); j<Math.min(ny,(y1-bb[1])/st+1); j++) for(let i=a((x0-bb[0])/st); i<Math.min(nx,(x1-bb[0])/st+1); i++)
+      if(!occ[j*nx+i] && GEO_PTS.pointInPoly([bb[0]+(i+.5)*st, bb[1]+(j+.5)*st], q)) occ[j*nx+i]=1; }
+  const N=16, S9=9, dir=[]; for(let k=0;k<N;k++) dir.push([Math.cos(k/N*2*Math.PI+.1), Math.sin(k/N*2*Math.PI+.1)]);
+  const wt=[]; for(let s=1;s<=S9;s++) wt.push(Math.exp(-(s-1)*st/0.75)/N);
+  for(let j=0;j<ny;j++) for(let i=0;i<nx;i++){ if(occ[j*nx+i]){ val[j*nx+i]=.55; continue; }
+    let v=0; for(const [dx,dy] of dir) for(let s=1;s<=S9;s++){ const x=Math.round(i+dx*s), y=Math.round(j+dy*s); if(x<0||y<0||x>=nx||y>=ny) break; if(occ[y*nx+x]){ v+=wt[s-1]; break; } }
+    val[j*nx+i]=v; }
+  const data=new Uint8Array(nx*ny*4);
+  for(let j=0;j<ny;j++) for(let i=0;i<nx;i++){ let v=0, w=0; for(let b=-1;b<=1;b++) for(let a=-1;a<=1;a++){ const x=i+a, y=j+b; if(x<0||y<0||x>=nx||y>=ny) continue; const k=(a?1:2)*(b?1:2); v+=val[y*nx+x]*k; w+=k; }
+    data[(j*nx+i)*4+3]=Math.min(255, Math.round(v/w*255)); }
+  const t=new THREE.DataTexture(data, nx, ny); t.minFilter=t.magFilter=THREE.LinearFilter; t.needsUpdate=true;
+  return {t, x0:bb[0], y0:bb[1], w:nx*st, h:ny*st};
+}
+/* 顶点色软影片：pos = [x,y,z,…]、al = 每顶点不透明度、idx = 三角形 */
+function aoMesh(pos, al, idx, map, uv){
+  const g=new THREE.BufferGeometry(), n=al.length, col=new Float32Array(n*4); for(let i=0;i<n;i++){ col[i*4]=col[i*4+1]=col[i*4+2]=1; col[i*4+3]=al[i]; }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv ? new Float32Array(uv) : new Float32Array(n*2).fill(.5), 2)); g.setIndex(idx);
+  const m=new THREE.Mesh(g, map.isTexture ? aoMat(map) : map); m.raycast=()=>{}; m.userData.ptSkip=true; m.userData.ao=1; m.renderOrder=-1; return m;
+}
+function aoLevel(src, white, out){
+  const bb=[1e9,1e9,-1e9,-1e9]; for(const p of src.floorSh.getPoints()){ bb[0]=Math.min(bb[0],p.x); bb[1]=Math.min(bb[1],p.y); bb[2]=Math.max(bb[2],p.x); bb[3]=Math.max(bb[3],p.y); }
+  if(!(bb[2]>bb[0] && bb[3]>bb[1])) return;
+  const plane=(sh, quads, y, k, flip)=>{ const f=aoField(quads, bb), g=new THREE.ShapeGeometry(sh), p=g.attributes.position, pos=[], uv=[], al=[], ix=[...g.index.array];
+    for(let i=0;i<p.count;i++){ const x=p.getX(i), z=p.getY(i); pos.push(x, y, z); uv.push((x-f.x0)/f.w, (z-f.y0)/f.h); al.push(k); }
+    if(flip) for(let i=0;i<ix.length;i+=3){ const t=ix[i]; ix[i]=ix[i+1]; ix[i+1]=t; }
+    g.dispose(); const m=aoMesh(pos, al, ix, f.t, uv); m.userData.aoKind=flip ? 'floor' : 'ceil'; m.position.y=src.y; out.add(m); };
+  plane(src.floorSh, src.walls.filter(w=>w.y0<=0).map(w=>w.q).concat(src.low), 0.03, .62, true);
+  plane(src.ceilSh, src.walls.filter(w=>w.y1>=src.H-.01).map(w=>w.q), src.H-0.02, .34, false);
+  // 墙面：贴地、贴天花、墙角三处暗部。墙角 = 朝半圆打 9 条线，2.2 ft 内碰到别的墙就按距离记一份（平直的墙 = 0）
+  const W=src.walls.map(w=>{ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const p of w.q){ x0=Math.min(x0,p[0]); x1=Math.max(x1,p[0]); y0=Math.min(y0,p[1]); y1=Math.max(y1,p[1]); } return Object.assign({bb:[x0,y0,x1,y1]}, w); });
+  const R=2.2, pos=[], al=[], ix=[], used=new Map(), ang=[]; let tw=0; for(let k=-4;k<=4;k++){ const t=k*Math.PI/10, w=Math.cos(t); ang.push([t, w]); tw+=w; }
+  for(const w of W){
+    const c=w.q.reduce((a,p)=>[a[0]+p[0]/4, a[1]+p[1]/4], [0,0]), near=W.filter(o=>o!==w && o.bb[0]<w.bb[2]+R && o.bb[2]>w.bb[0]-R && o.bb[1]<w.bb[3]+R && o.bb[3]>w.bb[1]-R);
+    for(let e=0;e<4;e++){
+      let a=w.q[e], b=w.q[(e+1)%4]; let L=Math.hypot(b[0]-a[0], b[1]-a[1]); if(L<0.12) continue;
+      const u=[(b[0]-a[0])/L, (b[1]-a[1])/L];
+      if(L<.9){ a=[a[0]+u[0]*.03, a[1]+u[1]*.03]; L-=.06; }   // 墙段的端面缩进一点：上半截埋在过梁里，不缩会在墙面上露出一道竖线
+      let n=[u[1], -u[0]]; if(n[0]*(a[0]-c[0])+n[1]*(a[1]-c[1])<0) n=[-n[0], -n[1]];
+      const out1=near.filter(o=>o.q.some(p=>n[0]*(p[0]-a[0])+n[1]*(p[1]-a[1])>.4));   // 只认凸出 0.4 ft 以上的：窗边墙段厚薄差几厘米不算墙角（不然窗边一道竖黑线）
+      const ch=t=>{ const px=a[0]+u[0]*t+n[0]*.03, py=a[1]+u[1]*t+n[1]*.03; if(near.some(o=>o.y0<=w.y0+.01 && o.y1>=w.y1-.01 && (GEO_PTS.pointInPoly([px,py], o.q) || (w.part && !o.part && GEO_PTS.pointInPoly([px-n[0]*.04, py-n[1]*.04], o.q))))) return -1;   // 埋在别的墙里；窗台墙 / 过梁伸进整墙的那半个墙厚与墙面齐平时由墙自己画
+        let v=0; for(const [t0, wt] of ang){ const dx=n[0]*Math.cos(t0)+u[0]*Math.sin(t0), dy=n[1]*Math.cos(t0)+u[1]*Math.sin(t0); let hit=R;
+          for(const o of out1) for(let i=0;i<4;i++){ const p=o.q[i], q=o.q[(i+1)%4], ex=q[0]-p[0], ey=q[1]-p[1], det=dx*ey-dy*ex; if(Math.abs(det)<1e-9) continue;
+            const s=((p[0]-px)*ey-(p[1]-py)*ex)/det, r=((p[0]-px)*dy-(p[1]-py)*dx)/det; if(s>0 && s<hit && r>=0 && r<=1) hit=s; }
+          if(hit<R) v+=wt/tw*(Math.exp(-hit/.8)-Math.exp(-R/.8)); }
+        return v; };
+      // 同一条线上别的墙段已经盖过的那一截不重复画（端头互相咬合处会黑两遍）
+      const key=[Math.round(Math.atan2(n[1],n[0])*180), Math.round((a[0]*n[0]+a[1]*n[1])*40), w.y0.toFixed(1), w.y1.toFixed(1)].join('|'), tx=[-n[1], n[0]], s0=a[0]*tx[0]+a[1]*tx[1], sg=u[0]*tx[0]+u[1]*tx[1]>0 ? 1 : -1;
+      const done=used.get(key) || []; used.set(key, done);
+      const nS=Math.max(1, Math.ceil(L/.25)), at=t=>{ const s=s0+sg*t; return [t, done.some(d=>s>d[0]+.01 && s<d[1]-.01) ? -1 : ch(t)]; }, col=[];
+      for(let i=0;i<=nS;i++){ const q=at(L*i/nS), p=col[col.length-1];
+        if(p && (p[1]<0)!==(q[1]<0)){ let g=p[1]<0 ? q : p, h=p[1]<0 ? p : q; for(let k=0;k<6;k++){ const m=at((g[0]+h[0])/2); if(m[1]<0) h=m; else g=m; } col.push(...(p[1]<0 ? [h, g] : [g, h])); }   // 走进别的墙里的那一点二分找准，不然墙角留一条没压暗的亮边
+        col.push(q); }
+      done.push([Math.min(s0, s0+sg*L), Math.max(s0, s0+sg*L)]);
+      const keep=[0]; for(let i=1;i<col.length;i++){ const l=keep[keep.length-1], A=col[l], B=col[i+1]; if(!B || col[i][1]<0 || B[1]<0 || A[1]<0){ keep.push(i); continue; }
+        let ok=true; for(let j=l+1;j<=i && ok;j++) ok=Math.abs(A[1]+(B[1]-A[1])*(col[j][0]-A[0])/(B[0]-A[0])-col[j][1])<.012; if(!ok) keep.push(i); }
+      const hs=[...new Set([0,.1,.25,.5,.9,1.5].flatMap(d=>[d, src.H-d]).concat([w.y0, w.y1]).filter(h=>h>=w.y0-1e-6 && h<=w.y1+1e-6))].sort((x,y)=>x-y), nh=hs.length, base=pos.length/3;
+      const fall=(d, k, r)=>k*Math.max(0, Math.exp(-d/r)-Math.exp(-1.5/r));
+      for(const i of keep){ const [t, v]=col[i]; for(const h of hs){ pos.push(a[0]+u[0]*t+n[0]*.012, src.y+h, a[1]+u[1]*t+n[1]*.012); al.push(1-(1-fall(h,.24,.4))*(1-fall(src.H-h,.15,.45))*(1-Math.min(.3, Math.max(0,v)*.62))); } }
+      const front=(u[0]*n[1]-u[1]*n[0])>0;
+      for(let k=0;k+1<keep.length;k++){ if(col[keep[k]][1]<0 || col[keep[k+1]][1]<0) continue; for(let h=0;h+1<nh;h++){ const p=base+k*nh+h, q=p+nh; if(!(al[p]>.004 || al[q]>.004 || al[p+1]>.004 || al[q+1]>.004)) continue;
+        if(front) ix.push(p,q,q+1, p,q+1,p+1); else ix.push(p,q+1,q, p,p+1,q+1); } }
+    }
+  }
+  if(ix.length){ const m=aoMesh(pos, al, ix, white); m.userData.aoKind='wall'; out.add(m); }
+}
+/* 一件家具贴地的影子（本地坐标）：把离地 3 ft 以内的三角形铺到格子上，记每格最低的高度 → 越贴地越黑，再抹开半英尺。
+   只跟几何走（rec.g 换了才重算），挪动只换变换 */
+function aoContact(g){
+  g.updateMatrixWorld(true); const inv=new THREE.Matrix4().copy(g.matrixWorld).invert(), m4=new THREE.Matrix4(), tri=[], v=[0,1,2].map(()=>new THREE.Vector3());
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  g.traverse(o=>{ if(!o.isMesh || !o.geometry || !o.geometry.attributes.position || (o.material && o.material.transparent)) return;
+    const p=o.geometry.attributes.position, I=o.geometry.index, n=I ? I.count : p.count; m4.multiplyMatrices(inv, o.matrixWorld);
+    for(let i=0;i+2<n;i+=3){ let lo=9; for(let k=0;k<3;k++){ v[k].fromBufferAttribute(p, I ? I.getX(i+k) : i+k).applyMatrix4(m4); lo=Math.min(lo, v[k].y); } if(lo>3) continue;
+      for(const q of v){ tri.push(q.x, q.y, q.z); x0=Math.min(x0,q.x); x1=Math.max(x1,q.x); z0=Math.min(z0,q.z); z1=Math.max(z1,q.z); } } });
+  if(!tri.length) return null;
+  const M=.6; x0-=M; z0-=M; x1+=M; z1+=M; const st=Math.max(.2, (x1-x0)/36, (z1-z0)/36), nx=Math.ceil((x1-x0)/st)+1, nz=Math.ceil((z1-z0)/st)+1;
+  const lo=new Float32Array(nx*nz).fill(9);
+  for(let i=0;i<tri.length;i+=9){ const n=Math.min(40, Math.ceil(Math.max(Math.hypot(tri[i+3]-tri[i],tri[i+5]-tri[i+2]), Math.hypot(tri[i+6]-tri[i],tri[i+8]-tri[i+2]), Math.hypot(tri[i+6]-tri[i+3],tri[i+8]-tri[i+5]))/st*1.5)+1);
+    for(let a=0;a<=n;a++) for(let b=0;a+b<=n;b++){ const s=a/n, t=b/n, r=1-s-t, x=Math.round((tri[i]*r+tri[i+3]*s+tri[i+6]*t-x0)/st), z=Math.round((tri[i+2]*r+tri[i+5]*s+tri[i+8]*t-z0)/st), y=tri[i+1]*r+tri[i+4]*s+tri[i+7]*t, j=z*nx+x; if(y<lo[j]) lo[j]=y; } }
+  let f=Float32Array.from(lo, h=>h>=3 ? 0 : .75*Math.exp(-Math.max(0,h)/.35)+.25*Math.exp(-Math.max(0,h)/1.6));
+  const rad=Math.max(1, Math.round(.28/st)); for(let pass=0;pass<2;pass++) for(const [dx,dz] of [[1,0],[0,1]]){ const o=new Float32Array(f.length);
+    for(let z=0;z<nz;z++) for(let x=0;x<nx;x++){ let s=0; for(let k=-rad;k<=rad;k++){ const a=x+dx*k, b=z+dz*k; if(a>=0&&b>=0&&a<nx&&b<nz) s+=f[b*nx+a]; } o[z*nx+x]=s/(2*rad+1); } f=o; }
+  const pos=[], al=[], ix=[]; for(let z=0;z<nz;z++) for(let x=0;x<nx;x++){ pos.push(x0+x*st, z0+z*st); const edge=x===0||z===0||x===nx-1||z===nz-1; al.push(edge ? 0 : Math.min(.66, f[z*nx+x]*.84)); }
+  for(let z=0;z+1<nz;z++) for(let x=0;x+1<nx;x++){ const p=z*nx+x; if(al[p]+al[p+1]+al[p+nx]+al[p+nx+1]>.02) ix.push(p,p+nx,p+nx+1, p,p+nx+1,p+1); }
+  return ix.length ? {pos, al, ix} : null;
+}
+function aoFurniture(white, out){
+  const pos=[], al=[], ix=[], rugs=[], isRug=k=>k==='rug' || k==='playMat';
+  for(const it of state.items){ const sp=itemSpec(it); if(sp && isRug(sp.kind)) rugs.push({it, w:cm2ft(sp.w)/2, d:cm2ft(sp.d)/2, h:cm2ft(sp.h)}); }
+  for(const it of state.items){
+    const sp=itemSpec(it), rec=three.furnMap && three.furnMap.get(it.uid); if(!sp || !rec || isRug(sp.kind) || itemZ(it)>.15) continue;
+    if(rec.aoG!==rec.g){ rec.aoG=rec.g; rec.ao=aoContact(rec.g); }
+    if(!rec.ao) continue;
+    let y=.036; for(const r of rugs){ if(itemLevel(r.it)!==itemLevel(it)) continue; const t=(r.it.rot||0)*Math.PI/180, dx=it.x-r.it.x, dy=it.y-r.it.y; if(Math.abs(dx*Math.cos(t)+dy*Math.sin(t))<r.w && Math.abs(-dx*Math.sin(t)+dy*Math.cos(t))<r.d) y=Math.max(y, r.h+.012); }
+    const t=(it.rot||0)*Math.PI/180, c=Math.cos(t), s=Math.sin(t), e=levelElev(itemLevel(it)), b=pos.length/3, A=rec.ao;
+    for(let i=0;i<A.al.length;i++){ const x=A.pos[i*2], z=A.pos[i*2+1]; pos.push(it.x+x*c-z*s, e+y, it.y+x*s+z*c); al.push(A.al[i]); }
+    for(const i of A.ix) ix.push(b+i);
+  }
+  if(ix.length){ const m=aoMesh(pos, al, ix, white); m.userData.aoKind='furn'; m.frustumCulled=false; out.add(m); }
+}
+/* 出帧前（和进室内时）调用：aoDirty 第 1 位 = 墙 / 地 / 天花，第 2 位 = 家具。俯瞰 / 2D 只藏起来，不算 */
+function aoSync(){
+  if(!three) return;
+  const on = three.camMode==='fp' && is3D() && !CALIB;
+  if(!three.ao){ if(!on) return; const g=new THREE.Group(); g.name='ao'; g.userData.noMerge=true; const st=new THREE.Group(), fu=new THREE.Group(); g.add(st, fu); three.scene.add(g); three.ao={g, st, fu, white:aoMat(_aoWhite())}; three.aoDirty=3; }
+  const A=three.ao; A.g.visible=on;   // A.white = 墙面与家具共用、一直留着的那份材质：全释放的话 program 跟着没了，挪一件家具就重编一次
+  if(!on || !three.aoDirty) return;
+  const wipe=G=>{ for(const m of [...G.children]){ m.geometry.dispose(); if(m.material!==A.white){ m.material.map.dispose(); m.material.dispose(); } G.remove(m); } };
+  if(three.aoDirty&1){ wipe(A.st); for(const s of (three.aoSrc||[])) aoLevel(s, A.white, A.st); }
+  if(three.aoDirty&2){ wipe(A.fu); aoFurniture(A.white, A.fu); }
+  three.aoDirty=0;
 }
 /* 照明方案：娃娃屋=均匀泛光（看清造型与贴图，不受灯具影响）；室内=真实灯光 */
 const _WHITE = new THREE.Color(1,1,1);
@@ -14241,6 +14419,7 @@ function applyLightMode(){
     hemi.color.set(tint.day[1]).lerp(_WHITE, 0.8); hemi.groundColor.set(0xa8a29a); hemi.intensity=1.15;
     renderer.toneMappingExposure=0.92;
   }
+  dayFill(fp && !night);
   three.scene.traverse(o=>{ if(o.userData && o.userData.shell) o.castShadow = fp; });
   const on = three.lightsOn!==false;
   const fix = !on ? 0 : (fp ? 1 : 0.06);     // 娃娃屋里灯具几乎不参与照明，避免局部过曝
@@ -14265,6 +14444,8 @@ function setLights(on){
 function applyBackdrop(){
   if(!three) return;
   const fp = three.camMode==='fp';
+  if(three.ao) three.ao.g.visible = fp && is3D();
+  three.scene.environment = fp ? envIndoor() : three.env;   // 环境反射两种视角都保留（玻璃 / 石材 / 金属靠它）；室内反射的是屋里，不是窗外的蓝天
   if(fp && three.panorama){
     three.scene.background = three.panorama;
     /* S28-18 ①：室内不再开雾。雾的近界 130ft，室内几何根本进不了雾区（全景背景本来就不受雾影响）：开 / 不开雾 4 个方向逐像素比，
@@ -14709,6 +14890,7 @@ function buildStatic3D(){
   const b = buildStaticTree(), old = three.staticGroup;
   if(three._staticPlan!==PLAN_ID){ mirDropForeign(); three._staticPlan=PLAN_ID; }   // S28e 复核第 3 轮 R3-02：换了户型，上一份烘的反射不留
   mirrorAdopt(three.mirrors, b.mirrors);   // S28e 复核第 2 轮 R2-02：新镜面先挂上旧镜面烘好的那张，重烘之前不退回窗外全景（旧树释放前转过来；别的户型烘的不认）
+  three.aoSrc = b.ao; three.aoDirty = 3;   // 接触阴影：墙 / 地 / 天花和家具都重算（下一次在室内出帧时）
   three.mirrors = b.mirrors;       // 每次重建静态构件都要重新收集镜面
   three.levelGroups = b.levelGroups;
   if(old){
@@ -14731,7 +14913,7 @@ function buildStatic3D(){
    上一层楼板在下一层楼梯处开洞；每层各自按材质合并（合并按组内坐标，层的高度偏移不丢）。 */
 function buildStaticTree(){
   const keepM=three.mirrors, keepL=three.levelGroups, keepU=three.cutUnits;
-  three.mirrors = []; three.levelGroups = new Map(); three.cutUnits = new Map();   // 建的过程往这几个里收（镜面、楼层组、S29d 剖切单元）
+  _aoSrc = []; three.mirrors = []; three.levelGroups = new Map(); three.cutUnits = new Map();   // 建的过程往这几个里收（镜面、楼层组、S29d 剖切单元）
   const root = new THREE.Group();
   try{
     const memo=fn=>{ const k=_wallPolysMemo; _wallPolysMemo=wallPolys(); try{ return fn(); } finally{ _wallPolysMemo=k; } };   // 这一层建的过程里 wallPolys 只算一次
@@ -14745,7 +14927,7 @@ function buildStaticTree(){
         withLevel(lv.id, ()=>memo(()=>buildLevelStatic(g, lv, holes, lv.id===lvs[0].id)));
       }
     }
-    return {root, mirrors:three.mirrors, levelGroups:three.levelGroups, cutUnits:three.cutUnits};
+    return {root, mirrors:three.mirrors, levelGroups:three.levelGroups, cutUnits:three.cutUnits, ao:_aoSrc};
   } finally { three.mirrors=keepM; three.levelGroups=keepL; three.cutUnits=keepU; }
 }
 /* S28-51：只换材质的预览。照常把静态场景再建一棵（同一个函数，结果一定对），但不换上去：新旧两棵逐节点对 ——
@@ -15020,6 +15202,13 @@ function doorPaintTex(){
   const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
   t.repeat.set(1.6,3.2); t.encoding=THREE.sRGBEncoding;
   _doorPaint=t; _doorPaintRS=_rs; return t;
+}
+/* 台盆柜正面怎么分（宽 w ft、nb 个盆）：[{k:'door'|'dr', w, s: 拉手在哪一侧}]，从左到右。盆下是一对门，其余地方够 0.9 ft 就是抽屉，抽屉每摞不超过 2 ft */
+function vanityCols(w, nb){
+  const door=(dw)=>dw<1.3 ? [{k:'door', w:dw, s:1}] : [{k:'door', w:dw/2, s:1}, {k:'door', w:dw/2, s:-1}];
+  const dr=(dw)=>{ const n=Math.max(1, Math.ceil(dw/2)); return Array.from({length:n}, ()=>({k:'dr', w:dw/n, s:0})); };
+  if(nb===2){ const mid=Math.max(1, w*0.22), side=(w-mid)/2, db=Math.min(side, 2.8), ex=side-db; return ex>=.9 ? [...dr(ex), ...door(db), ...dr(mid), ...door(db), ...dr(ex)] : [...door(side), ...dr(mid), ...door(side)]; }
+  const ex=(w-2.4)/2; return ex>=.9 ? [...dr(ex), ...door(w-2*ex), ...dr(ex)] : door(w);
 }
 function buildLevelStatic(scene, lv, holes, lowest){
   const matWall = new THREE.MeshPhysicalMaterial({color:0xd8d5d0, roughness:1.0,
@@ -15300,6 +15489,21 @@ function buildLevelStatic(scene, lv, holes, lowest){
     // 并打 noMerge——mergeByMaterial 会把同材质 mesh 提到 staticGroup 根，把 Group 掏空、丢掉旋转。
     // rot=0/缺省 → 完全保持旧平铺路径（内置 13 件与改动前逐位一致）
     let fxMeshes=[];
+    /* 场景对照：浴缸 / 台盆要看得见内腔。圆角矩形的一圈圈轮廓（rings = [半宽, 半深, 圆角, 高度]，自上而下）连成碗壁，最后一圈封底 */
+    const rrPts=(hw, hd, r)=>{ r=Math.min(r, hw-.01, hd-.01); const P=[]; for(const [sx,sz,a0] of [[1,1,0],[-1,1,1],[-1,-1,2],[1,-1,3]]) for(let k=0;k<=5;k++){ const a=(a0+k/5)*Math.PI/2; P.push([sx*(hw-r)+Math.cos(a)*r, sz*(hd-r)+Math.sin(a)*r]); } return P; };
+    const bowlGeo=(rings)=>{ const n=24, pos=[], ix=[]; for(const [hw,hd,r,y] of rings) for(const p of rrPts(hw,hd,r)) pos.push(p[0], y, p[1]);
+      const m=rings.length; pos.push(0, rings[m-1][3], 0);
+      for(let j=0;j+1<m;j++) for(let i=0;i<n;i++){ const a=j*n+i, b=j*n+(i+1)%n; ix.push(a, a+n, b, b, a+n, b+n); }
+      for(let i=0;i<n;i++) ix.push((m-1)*n+i, m*n, (m-1)*n+(i+1)%n);
+      const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2)); g.setIndex(ix); g.computeVertexNormals(); return g; };
+    // 开了洞的板（台面 / 缸沿）：holes = [中心x, 中心z, 半宽, 半深, 圆角]，坐标相对板心
+    const slabGeo=(w, h, d, holes)=>{ const sh=new THREE.Shape(); sh.moveTo(-w/2,-d/2); sh.lineTo(w/2,-d/2); sh.lineTo(w/2,d/2); sh.lineTo(-w/2,d/2); sh.closePath();
+      for(const [hx,hz,hw,hd,r] of holes) sh.holes.push(new THREE.Path(rrPts(hw,hd,r).map(p=>new THREE.Vector2(hx+p[0], -(hz+p[1])))));
+      const g=new THREE.ExtrudeGeometry(sh, {depth:h, bevelEnabled:false}); g.rotateX(-Math.PI/2); return g; };
+    // 弯嘴龙头：立管 + 半圈弯 + 出水口，嘴朝 (dx,dz)
+    const goose=(mat, x, y, z, hh, r, dx, dz)=>{ const th=Math.atan2(dx, dz), put=(geo, u, v, ry)=>{ const m=new THREE.Mesh(geo, mat); m.position.set(x+dx*u, v, z+dz*u); if(ry) m.rotation.y=th+Math.PI/2; return addFx(m); };
+      put(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 14), 0, y+0.025); put(new THREE.CylinderGeometry(0.032, 0.036, hh, 12), 0, y+hh/2);
+      put(new THREE.TorusGeometry(r, 0.032, 8, 16, Math.PI), r, y+hh, true); put(new THREE.CylinderGeometry(0.032, 0.032, 0.12, 12), r*2, y+hh-0.06); };
     const addFx=(m,shadows=true)=>{
       if(shadows) m.castShadow=m.receiveShadow=true;
       scene.add(m); fxMeshes.push(m); return m;
@@ -15323,18 +15527,25 @@ function buildLevelStatic(scene, lv, holes, lowest){
           cyl(0.045, 0.45, mChrome, cx, topY+0.2, back+0.12, 10);
         } else {
           const hang=f.mount==='hang', cabH = hang ? 1.6 : 2.62, cabY0 = hang ? topY-0.17-1.6 : 0;
-          box(w, cabH, d, mCab, cx, cabY0+cabH/2, cz);                                   // 柜体
+          const z1=y2, fD=0.07;                                                           // 柜门面；门板厚 fD，算在占地里
           if(!hang) box(w-0.08, 0.3, d-0.12, new THREE.MeshStandardMaterial({color:0x1a1a1a, roughness:.9}), cx, 0.15, cz+0.04); // 踢脚凹槽
-          const two=(f.wcm||60)>=120, bowls = two ? [x1+w*0.25, x1+w*0.75] : [cx];
-          box(w+0.04, 0.12, d+0.04, form==='cabinet' ? mPorc : mTop, cx, topY-0.06, cz);  // 台面（一体柜盆 = 陶瓷台盆一体）
+          const two=(f.wcm||60)>=120, bowls = two ? [x1+w*0.25, x1+w*0.75] : [cx], mT=form==='cabinet' ? mPorc : mTop;
+          const bw=Math.min(w/(two?2:1)-0.4, d*1.1)*0.4, bd=d*0.275, bz=d*0.05, sunk=form!=='vessel';
+          { const c=new THREE.Mesh(slabGeo(w, cabH, d-fD, sunk ? bowls.map(bx=>[bx-cx, bz+fD/2, bw+.012, bd+.012, 0.17]) : []), mCab); c.position.set(cx, cabY0, cz-fD/2); addFx(c); }   // 柜体（盆的位置让空）
+          { const t=new THREE.Mesh(slabGeo(w+0.04, 0.12, d+0.04, sunk ? bowls.map(bx=>[bx-cx, bz, bw, bd, 0.16]) : []), mT); t.position.set(cx, topY-0.12, cz); addFx(t); }  // 台面（一体柜盆 = 陶瓷台盆一体），台下 / 一体盆在台面上开洞
           for(const bx of bowls){
-            if(form==='vessel'){ cyl(Math.min(w/(two?2:1), d)*0.3, 0.42, mPorc, bx, topY+0.21, cz+d*0.04, 24); }
-            else { box(Math.min(w/(two?2:1)-0.4, d*1.1)*0.8, 0.06, d*0.55, mTubIn, bx, topY+0.005, cz+d*0.05); }
-            cyl(0.04, form==='vessel' ? 0.9 : 0.5, mChrome, bx, topY+(form==='vessel' ? 0.45 : 0.25), back+0.12, 10);
+            if(!sunk) cyl(Math.min(w/(two?2:1), d)*0.3, 0.42, mPorc, bx, topY+0.21, cz+d*0.04, 24);
+            else { const b=new THREE.Mesh(bowlGeo([[bw+.01,bd+.01,.17,topY-.1],[bw-.02,bd-.02,.15,topY-.3],[bw-.12,bd-.1,.12,topY-.42]]), mTubIn); b.position.set(bx, 0, cz+bz); addFx(b); cyl(0.05, 0.02, mChrome, bx, topY-0.41, cz+bz, 14); }
+            goose(mChrome, bx, topY, back+0.16, sunk ? 0.5 : 0.85, 0.15, 0, 1);
           }
-          // 门缝：两扇门的竖缝（细黑线），有把手感
-          const seam=new THREE.MeshStandardMaterial({color:0x222222, roughness:.8});
-          if(w>2.2) box(0.02, cabH-0.2, 0.01, seam, cx, cabY0+cabH/2, y2+0.005);
+          /* 门板 / 抽屉：每个盆下面一对门，盆与盆之间、盆两边够宽就是一摞三个抽屉；缝 1.5 cm、每块一根拉手 */
+          const mGap=new THREE.MeshStandardMaterial({color:0x050505, roughness:.9}), y0=cabY0+(hang ? 0.03 : 0.33), y1f=cabY0+cabH-(hang ? 0.03 : 0.1);
+          box(w-0.06, y1f-y0, 0.012, mGap, cx, (y0+y1f)/2, z1-fD+0.006);
+          const cols=vanityCols(w, bowls.length), HP=Math.min(0.42, w*0.2); let xx=x1;
+          for(const c of cols){ const n=c.k==='dr' ? 3 : 1;
+            for(let r=0;r<n;r++){ const ph=(y1f-y0)/n, py=y0+ph*(r+.5), px=xx+c.w/2, m=box(c.w-0.05, ph-0.05, fD-0.012, mCab, px, py, z1-(fD-0.012)/2); m.userData.vanityFront=c.k;
+              const pull = n>1 ? box(Math.min(HP, c.w*.5), 0.035, 0.05, mChrome, px, py+ph*0.24, z1+0.02) : box(0.035, HP, 0.05, mChrome, px+c.s*(c.w/2-0.13), y1f-HP/2-0.18, z1+0.02); pull.userData.vanityPull=1; }
+            xx+=c.w; }
         }
       } else if(f.t==='toilet' && f.form){
         // S26d：马桶的新形式。朝向与旧画法一致：dir='S' 水箱在北（y1），否则水箱在东（x2）
@@ -15350,9 +15561,12 @@ function buildLevelStatic(scene, lv, holes, lowest){
         if(form==='one'){ const p=at(0, tk+(L-tk)*0.3); box(north ? W*0.7 : (L-tk)*0.5, 1.1, north ? (L-tk)*0.5 : W*0.7, mPorc, p[0], 0.55, p[1]); }
       } else if(f.t==='tub' && fxForm(f)==='free'){
         // S26d：独立式浴缸 = 椭圆缸体，没有台沿
-        const tub=new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.45, 1.8, 32), mPorc); tub.scale.set(w, 1, d2); tub.position.set(cx, 0.9, cz); addFx(tub);
-        const inn=new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.42, 0.1, 32), mTubIn); inn.scale.set(w, 1, d2); inn.position.set(cx, 1.62, cz); addFx(inn);
-        cyl(0.05, 2.6, mChrome, x1+w*0.12, 1.3, cz, 10);
+        const V=(a)=>a.map(p=>new THREE.Vector2(p[0], p[1])), oval=(pts, mat)=>{ const m=new THREE.Mesh(new THREE.LatheGeometry(V(pts), 40), mat); m.scale.set(w, 1, d2); m.position.set(cx, 0, cz); return addFx(m); };
+        oval([[0.40,0],[0.43,0.12],[0.455,0.7],[0.475,1.3],[0.498,1.76],[0.5,1.8],[0.492,1.84],[0.47,1.84],[0.462,1.8]], mPorc);   // 外壁 + 缸沿
+        oval([[0.462,1.8],[0.445,1.4],[0.42,0.9],[0.38,0.55],[0.30,0.42],[0.0005,0.4]], mTubIn).userData.tubWell=1;   // 内腔（以前是埋在实心缸里的一片）
+        cyl(0.08, 0.03, mChrome, cx, 0.415, cz, 14);
+        const gx=x1+w*0.07, gz=y1+d2*0.12, gl=Math.hypot(cx-gx, cz-gz);   // 落地龙头站在椭圆外的那个角上，嘴朝缸里
+        goose(mChrome, gx, 0, gz, 2.75, 0.24, (cx-gx)/gl, (cz-gz)/gl);
       } else if(f.t==='basin'){
         box(w, 0.05, d2, mPorcD, cx, 2.60, cz);              // 盆口
         box(w-0.28, 0.42, d2-0.28, mPorc, cx, 2.40, cz);     // 盆体
@@ -15372,10 +15586,11 @@ function buildLevelStatic(scene, lv, holes, lowest){
         }
       } else if(f.t==='tub'){
         const r=F2(3.2);
-        box(w, 1.62, d2, mPorc, cx, 0.81, cz);                            // 台沿整体
-        box(w-2*r, 1.34, d2-2*r, mTubIn, cx, 0.79, cz);                   // 内胆（略低）
+        const hw=w/2-r, hd=d2/2-r;
+        { const t=new THREE.Mesh(slabGeo(w, 1.62, d2, [[0, 0, hw, hd, 0.35]]), mPorc); t.position.set(cx, 0, cz); addFx(t);                 // 缸沿 + 裙板：中间是空的
+          const b=new THREE.Mesh(bowlGeo([[hw+.005,hd+.005,.35,1.58],[hw-.06,hd-.05,.34,1.1],[hw-.16,hd-.12,.32,.55],[hw-.34,hd-.26,.25,.42]]), mTubIn); b.position.set(cx, 0, cz); b.userData.tubWell=1; addFx(b); }   // 内腔（以前是埋在实心缸里的一块）
         const fx = f.fa==='W' ? x1+F2(6.4) : x2-F2(6.4);
-        cyl(0.05, 0.55, mChrome, fx, 1.85, cz, 10);                       // 龙头
+        goose(mChrome, fx+(f.fa==='W' ? -1 : 1)*F2(4.6), 1.62, cz, 0.3, 0.16, f.fa==='W' ? 1 : -1, 0);                       // 龙头（立在缸沿上，嘴朝缸里）
       } else if(f.t==='mirror' && f.shape){
         // S27c：镜面朝 +y（背 = y1 贴墙，与洗手台同一口径）；平面几何（ShapeGeometry）在 xy 平面里正好朝 +z
         const sh=f.shape, md=mirrorDims(sh, f.msize), MB=(f.mz!=null ? f.mz : mirrorZDefault(f))/30.48, MH=md.h/30.48, W=w;
@@ -15749,6 +15964,7 @@ function buildLevelStatic(scene, lv, holes, lowest){
       box(w-0.03, 0.018, 0.012, mSeam, 0, H-0.42, f+0.024); bar(w*0.78, 0, H-0.6, f+0.02, false);
     }
   }
+  aoCollect(lv, shape, ceilShape);
   // S12：用户画的台面/柜体 run（文档实体，随 ProjectDoc 走）。
   // 柜体从 path（靠墙前沿）向户型内侧伸 depth；台面石板等厚外挑。
   const nRun0 = scene.children.length;   // S29d：台面 / 柜体 / 模块不是挂在墙上的东西（吧台高的台面板底边也高过 90 cm）；吊柜除外
@@ -21233,7 +21449,6 @@ MODELS['bedmetal'] = (C) => {
   const W=C.w, D=C.d;
   const M1 = C.M('#26282c', {metal:.6, rough:.4, envI:.7});
   const M2 = C.M('#e8e6e2', {fabric:true, rough:.9, envI:.12});
-  const M3 = C.M('#f2f0ec', {fabric:true, rough:.9, envI:.12});
   // 围框：4 根管 5 宽×12 高，3→15 + 4 角脚
   C.box(cm(5), cm(12), D-cm(6), M1, -(W/2-cm(2.5)), cm(3), 0);
   C.box(cm(5), cm(12), D-cm(6), M1,  (W/2-cm(2.5)), cm(3), 0);
@@ -21248,9 +21463,8 @@ MODELS['bedmetal'] = (C) => {
   }
   // 床垫 (W-8)×27×(D-8)，17→44
   C.rb(W-cm(8), cm(27), D-cm(8), cm(4), M2, 0, cm(17), 0, 4);
-  // 双枕 44→57（顶 57 ≈ 95% 高填充），床头 -z
-  for(const sx of [-1,1])
-    C.rb(W/2-cm(12), cm(13), cm(38), cm(4), M3, sx*(W/4-cm(3)), cm(44), -(D/2-cm(27)), 4);
+  // 床品：没有床头板 → 枕头平放（顶 58 ≈ 97% 高填充）；被子两侧、床尾垂到围框上沿
+  bedding(C.g, {w:W-cm(8), d:D-cm(8), top:cm(44), side:cm(3.5), foot:cm(3.5), hem:cm(18), ph:cm(15.5)});
   C.g.updateMatrixWorld(true);
   const bb=new T.Box3().setFromObject(C.g), off=new T.Vector3();
   bb.getCenter(off);
@@ -21342,15 +21556,49 @@ MODELS['idanas'] = (C) => {
 
 /* 床「带床垫」版本：床架 + VALEVÅG 弹簧床垫（Queen 152×203 / King 193×203，厚 20）。
    床垫居中放在排骨架上；床架模型末尾已把原点归到占地中心，床垫直接居中即可。 */
-function mattressOn(C, mw, md, slatTop){
+function mattressOn(C, mw, md, slatTop, bd){
   const M = C.M('#f2efe6', {fabric:true, sheen:.05, envI:.2});
   C.rb(C.cm(mw), C.cm(20), C.cm(md), C.cm(4), M, 0, C.cm(slatTop), 0, 3);
+  bedding(C.g, Object.assign({w:C.cm(mw), d:C.cm(md), top:C.cm(slatTop+20)}, bd));
 }
-MODELS['malm-m']      = (C) => { MODELS['malm'](C);      mattressOn(C, 152, 203, 28); };
-MODELS['malmk-m']     = (C) => { MODELS['malm'](C);      mattressOn(C, 193, 203, 28); };
-MODELS['gullaberg-m'] = (C) => { MODELS['gullaberg'](C); mattressOn(C, 152, 203, 16); };
-MODELS['songesand-m'] = (C) => { MODELS['songesand'](C); mattressOn(C, 152, 203, 16); };
-MODELS['idanas-m']    = (C) => { MODELS['idanas'](C);    mattressOn(C, 152, 203, 46); };
+/* 床品（场景对照：只有床垫像样品间）：两只枕头 + 一床有厚度、两侧和床尾垂下来的被子 + 翻折边，中性白 / 浅灰。
+   w / d / top = 床垫的宽 / 深 / 顶面（ft，居中，床头在 −z）；side = 每侧能往外垂多宽（床架比床垫宽出来的那点，0 = 床垫嵌在框里，被子只盖顶面），
+   hem / hemF = 侧边 / 床尾垂到的高度，foot = 床尾能往外多少，lean = 有床头板可靠（枕头斜靠，否则平放），ph = 枕头厚。都不出床的占地 */
+function pillowGeo(w, h, t){
+  const N=8, pos=[], uv=[], ix=[], e=v=>Math.pow(Math.max(0, 1-Math.pow(Math.abs(v), 3.2)), .5);
+  for(const s of [1,-1]) for(let j=0;j<=N;j++) for(let i=0;i<=N;i++){ const u=Math.sin((i/N-.5)*Math.PI), v=Math.sin((j/N-.5)*Math.PI);
+    pos.push(u*w/2*(1-.07*(1-v*v)), v*h/2*(1-.09*(1-u*u)), s*t/2*e(u)*e(v)); uv.push(i/N, j/N); }
+  const n=(N+1)*(N+1); for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const a=j*(N+1)+i, b=a+N+1; ix.push(a,a+1,b+1, a,b+1,b, n+a,n+b+1,n+a+1, n+a,n+b,n+b+1); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+/* 被子：一张网格布盖在床垫上，沿横截面和床尾翻过圆角再垂下来；最外一圈往里收 = 看得出厚度 */
+function duvetGeo(hw, z0, z1, top, th, hemS, hemF){
+  const r=Math.min(.22, hw*.2), edge=(L, hem)=>{ const y1=top+th, P=[[L-r*1.6, y1, 0]]; for(let k=1;k<=4;k++){ const a=k/4*Math.PI/2; P.push([L-r+Math.sin(a)*r, y1-r*.75+Math.cos(a)*r*.75, 0]); }
+    if(hem<y1-r-.05){ P.push([L, (y1-r+hem)/2, .5]); P.push([L, hem+.03, 1]); } P.push([L-.05, Math.min(hem, y1-r*.75), 1]); P.push([L-.12, Math.min(hem, y1-r*.75)+.03, 1]); return P; };
+  const S=edge(hw, hemS), F=edge(z1, hemF), top0=top+th, X=[...S].reverse().map(p=>[-p[0],p[1],p[2]]); for(let i=1;i<8;i++){ const t=-1+i/4; X.push([t*(hw-r*1.6), top0, 0]); } X.push(...S);
+  const Z=[]; const zE=z1-r*1.6; for(let j=0;j<=9;j++) Z.push([z0+(zE-z0)*j/9, top0, 0]); Z.push(...F.slice(1));
+  const pos=[], uv=[], ix=[], nx=X.length;
+  Z.forEach(([z, yz, dz], j)=>X.forEach(([x, yx, dx], i)=>{
+    const flat=1-Math.max(dx, dz), puff=flat*(.022*Math.sin(x*2.3+z*1.1)+.016*Math.sin(z*3.4-x*1.3+1)), wave=(dx>dz ? Math.sin(z*5.2) : Math.sin(x*4.7+.6))*.018*Math.max(dx, dz);   // 顶面微鼓、垂边微褶（往里收，不出占地）
+    pos.push(x-Math.sign(x)*(dx ? Math.abs(wave) : 0), Math.min(yx, yz)+(yx===top0 && yz===top0 ? Math.min(.03, puff) : 0), z-(dz ? Math.abs(wave) : 0)); uv.push(x/2, (z+yz)/2); }));
+  for(let j=0;j+1<Z.length;j++) for(let i=0;i+1<nx;i++){ const a=j*nx+i, b=a+nx; ix.push(a,b,a+1, a+1,b,b+1); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+function bedding(g, o){
+  const cm=cm2ft, mk=(hex)=>new THREE.MeshStandardMaterial({color:new THREE.Color(hex), map:fabricTexture(), roughness:.95, envMapIntensity:.12, side:THREE.DoubleSide});
+  const mDuv=mk('#d6d4cf'), mLin=mk('#f1efea'), put=(geo, m, x, y, z, rx)=>{ const q=new THREE.Mesh(geo, m); q.position.set(x, y, z); if(rx) q.rotation.x=rx; q.castShadow=q.receiveShadow=true; q.userData.bedding=1; g.add(q); return q; };
+  const side=o.side||0, hw=o.w/2+side-(side ? 0 : .03), zH=-o.d/2+(o.headIn||0), z1=o.d/2+(o.foot||0)-(o.foot ? 0 : .03), n=o.w>cm(120) ? 2 : 1, pw=Math.min(cm(72), (o.w-cm(6))/n), ph=cm(46), pt=o.ph||cm(15);
+  const hem=o.hem!=null ? o.hem : o.top-.06, hemF=o.hemF!=null ? o.hemF : hem, z0=zH+cm(o.lean ? 42 : 52);
+  for(let i=0;i<n;i++){ const x=(i-(n-1)/2)*(o.w-cm(4))/n;
+    if(o.lean) put(pillowGeo(pw, ph, pt), mLin, x, o.top+cm(19), zH+cm(17), -.72); else put(pillowGeo(pw, ph, pt), mLin, x, o.top+pt/2-cm(1), zH+cm(27), -Math.PI/2); }
+  put(duvetGeo(hw, z0, z1, o.top, cm(4.5), hem, hemF), mDuv, 0, 0, 0);
+  put(duvetGeo(hw-(side ? 0 : .01), z0-cm(3), z0+cm(27), o.top+cm(1), cm(5), Math.max(hem, o.top-cm(8)), o.top+cm(3)), mLin, 0, 0, 0);   // 翻折边
+}
+MODELS['malm-m']      = (C) => { MODELS['malm'](C);      mattressOn(C, 152, 203, 28, {side:C.cm(7), hem:C.cm(38.5), foot:C.cm(3), hemF:C.cm(38.5), lean:1}); };
+MODELS['malmk-m']     = (C) => { MODELS['malm'](C);      mattressOn(C, 193, 203, 28, {side:C.cm(7), hem:C.cm(38.5), foot:C.cm(3), hemF:C.cm(38.5), lean:1}); };
+MODELS['gullaberg-m'] = (C) => { MODELS['gullaberg'](C); mattressOn(C, 152, 203, 16, {side:C.cm(4), hem:C.cm(28.5), foot:C.cm(.9), hemF:C.cm(20), headIn:C.cm(5), lean:1}); };
+MODELS['songesand-m'] = (C) => { MODELS['songesand'](C); mattressOn(C, 152, 203, 16, {headIn:C.cm(7), lean:1}); };
+MODELS['idanas-m']    = (C) => { MODELS['idanas'](C);    mattressOn(C, 152, 203, 46, {side:C.cm(3.4), hem:C.cm(47), foot:C.cm(9), hemF:C.cm(47), headIn:C.cm(12), lean:1}); };
 
 /* STORKLINTA 床头柜 50×48×53：尺寸图 v03（双抽 41×16×40）+ v02/v04/v05 实拍
    （MALM 继任：台面微外挑、双深拉抽、小方脚）（brief: storklinta.md）。 */
@@ -26183,9 +26431,7 @@ function furn3D(it, spec){
       box(wf, hf-1.0, .25, mat, 0, 0, df/2-.12);       // 床头板(+y侧=局部front反向: 床头在-y? 造型: 床头在 -z 端)
       // 修正：床头板放在 -z 端
       g.children[g.children.length-1].position.z = -df/2+.12;
-      box(wf*.4, .35, 1.0, new THREE.MeshStandardMaterial({color:0xeeeeee}), -wf*.22, 1.6, -df/2+1.0);
-      box(wf*.4, .35, 1.0, new THREE.MeshStandardMaterial({color:0xeeeeee}), wf*.22, 1.6, -df/2+1.0);
-      box(wf-.15, .25, df*.45, new THREE.MeshStandardMaterial({color:0x9aa8bd,roughness:.9}), 0, 1.55, df*.22);
+      bedding(g, {w:wf-.24, d:df-.3, top:1.6, side:.12, hem:.95, foot:.14, headIn:.12, lean:hf>2.6 ? 1 : 0});
       break;
     }
     case 'tableRound': {
@@ -26420,6 +26666,7 @@ function sync3D(){
     if(alive.has(uid)) continue;
     disposeOwned(rec.g); three.furnGroup.remove(rec.g); map.delete(uid); changed++;
   }
+  three.aoDirty |= 2;                                  // 家具的接触阴影跟着走
   applyLevelVisibility();                              // S17：别的楼层的家具跟着楼层显隐
   if(changed) applyLightMode();                        // 只有增删/换件才需要重算照明
   else updateLightPool();                              // S28e：只挪了家具：灯跟着挪，池子跟着重排
