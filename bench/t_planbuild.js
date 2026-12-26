@@ -15643,7 +15643,7 @@ async function runPBTest() {
             named.length === 1 &&
             !!wh &&
             wh.seed === 3106 &&
-            JSON.stringify(wh.rgb) === '[106,72,48]' &&
+            JSON.stringify(wh.raw) === '[106,72,48]' &&
             !!floorPreset(schemeById('vintage').floor),
           '卡片 ' +
             cards.length +
@@ -15651,8 +15651,8 @@ async function runPBTest() {
             named.length +
             ' · seed=' +
             (wh && wh.seed) +
-            ' rgb=' +
-            JSON.stringify(wh && wh.rgb)
+            ' 表里 rgb=' +
+            JSON.stringify(wh && wh.raw)
         );
       } catch (e) {
         T('pb-s28-47-one-walnut-herring', false, 'EXC ' + e.message);

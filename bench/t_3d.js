@@ -2024,7 +2024,7 @@ async function run3DTest() {
       s4t3 === s4t4 && s4t3 !== s4t1 && s4t1 !== panorama('seattle-city', false),
       '3 presets distinct'
     );
-    T('s4-pano-size', s4t1.image.width === 2048 && s4t1.image.height === 1024, '2048x1024');
+    T('s4-pano-size', s4t1.image.width === 3072 && s4t1.image.height === 1536, '3072x1536');
     // 确定性：清缓存重新生成，抽 3 个像素比对（同种子 → 同像素）
     const _g = s4t1.image.getContext('2d');
     const px = (x, y) => {
@@ -2131,17 +2131,17 @@ async function run3DTest() {
         for (const n of [false, true]) {
           const t = panorama(p, n);
           all4[key4(p, n)] = t;
-          if (t.image.width !== 2048 || t.image.height !== 1024) size4 = false;
+          if (t.image.width !== 3072 || t.image.height !== 1536) size4 = false;
         }
-      T('s4b-presets-10', Object.keys(all4).length === 10 && size4, '5 景观 × 昼夜 = 10 张 2048×1024');
-      // 规则 1「地平线高度是物理量」：读生成器源码里的 HZ 系数，不是回声断言
+      T('s4b-presets-10', Object.keys(all4).length === 10 && size4, '5 景观 × 昼夜 = 10 张 3072×1536');
+      // 规则 1「地平线高度是物理量」：等距柱状贴图里眼睛的高度 = 正中（以前 0.54 = 眼睛以下 7°，一层看出去像悬空）
       const hz4 = PS4.map((p) => {
         const m = PANORAMA_GEN[p].toString().match(/HZ\s*=\s*Math\.round\(H\s*\*\s*([\d.]+)\)/);
         return m ? parseFloat(m[1]) : null;
       });
       T(
         's4b-horizon-consistent',
-        hz4.every((v) => v === 0.54),
+        hz4.every((v) => v === 0.5),
         'HZ 系数 ' + hz4.join('/')
       );
       // 规则 2「任何窗向都要能看见」：FP 平视眼高 5.35ft → 窗口显示大约 y 35%–60%
@@ -2188,6 +2188,141 @@ async function run3DTest() {
         if (probe4(panorama(p, mode)) !== a) det4 = false;
       }
       T('s4b-pano-deterministic', det4, '清缓存重生成逐像素相同（forest 昼 / courtyard 夜）');
+      /* 远景的内容（实拍对照）：每条都量贴图像素，按方位逐列看 */
+      {
+        const col = (tex, x, e0, e1, ok) => {
+          const cv = tex.image,
+            H = cv.height,
+            y0 = Math.round(H * (0.5 - e1 / 180)),
+            n = Math.round((H * (e1 - e0)) / 180);
+          const d = cv.getContext('2d').getImageData(x, y0, 1, n).data;
+          for (let i = 0; i < n; i++) if (ok(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) return true;
+          return false;
+        };
+        const share = (tex, e0, e1, ok) => {
+          const W = tex.image.width;
+          let k = 0,
+            n = 0;
+          for (let x = 4; x < W; x += 16) {
+            n++;
+            if (col(tex, x, e0, e1, ok)) k++;
+          }
+          return k / n;
+        };
+        const leaf = (r, g, b) => g > r + 6 && g > b + 14,
+          brick = (r, g, b) => r > b + 24 && r > g + 14 && r > 80,
+          blue = (r, g, b) => b > r + 40 && b > 170,
+          neon = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) > 26 && !leaf(r, g, b) && b > g + 4 && r > g + 4; // 紫 / 品红杂色
+        const tr = ['suburban', 'forest', 'courtyard'].map((p) => share(all4[key4(p, false)], 1.5, 12, leaf));
+        T(
+          'b4-pano-trees-above-eye',
+          tr.every((v) => v > 0.75),
+          '眼睛以上 1.5–12° 有树的方位（郊区 / 山林 / 庭院）' + tr.map((v) => (v * 100).toFixed(0) + '%').join(' ')
+        );
+        const cd = all4[key4('seattle-city', false)],
+          bk = share(cd, 1, 12, brick),
+          sk = share(cd, 14, 40, blue),
+          gr = share(cd, -14, -1, leaf),
+          ne = share(cd, -30, 25, neon);
+        T(
+          'b4-pano-city-materials',
+          bk > 0.15 && bk < 0.8 && sk > 0.6 && gr > 0.3 && ne < 0.02,
+          '有砖墙的方位 ' +
+            bk.toFixed(2) +
+            ' · 有蓝天 ' +
+            sk.toFixed(2) +
+            ' · 街上有树 ' +
+            gr.toFixed(2) +
+            ' · 紫红杂色 ' +
+            ne.toFixed(2)
+        );
+        /* 多层的户型贴着地面看：城市换成矮眼高的那张；来回切不把每一张都留在内存里 */
+        const lv0 = DOC.levels;
+        const hi = panorama('seattle-city', false);
+        DOC.levels = [{ id: 'L1' }, { id: 'L2' }];
+        const lo = panorama('seattle-city', false);
+        DOC.levels = lv0;
+        const road = (t) => {
+          const d = t.image.getContext('2d').getImageData(0, 768, 1, 400).data;
+          let y = 399;
+          while (y > 0 && !leaf(d[y * 4], d[y * 4 + 1], d[y * 4 + 2])) y--;
+          while (y > 0 && leaf(d[y * 4], d[y * 4 + 1], d[y * 4 + 2])) y--;
+          return (y * 180) / 1536;
+        };
+        T(
+          'b4-pano-city-ground-by-storeys',
+          lo !== hi && road(lo) < road(hi) * 0.6 && panorama('seattle-city', false) === hi,
+          '草地起点在眼睛以下：公寓 ' + road(hi).toFixed(1) + '° · 多层独栋 ' + road(lo).toFixed(1) + '°'
+        );
+      }
+      /* 木地板（实拍对照）：不偏橙、缝细而柔、色差不成规律、贴图四边接得上；2D 底纹 / 清单色块（tint）与贴图同一个颜色，出图页的淡色不变 */
+      {
+        const rd = {};
+        for (const id of ['oakNatural', 'oakLight', 'walnut', 'greyWash', 'lvpGrey', 'oakHerring', 'oakChevron']) {
+          const tx = floorTexture(id),
+            cv = tx.map.image,
+            W = cv.width,
+            H = cv.height,
+            d = cv.getContext('2d').getImageData(0, 0, W, H).data,
+            L = (i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          const m = [0, 0, 0];
+          for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k];
+          const n = d.length / 4,
+            mean = m.map((v) => v / n),
+            ls = [];
+          for (let i = 0; i < d.length; i += 4 * 7) ls.push(L(i));
+          ls.sort((x, y) => x - y);
+          let edge = 0,
+            inner = 0;
+          for (let y = 0; y < H; y++) {
+            edge += Math.abs(L((y * W + W - 1) * 4) - L(y * W * 4)) / H;
+            for (const x of [W >> 2, W >> 1, (W * 3) >> 2])
+              inner += Math.abs(L((y * W + x) * 4) - L((y * W + x + 1) * 4)) / H / 3;
+          }
+          const tint = [1, 3, 5].map((i) => parseInt(floorPreset(id).tint.slice(i, i + 2), 16));
+          rd[id] = {
+            warm: mean[0] - mean[2],
+            seam: ls[Math.floor(ls.length * 0.004)] / ls[ls.length >> 1],
+            rep: (tx.size[0] * tx.size[1]) / (floorTileSize(floorPreset(id))[0] * floorTileSize(floorPreset(id))[1]),
+            edge,
+            inner,
+            off: Math.max(...tint.map((v, i) => Math.abs(v - mean[i]))),
+          };
+        }
+        const V = Object.values(rd),
+          say = (k, q) =>
+            Object.keys(rd)
+              .map((i) => i + ' ' + rd[i][k].toFixed(q))
+              .join(' · ');
+        T(
+          'b4-wood-not-orange',
+          rd.oakNatural.warm <= 66 && rd.walnut.warm <= 50 && rd.greyWash.warm > 4 && V.every((v) => v.off <= 9),
+          '红 − 蓝 ' + say('warm', 0) + ' ｜ 贴图平均色与 tint 差 ' + say('off', 0)
+        );
+        T(
+          'b4-wood-seams-soft',
+          V.every((v) => v.seam >= 0.62),
+          '最暗的 0.4% ÷ 中位 ' + say('seam', 2)
+        );
+        T(
+          'b4-wood-no-short-repeat',
+          V.every((v) => v.rep >= 2) && rd.oakHerring.edge < rd.oakHerring.inner * 2.5 + 2,
+          '贴图 ÷ 铺法最小周期 ' +
+            say('rep', 0) +
+            ' ｜ 人字拼左右边差 ' +
+            rd.oakHerring.edge.toFixed(1) +
+            '（中间相邻列 ' +
+            rd.oakHerring.inner.toFixed(1) +
+            '）'
+        );
+        T(
+          'b4-wood-paper-unchanged',
+          ['oakNatural', 'walnut', 'greyWash', 'oakHerring']
+            .map((i) => paperFloorPreset(floorPreset(i)).tint)
+            .join() === '#d5d0cb,#b8b4b1,#d1d0cf,#d5d0cb',
+          ['oakNatural', 'walnut', 'greyWash'].map((i) => paperFloorPreset(floorPreset(i)).tint).join(' ')
+        );
+      }
       T(
         's4b-env-tint-rows',
         PS4.every((p) => ENV_TINT[p] && ENV_TINT[p].day && ENV_TINT[p].night),
@@ -2211,6 +2346,11 @@ async function run3DTest() {
           JSON.parse(localStorage.getItem(DOC_KEY)).env.preset === 'courtyard' &&
           document.querySelector('#envPark').classList.contains('on'),
         three.preset
+      );
+      T(
+        'b4-pano-cache-bounded',
+        Object.keys(_skyCache).length <= 2 && _skyCache[panoramaKey('courtyard', false)] === three.panorama,
+        '切过之后留着 ' + Object.keys(_skyCache).join(' ') + '（现在这张 + 上一张）'
       );
       // 顶栏多了两个按钮：工具条必须仍是单行（AGENTS §5.2「工具条高度变化 → 画布跳动」）
       {
@@ -2978,6 +3118,151 @@ async function run3DTest() {
             Math.abs(lum(wz) - lum(wx)) >= 5,
           '天花 ' + lum(ceil).toFixed(0) + ' · 朝 z 的墙 ' + lum(wz).toFixed(0) + ' · 朝 x 的墙 ' + lum(wx).toFixed(0)
         );
+
+        /* 1b · 夜里：开灯 = 天花和墙被反弹光照亮（暖、天花比墙亮一档、两个方向的墙有层次），一盏灯都没摆也有底；
+           摆了灯更亮；关灯仍是夜里的样子；开关灯不换 program */
+        const walls = () => {
+          const a = plate(0),
+            z = look(V(eye.x, eye.y, eye.z - 1), eye);
+          three.scene.remove(a);
+          const b = plate(Math.PI / 2),
+            x = look(V(eye.x - 1, eye.y, eye.z), eye);
+          three.scene.remove(b);
+          return [z, x];
+        };
+        const up = () => look(eye, V(ctr[0], E0 + CEIL_H, ctr[1] + 0.01));
+        three.night = true;
+        applyLightMode();
+        const cOff = up(),
+          pr0 = three.renderer.info.programs.length;
+        three.lightsOn = true;
+        applyLightMode();
+        const cOn = up(),
+          pr1 = three.renderer.info.programs.length,
+          [nz, nx] = walls();
+        const lampId = catalogAll().find((c) => /落地灯/.test(c.name || '') && c.kind);
+        state.items = [{ uid: 9001, ref: lampId.id, x: ctr[0] + 5, y: ctr[1], rot: 0 }];
+        sync3D();
+        applyLightMode();
+        const k1 = three.fill.sh.coefficients[0].x;
+        state.items = [];
+        sync3D();
+        applyLightMode();
+        const k0 = three.fill.sh.coefficients[0].x;
+        T(
+          'b4-night-ceiling-lit-warm',
+          lum(cOn) >= 110 && lum(cOn) <= 200 && cOn[0] - cOn[2] >= 12 && k1 > k0 * 1.1,
+          '夜 · 开灯 · 一盏灯都没摆：天花 ' + JSON.stringify(f1(cOn)) + ' · 摆一盏落地灯反弹光 ×' + (k1 / k0).toFixed(2)
+        );
+        T(
+          'b4-night-walls-layered',
+          lum(nz) >= 85 &&
+            lum(nx) >= 80 &&
+            lum(cOn) - Math.max(lum(nz), lum(nx)) >= 4 &&
+            Math.abs(lum(nz) - lum(nx)) >= 4,
+          '天花 ' + lum(cOn).toFixed(0) + ' · 朝 z 的墙 ' + lum(nz).toFixed(0) + ' · 朝 x 的墙 ' + lum(nx).toFixed(0)
+        );
+        T(
+          'b4-night-off-stays-dark',
+          lum(cOff) <= 40 && pr1 === pr0,
+          '关灯天花 ' + JSON.stringify(f1(cOff)) + ' · program ' + pr0 + ' → ' + pr1
+        );
+        three.night = false;
+        three.lightsOn = false;
+        applyLightMode();
+
+        /* 1c · 窗台板、有明暗的褶、画背后的软影（几何按户型现算） */
+        three.night = false;
+        three.lightsOn = false;
+        applyLightMode();
+        {
+          const g = effWalls().find((q) => {
+              if (q.t !== 'g') return false;
+              const d = entById(q._id);
+              return (
+                !(d && d.fullHeight) &&
+                (d && d.sill != null ? d.sill : 2.2) > 0.6 &&
+                Math.hypot(q.x2 - q.x1, q.y2 - q.y1) > 1
+              );
+            }),
+            gd = entById(g._id),
+            gf = segFrame(g),
+            gk = curtainSide(gd || {}, g),
+            off = winWallTh(g) / 2 + 0.07,
+            sy = gd && gd.sill != null ? gd.sill : 2.2,
+            gx = (g.x1 + g.x2) / 2 + gf.nx * gk * off,
+            gz = (g.y1 + g.y2) / 2 + gf.ny * gk * off;
+          three.scene.updateMatrixWorld(true);
+          const top = down(three.staticGroup, gx, gz, E0 + sy + 1) - E0;
+          T(
+            'b4-window-sill',
+            Math.abs(top - sy) < 0.05,
+            '窗台高 ' + sy.toFixed(2) + ' ft，墙面外 2 cm 处往下第一眼碰到 ' + top.toFixed(2)
+          );
+          const pc = curtainMat('pleat', '#c9b79c').map.image,
+            pd = pc.getContext('2d').getImageData(0, 0, pc.width, pc.height).data,
+            cols = [];
+          for (let x = 0; x < pc.width; x += 4) {
+            let v = 0;
+            for (let y = 0; y < pc.height; y += 4) v += pd[(y * pc.width + x) * 4 + 1];
+            cols.push(v);
+          }
+          T(
+            'b4-curtain-pleats-shaded',
+            Math.max(...cols) / Math.min(...cols) > 1.3,
+            '褶峰 ÷ 褶谷的亮度 ' + (Math.max(...cols) / Math.min(...cols)).toFixed(2)
+          );
+          /* 从站位朝四个方向找一块平整的墙（左右 2.6 ft、高 1–7 ft 都是同一个面），画挂上去，量画下沿 6 cm 与 60 cm 处的墙 */
+          let hit = null;
+          for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            const ray = (u, y) => {
+              const h = new THREE.Raycaster(V(ctr[0] - dz * u, E0 + y, ctr[1] + dx * u), V(dx, 0, dz)).intersectObject(
+                three.staticGroup,
+                true
+              )[0];
+              return h ? h.distance : 1e9;
+            };
+            const ds = [-2.6, 0, 2.6].flatMap((u) => [1, 3, 5, 7].map((y) => ray(u, y)));
+            if (Math.max(...ds) - Math.min(...ds) < 0.05 && ds[0] > 2.5 && ds[0] < 60) {
+              hit = { dx, dz, d: ds[0] };
+              break;
+            }
+          }
+          const mx = ctr[0] + hit.dx * hit.d,
+            mz = ctr[1] + hit.dz * hit.d,
+            nx = -hit.dx,
+            nz = -hit.dz,
+            ip = itemSpec({ ref: 'art-wide-a' }),
+            o = cm2ft(ip.d) / 2,
+            it = {
+              uid: 9002,
+              ref: 'art-wide-a',
+              z: cm2ft(95),
+              x: mx + nx * o,
+              y: mz + nz * o,
+              rot: (Math.atan2(-nx, nz) * 180) / Math.PI,
+            };
+          state.items = [it];
+          sync3D();
+          three.aoDirty = 3;
+          const y0 = E0 + itemZ(it),
+            wall = (dy) => lum(look(V(mx + nx * 2, y0 - dy, mz + nz * 2), V(mx, y0 - dy, mz)));
+          const nearL = wall(0.2),
+            farL = wall(2);
+          state.items = [];
+          sync3D();
+          three.aoDirty = 3;
+          T(
+            'b4-wall-art-soft-shadow',
+            nearL < farL * 0.96 && nearL > farL * 0.6,
+            '画下沿 6 cm 的墙 ' + nearL.toFixed(0) + ' · 60 cm 处 ' + farL.toFixed(0)
+          );
+        }
 
         /* 3 · 金属：室内反射屋里（中性），俯瞰仍是窗外全景 */
         const steel = new THREE.Mesh(
