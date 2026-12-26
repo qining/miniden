@@ -7986,7 +7986,7 @@ function refitRoomsTo(rooms){
      两边正好各剩一个时有一面墙相同就算（推过了头、翻到墙的另一侧也算） —— 不然旧轮廓一直停在原处，同一处又新建一间 */
   { const segs1=roomRegionInput().segs, sg=(P,S)=>new Set(P.flatMap((p,i)=>edgeWalls(p, P[(i+1)%P.length], S)));
     const L=lost.filter(o=>o.closed && !W.some(w=>w.r===o.r)), none=new Set(pre.filter(p=>twin.get(p) && !rooms.some(r=>samePoly(p.poly, r.poly))).map(p=>twin.get(p))), F=regs.filter(R=>!R.old && !none.has(R) && !W.some(w=>w.hit===R)), q=[];
-    if(L.length && F.length){ const B=F.map(R=>sg(R.poly, segs1)); for(const o of L){ const a=sg(o.r.poly, _roomPre.inp.segs); F.forEach((R,i)=>{ if(polyNestedApart(o.r.poly, R.poly)) return; const cv=polyCover(o.r.poly, R.poly), c=[...a].filter(k=>B[i].has(k)).length; if((c && (c>=0.5*Math.min(a.size, B[i].size) || cv>=0.3)) || (L.length===1 && F.length===1 && [...a].some(k=>B[i].has(k) || B[i].has(k.slice(0,-1)+(k.endsWith('+') ? '-' : '+'))))) q.push({o, R, c:c+cv}); }); } }
+    if(L.length && F.length){ const B=F.map(R=>sg(R.poly, segs1)); for(const o of L){ const a=sg(o.r.poly, _roomPre.inp.segs); F.forEach((R,i)=>{ const cv=polyCover(o.r.poly, R.poly), c=[...a].filter(k=>B[i].has(k)).length; if(!c && polyNestedApart(o.r.poly, R.poly)) return;   /* 有同一面墙围着就不是「套在中间的另一间」 */ if((c && (c>=0.5*Math.min(a.size, B[i].size) || cv>=0.3)) || (L.length===1 && F.length===1 && [...a].some(k=>B[i].has(k) || B[i].has(k.slice(0,-1)+(k.endsWith('+') ? '-' : '+'))))) q.push({o, R, c:c+cv}); }); } }
     for(const z of q.sort((a,b)=>b.c-a.c)) if(!W.some(w=>w.r===z.o.r || w.hit===z.R)) W.push({r:z.o.r, A0:z.o.A0, hit:z.R, opts:[]}); }
   /* 一间认走的块把另一间（没着落的）旧轮廓也盖住了 = 隔墙没了、两间连成一块：两间都保留旧轮廓，不许一间占整块、另一间停在旧值重复计算 */
   for(const w of W) if(!sure.has(w.r) && rooms.some(r=>r!==w.r && GEO_PTS.polyArea(r.poly)>=0.5/0.092903 && !W.some(o=>o.r===r) && polyCover(r.poly, w.hit.poly)>=0.7 && polyCover(w.r.poly, r.poly)<0.5 && polyCover(r.poly, w.r.poly)<0.5 && !polyNestedApart(r.poly, w.hit.poly))) w.stuck=true;
@@ -7995,7 +7995,7 @@ function refitRoomsTo(rooms){
     const taken=new Set(W.map(w=>w.hit)); let mv=null;
     for(const w of W){ if(w.stuck) continue; const grp=W.filter(o=>o.hit===w.hit); if(grp.length<2) continue;
       const free=grp.map(o=>({o, alt:o.opts.find(R=>!taken.has(R)), ov:roomSamplePts(o.r.poly, 7).filter(p=>ptInPoly(p, w.hit.poly)).length/49*o.A0})).filter(z=>z.alt).sort((a,b)=>a.ov-b.ov);
-      if(!free.length){ grp.forEach(o=>{ o.stuck=true; }); continue; }
+      if(!free.length){ const big=grp.filter(o=>o.A0>=0.5/0.092903); grp.forEach(o=>{ if(!(big.length===1 && o===big[0])) o.stuck=true; }); if(big.length===1) W.filter(o=>o.stuck && o.hit===w.hit).forEach(o=>W.splice(W.indexOf(o),1)); mv={o:{}, alt:null}; break; }   /* 抢的那几间里只有一间够 0.5 m²：整块归它（碎缝被并掉，不该让大间的面积停在旧值） */
       mv=free[0]; break; }
     if(!mv) break;
     mv.o.hit=mv.alt;
@@ -9734,6 +9734,7 @@ function lenEditMove(segId, endIdx, delta, solo){
   let flat=null;
   if(net && !solo){ const rg=wnetRange(net), mx=rg.hi; if(rg.flatHi && Math.abs(Math.abs(delta)-rg.flatHi.at)<0.01) flat=rg.flatHi;   // R1-02 / r1-08：跟着缩的墙 / 窗有下限，不许缩没、反向
     if(!flat && Math.abs(delta)>mx+0.01){ wMsg('改不了：这一头再'+(delta>0?'伸':'缩')+(mx<0.02 ? '' : '过 '+lenLabel(mx))+'，就碰到那头的墙 / 隔墙，或者把旁边的门窗挤没了（按住 '+modKey()+' 点「改这段」= 只动这一段）', true); return false; } }
+  if(net && !flat && net.plan.size>1 && wnetLeaks(net, d)){ wMsg('改不了：这样改会把旁边的墙推开一道缝，两间漏成一间（按住 '+modKey()+' 点「改这段」= 只动这一段）', true); return false; }
   const had=roomRegionsHad();
   pushUndo('lenEdit:'+segId, true);
   if(net){ if(flat) wnetApply(net, [dir[0]*flat.at, dir[1]*flat.at], v=>v); else wnetApply(net, d); wnetCarryFaces(net); if(flat) wnetFlatten(flat.ids); }
@@ -9784,8 +9785,32 @@ function wnetClass(q, dir){ if(!dir) return 'obl'; const u=wnetUnit(q), c=Math.a
 function wnetAt(P, q){ const u=wnetUnit(q); return {t:(P[0]-q.x1)*u[0]+(P[1]-q.y1)*u[1], off:Math.abs((P[0]-q.x1)*u[1]-(P[1]-q.y1)*u[0]), L:Math.hypot(q.x2-q.x1,q.y2-q.y1)}; }
 function wnetOnInterior(P, q){ const a=wnetAt(P,q); return a.off<=WNET_TOL && a.t>WNET_TOL && a.t<a.L-WNET_TOL; }
 /* P（半厚 hp 的墙的端点）碰到 q 的墙体（方头：两端各多出半厚） */
-function wnetTouch(P, q, hp){ const a=wnetAt(P,q), h=wnetHalf(q), e=Math.max(h,hp)+WNET_TOL; return a.off<=h*1.15+WNET_TOL && a.t>-e && a.t<a.L+e; }   // 1.15：墙角画到对方外皮、其中一面又斜了以后，端点离中心线比半厚多一点点
-function wnetPlan(seedId, mode, endIdx, dir, solo, real){   // real = 真正要挪的方向（方向键挪斜墙时不等于 dir）
+function wnetTouch(P, q, hp){ const a=wnetAt(P,q), h=wnetHalf(q), e=Math.max(h,hp)+WNET_TOL; return a.off<=h+WNET_TOL && a.t>-e && a.t<a.L+e; }
+/* 两套联动：lite = 相连的端点 / 垂直的隔墙跟着（横平竖直的户型一直是这样）；full 再加上「沿斜墙滑」「墙线转了，搭着的隔墙伸缩」。
+   先用 lite：它不让任何端头脱开、围着的房间一块不少，就不动更多的墙（真实图纸墙厚不一、墙角画出头，碰着的墙很多，都拉进来反而哪也去不了）。
+   lite 会脱开才用 full；full 走得更近、而 lite 走远了也不丢房间时，仍按 lite —— 以前能动的不许变成动不了。
+   real = 真正要挪的方向（方向键挪斜墙时不等于 dir） */
+function wnetCap(o, q){ const u=wnetUnit(o), v=wnetUnit(q); return Math.max(WNET_TOL, wnetHalf(o)*(Math.abs(u[0]*v[1]-u[1]*v[0])+Math.abs(u[0]*v[0]+u[1]*v[1]))); }   // 斜着碰上时方头的角伸得更远
+function wnetMeets(P, q, hp, o){ const a=wnetAt(P,q), h=wnetHalf(q), e=Math.max(h,hp)+WNET_TOL; return a.off<=h+wnetCap(o,q)+0.06 && a.t>-e && a.t<a.L+e; }   // 端头是方的、多出半个墙厚：画图时差一两厘米没碰到墙面，照样围得住房间
+function wnetPlan(seedId, mode, endIdx, dir, solo, real){
+  const full=wnetLink(seedId, mode, endIdx, dir, solo, real, false); if(!full || solo) return full;
+  const lite=wnetLink(seedId, mode, endIdx, dir, solo, real, true), ends=(n)=>JSON.stringify([...n.plan].map(([id,p])=>[id,p.ends,p.tee||0]).sort());
+  if(![...full.plan.values()].some(p=>p.slide || p.part || p.tie) && ends(full)===ends(lite)) return Object.assign(lite, {mode});
+  const net=Object.assign(lite, {mode}), pick=(n)=>({plan:n.plan, doors:n.doors, outs:n.outs, slid:n.slid, curvy:n.curvy, lite:n.lite});
+  net.sets=[pick(lite), pick(full)]; net.cur=0; net.use=null; return net;
+}
+function wnetSet(net, i){ if(net.sets && net.cur!==i){ Object.assign(net, net.sets[i]); net.cur=i; } }
+function wnetWith(net, i, fn){ const c=net.cur; wnetSet(net, i); try{ return fn(); } finally{ wnetSet(net, c); } }
+/* 挪 d 之后：动手前碰着别的墙的端头都还碰着吗 */
+function wnetHeldTight(net, d){
+  const at=(q)=>{ const p=net.plan.get(q.id); if(!p) return q; const A=wnetPos(net,p,0,d), B=wnetPos(net,p,1,d); return A && B ? {id:q.id, t:q.t, wd:q.wd, x1:A[0], y1:A[1], x2:B[0], y2:B[1]} : null; };
+  const now=net.segs.map(at); if(now.some(q=>!q)) return false;
+  /* 端头离最近那面墙还差多少（≤ 0 = 碰着）。动手前差不到 2 厘米的也算围着（栅格一格 2.5 厘米）；挪完不许比动手前更悬 */
+  const live=(q)=>Math.hypot(q.x2-q.x1,q.y2-q.y1)>0.05, miss=(L,i,k)=>{ const o=L[i], P=wnetEnd(o,k); let m=9; for(const q of L){ if(q===o || !live(q)) continue; const a=wnetAt(P,q), e=Math.max(wnetHalf(q),wnetHalf(o))+WNET_TOL; if(a.t>-e && a.t<a.L+e) m=Math.min(m, a.off-wnetHalf(q)-wnetCap(o,q)); } return m; };
+  net.held=net.held||net.segs.flatMap((q,i)=>[0,1].map(k=>[i,k,miss(net.segs,i,k)]).filter(z=>z[2]<=0.06));
+  return net.held.every(([i,k,m])=>!live(now[i]) || miss(now,i,k)<=Math.max(0,m)+0.01);
+}
+function wnetLink(seedId, mode, endIdx, dir, solo, real, lite){
   const segs=wnetSegs(), byId=new Map(segs.map(q=>[q.id, q]));
   const seed=byId.get(seedId); if(!seed) return null;
   const plan=new Map(), E=wnetEnd;
@@ -9818,20 +9843,24 @@ function wnetPlan(seedId, mode, endIdx, dir, solo, real){   // real = 真正要�
           else if(c==='para' && wnetOpen(o) && (along || absorbs(o, 1-j))){ if(!(plan.has(o.id) && plan.get(o.id).ends[0] && plan.get(o.id).ends[1])) slid++; push(o.id,0); push(o.id,1); }
           else push(o.id, j); }
         /* 这一头搭在 o 的身上（T 口）：o 与移动方向垂直 = 这一头要穿过它 → 把 o 整段推过去（隔墙改长 = 外墙跟着挪）；o 与移动方向平行 = 沿着它滑，不动 */
-        if(!hit && dir && (wnetClass(o, dir)==='perp' || (mode==='end' && along && wnetClass(o, dir)==='obl')) && wnetTouch(P, o, wnetHalf(q))){ push(o.id,0); push(o.id,1); } }
+        if(!hit && dir && (wnetClass(o, dir)==='perp' || (!lite && mode==='end' && along && wnetClass(o, dir)==='obl')) && wnetTouch(P, o, wnetHalf(q))){ push(o.id,0); push(o.id,1); } }
       if(dir && p.ends[0] && p.ends[1] && !seenT.has(id)){ seenT.add(id);
         const perp=wnetClass(q, dir)==='perp', L=Math.hypot(q.x2-q.x1,q.y2-q.y1);
         for(const o of segs){ if(o.id===id) continue; const po=plan.get(o.id); if(po && po.ends[0] && po.ends[1]) continue;
           if(perp && wnetOpen(o) && [0,1].every(j=>{ const a=wnetAt(E(o,j), q); return a.off<=WNET_TOL && a.t>=-WNET_TOL && a.t<=L+WNET_TOL; })){ push(o.id,0); push(o.id,1); continue; }
-          if(wnetClass(o, dir)==='perp'){ if(!wnetFlat(o, q)){ const js=[0,1].filter(j=>wnetOnBody(E(o,j), o, q, segs)); if(js.length===1) push(o.id, js[0]); } continue; }   // 和它只差几度、可一头搭在它身上
-          const on=[0,1].filter(j=> perp || wnetClass(q, dir)==='obl' ? wnetTouch(E(o,j), q, wnetHalf(o)) : wnetOnInterior(E(o,j), q));
-          if(on.length===2){ push(o.id,0); push(o.id,1); continue; }   // 整个贴在它身上的一小截
+          if(wnetClass(o, dir)==='perp'){ if(!lite && !wnetFlat(o, q)){ const js=[0,1].filter(j=>wnetOnBody(E(o,j), o, q, segs)); if(js.length===1) push(o.id, js[0]); } continue; }   // 和它只差几度、可一头搭在它身上
+          const on=[0,1].filter(j=> perp || (!lite && wnetClass(q, dir)==='obl') ? (lite ? wnetTouch : wnetMeets)(E(o,j), q, wnetHalf(o), o) : wnetOnInterior(E(o,j), q));
+          if(on.length===2 && !lite){ push(o.id,0); push(o.id,1); continue; }   // 整个贴在它身上的一小截
           if(on.length!==1) continue;
           if(wnetOpen(o) && wnetClass(o, dir)==='para' && absorbs(o, 1-on[0])){ slid++; push(o.id,0); push(o.id,1); } else push(o.id, on[0]); } }
     }
   }
-  const net={plan, doors:[], outs:[], seed, dir, rd:real||dir, slid, segs, d:null, curvy:false};
-  if(!solo){
+  const net={plan, doors:[], outs:[], seed, dir, rd:real||dir, slid, segs, d:null, curvy:false, lite};
+  if(!solo && lite && !dir) for(const [id,p] of [...plan]){ if(p.tee) continue; const q=p.s;
+    for(const o of segs){ if((o.t!=='w' && o.t!=='i') || (plan.has(o.id) && !plan.get(o.id).tee) || wnetClass(o, wnetUnit(q))==='para') continue;
+      for(const j of [0,1]){ const a=wnetAt(E(o,j), q); if(a.off>wnetHalf(q)+WNET_TOL || !wnetInner(a, o, q)) continue;
+        const e=rec(o.id); e.tee=e.tee||[null,null]; e.tee[j]=id; e.ends[j]=true; e.keep=e.keep||wnetHeld(o, segs, true); } } }
+  if(!solo && !lite){
     if(dir) wnetSlides(net);
     /* 墙线变了的墙（只动了一头），搭在它身上的隔墙沿自己的方向伸缩到新的墙线。平移 / 改长度也要做：推底墙，斜着的右墙跟着转，搭在右墙上的隔墙不能留在原处 */
     const line=(p)=>{ if(p.tee && !p.part) return false; if(!dir) return true; const t=p.tie && (p.tie[0]||p.tie[1]); if(t) return !t.cut;
@@ -9847,7 +9876,7 @@ function wnetPlan(seedId, mode, endIdx, dir, solo, real){   // real = 真正要�
           const e=rec(o.id); if(!e.tee){ e.tee=[null,null]; e.part=e.ends[0]||e.ends[1]; if(e.part) work.push(e); }   /* part = 另一头是跟着平移的：这一头沿原来的方向滑，整段会转一点 */ e.tee[j]=id; e.ends[j]=true; e.keep=e.keep||wnetHeld(o, segs); if(dir) net.curvy=true;
           for(const m of mates){ const z=rec(m.z.id); if(z.ends[m.i]) continue; z.tie=z.tie||[null,null]; z.tie[m.i]={p:e, k:j}; z.ends[m.i]=true; work.push(z); } } } }   // 同一点上还接着别的墙：那几面的这一头跟着它走
   }
-  if(dir && !solo && !net.curvy) net.curvy=[...plan.values()].some(p=>p.ends[0]!==p.ends[1] && !p.tee && (()=>{ const u=wnetUnit(p.s); return Math.abs(u[0]*dir[1]-u[1]*dir[0])>0.03; })());   // 只动一头的斜墙会转：停点也要量
+  if(dir && !solo && !lite && !net.curvy) net.curvy=[...plan.values()].some(p=>p.ends[0]!==p.ends[1] && !p.tee && (()=>{ const u=wnetUnit(p.s); return Math.abs(u[0]*dir[1]-u[1]*dir[0])>0.03; })());   // 只动一头的斜墙会转：停点也要量
   const doors=net.doors;
   for(const d of (DOC.doors||[])){ const g=d.geom; if(!g || g.t!=='seg') continue;
     for(const [id,p] of plan){ if(!(p.ends[0]&&p.ends[1]) || p.tee) continue; const q=p.s, u=wnetUnit(q), L=Math.hypot(q.x2-q.x1,q.y2-q.y1);
@@ -9889,15 +9918,15 @@ function wnetInner(a, o, q){ const e=wnetHalf(o)+wnetHalf(q)+WNET_TOL; return a.
 /* 同上，但 q 的那个头已经和第三面墙接上时，紧挨着墙角的隔墙也算搭着（方头盖住的那一点点也算；隔墙沿斜墙一直滑到拐角边上就是这样） */
 function wnetFlat(a, b){ const u=wnetUnit(a), v=wnetUnit(b); return Math.abs(u[0]*v[1]-u[1]*v[0])<0.05; }   // 几乎平行（3° 以内）：谈不上搭在身上
 function wnetOnBody(P, o, q, segs, slack){
-  const a=wnetAt(P,q), h=wnetHalf(q)+WNET_TOL; if(a.off>wnetHalf(q)*1.15+WNET_TOL+(slack||0)) return false; if(wnetInner(a,o,q)) return true; if(a.t<-h || a.t>a.L+h) return false;
+  const a=wnetAt(P,q), h=wnetHalf(q)+WNET_TOL; if(a.off>wnetHalf(q)+Math.max(wnetHalf(q)*0.15+WNET_TOL, wnetCap(o,q)+0.06)+(slack||0)) return false; if(wnetInner(a,o,q)) return true; if(a.t<-h || a.t>a.L+h) return false;
   const C=wnetEnd(q, a.t<a.L/2 ? 0 : 1); if(Math.hypot(C[0]-P[0],C[1]-P[1])<=WNET_TOL) return false;
   return segs.some(z=>z!==o && z!==q && wnetTouch(C, z, wnetHalf(q)));
 }
 /* 墙 o 身上占着的那一截 [t0, t1]（门、搭着的别的墙）：伸缩时要留在段内 */
-function wnetHeld(o, segs){
+function wnetHeld(o, segs, lite){
   let t0=Infinity, t1=-Infinity; const add=(t,h)=>{ t0=Math.min(t0,t-h); t1=Math.max(t1,t+h); };
   for(const d of (DOC.doors||[])){ const g=d.geom; if(!g || g.t!=='seg') continue; const a=[wnetAt([g.x1,g.y1],o), wnetAt([g.x2,g.y2],o)]; if(a.every(z=>z.off<=0.3 && z.t>=-0.3 && z.t<=z.L+0.3)) a.forEach(z=>add(z.t,0)); }
-  for(const r of segs){ if(r.id===o.id || wnetClass(r, wnetUnit(o))==='para') continue; for(const j of [0,1]){ const P=wnetEnd(r,j); if(wnetOnBody(P, r, o, segs)) add(wnetAt(P,o).t, wnetHalf(r)); } }
+  for(const r of segs){ if(r.id===o.id || wnetClass(r, wnetUnit(o))==='para') continue; for(const j of [0,1]){ const P=wnetEnd(r,j), z=wnetAt(P,o); if(lite ? z.off<=wnetHalf(o)+WNET_TOL && wnetInner(z, r, o) : wnetOnBody(P, r, o, segs)) add(wnetAt(P,o).t, wnetHalf(r)); } }
   return t1>=t0 ? [t0,t1] : null;
 }
 /* 端点 k 挪了 d 之后在哪。搭在墙身上的（p.tee = 墙自己没平移 / p.slide = 整段平移的）：自己的直线与那面墙新的位置的交点（原来停在墙面上的偏移照旧）；
@@ -9914,7 +9943,7 @@ function wnetPos(pl, p, k, d, R, deep){
   const h=pl.segs.find(q=>q.id===hid), c0=h && cut(a, wnetEnd(h,0), wnetEnd(h,1)); if(!c0) return sl ? plain : null;
   let hit=null, edge=null; const seen=new Set([h, p.s]), list=[h];
   for(let i=0; i<list.length && i<60 && !hit; i++){ const q=list[i], [A,B]=now(q); if(!A || !B) continue;
-    const c=cut(b,A,B); if(!c) continue; if(!sl){ const m=(wnetHalf(p.s)+wnetHalf(q)+WNET_TOL+(pl.lax ? 0 : STUB_MIN))/c.L, t0=c0.t; if(c.t>=Math.min(m,t0)-1e-6 && c.t<=Math.max(1-m,t0)+1e-6) hit=c; break; }
+    const c=cut(b,A,B); if(!c) continue; if(!sl){ const m=pl.lite ? 0 : (wnetHalf(p.s)+wnetHalf(q)+WNET_TOL+(pl.lax ? 0 : STUB_MIN))/c.L, t0=c0.t; if(c.t>=Math.min(m,t0)-1e-6 && c.t<=Math.max(1-m,t0)+1e-6) hit=c; break; }
     if(c.t>=0 && c.t<=1){ hit=c; break; }
     const e=c.t<0 ? 0 : 1, over=(e ? c.t-1 : -c.t)*c.L; if(over<=Math.max(0, i ? 0 : Math.max(-c0.t, c0.t-1)*c0.L)+WNET_TOL+(pl.lax ? 0.05 : 0) && !edge) edge=c;
     if(sl && sl.cut) continue;
@@ -9960,6 +9989,26 @@ function wnetClear(net, d){
 /* 沿 dir 最多能挪多远（带符号）：跟着缩的每一段不许短于 5cm（净空：两头的墙各让出半厚）、窗不窄于 20cm、墙上的门窗和搭着的隔墙留在段内；
    两头搭在别的墙上滑的（隔墙）碰到前面的墙为止。已经比下限还短的不许再缩（0 永远在范围里） */
 function wnetRange(net){
+  if(!net || !net.dir) return wnetRange1(net);
+  if(!net.sets){ const R=wnetRange1(net); if(net.mode!=='translate') return R;   // 平移整面墙会把两间漏成一间：停在漏开之前（一动就漏的 = 本来只是碰巧挨着，不管；要通开就按住 Ctrl / ⌘ 或拖端点）
+    const c=(net.rd[0]*net.dir[0]+net.rd[1]*net.dir[1])||1;
+    for(const sg of [1,-1]){ const top=Math.min(12, sg>0 ? R.hi : -R.lo), ok=(k)=>wnetKeeps(net, [net.rd[0]*sg*k/c, net.rd[1]*sg*k/c]); if(top<0.06) continue; const ks=[.03, top*.33, top*.66, top], i=ks.findIndex(k=>!ok(k)); if(i<=0) continue;
+      let a=ks[i-1], b=ks[i]; for(let q=0;q<8;q++){ const m=(a+b)/2; if(ok(m)) a=m; else b=m; } a=Math.floor((a-(a<0.2 ? 0 : Math.min(0.15, a*0.25)))*100)/100; if(sg>0){ R.hi=a; R.flatHi=null; } else { R.lo=-a; R.flatLo=null; } }
+    return R; }
+  const [L,F]=[0,1].map(i=>wnetWith(net, i, ()=>wnetRange1(net))), R={lo:0, hi:0, flatLo:null, flatHi:null}; net.use={lo:{i:0}, hi:{i:0}};
+  const c=(net.rd[0]*net.dir[0]+net.rd[1]*net.dir[1])||1;
+  for(const sg of [1,-1]){ const hi=sg>0, g=(r)=>hi ? r.hi : -r.lo, d=(k)=>[net.rd[0]*sg*k/c, net.rd[1]*sg*k/c], top=Math.min(12, g(L)), set=(i, v, r, f)=>{ net.use[hi?'hi':'lo']={i, f}; if(hi){ R.hi=v; R.flatHi=r && r.flatHi; } else { R.lo=-v; R.flatLo=r && r.flatLo; } };
+    const rooms=(k)=>wnetWith(net, 0, ()=>wnetKeeps(net, d(k)));
+    if(top<0.02){ set(0, g(L), L); continue; }
+    const bad=[.33,.66,1].find(f=>!rooms(top*f));   // 从近到远第一处丢房间的地方
+    if(bad===undefined && g(L)>=g(F)-0.02 && [1,.66,.33].every(f=>wnetWith(net, 0, ()=>wnetHeldTight(net, d(top*f))))){ set(0, g(L), L); continue; }
+    if(g(F)>=g(L)-0.02){ set(1, g(F), F); continue; }
+    let l=top; if(bad!==undefined){ let a=bad===.33 ? 0 : bad===.66 ? top*.33 : top*.66, b=top*bad; for(let i=0;i<8;i++){ const m=(a+b)/2; if(rooms(m)) a=m; else b=m; } a-=(a<0.2 ? 0 : Math.min(0.15, a*0.25)); l=Math.floor(a*100)/100; }   /* 退回 4 厘米（栅格一格 2.5 厘米，量不到更准）：别停在头发丝挨着、再碰一下就漏的地方 */
+    if(l>=top) l=g(L);
+    if(l>g(F)+0.02) set(1, l, l<g(L) ? null : L, g(F)); else set(1, g(F), F); }   // f = full 走到哪为止，再往前按 lite
+  return R;
+}
+function wnetRange1(net){
   const R={lo:-1e9, hi:1e9, flatLo:null, flatHi:null}, dir=net && net.dir; if(!dir) return R;
   const flats=[];   // 能一直缩到没有、和旁边那面墙拉平的台阶（ADV2-04）
   const E=wnetEnd, inPlan=(id)=>{ const p=net.plan.get(id); return !!p && !(p.tee && !p.part); }, both=(p)=>p.ends[0]&&p.ends[1];
@@ -10003,23 +10052,42 @@ function wnetRange(net){
       while(a<top){ b=Math.min(top, a+0.1); if(!ok(sg*b)) break; a=b; }
       const cut=a<top; if(cut) for(let i=0;i<10;i++){ const m=(a+b)/2; if(ok(sg*m)) a=m; else b=m; }
       /* 夹在两面斜墙之间的窄间会先被挤没：到头时围着的块要是少了，退到一块都不少的地方（一动就少 = 本来只是两面墙碰巧挨着，不管） */
-      const n0=wnetRooms(net, 0), at=(k, min)=>wnetRooms(net, [net.rd[0]*sg*k/c, net.rd[1]*sg*k/c], min); let tight=false;
-      if(a>0 && at(a)<n0 && at(Math.min(a,0.1), 0.3)>=n0){ let l=0, h=a; for(let i=0;i<8;i++){ const m=(l+h)/2; if(at(m)>=n0) l=m; else h=m; } a=l; tight=true; }
+      const at=(k)=>wnetKeeps(net, [net.rd[0]*sg*k/c, net.rd[1]*sg*k/c]); let tight=false;
+      if(a>0 && !at(a) && at(Math.min(a,0.1))){ let l=0, h=a; for(let i=0;i<8;i++){ const m=(l+h)/2; if(at(m)) l=m; else h=m; } a=l; tight=true; }
       if(cut || tight){ a=Math.floor(a*100)/100; if(sg>0){ R.hi=a; R.flatHi=null; } else { R.lo=-a; R.flatLo=null; } } } }
   return R;
 }
-/* 这样挪了以后围着几块（粗一点的栅格，只在有斜墙的那次拖动开头量几下） */
-function wnetRooms(net, d, min){
-  const inp=roomRegionInput(), at=new Map(); if(d) for(const [id,p] of net.plan){ const A=wnetPos(net,p,0,d), B=wnetPos(net,p,1,d); if(!A || !B) return 0; at.set(id,[A,B]); }
+/* 这样挪了以后，动手前围着的房间是不是一间不少（漏开 = 两间认到同一块 / 认到室外；压没 = 没有块可认）。1 英寸一格，很大的户型才放粗；
+   只管 0.25 m² 以上的，更小的碎缝不值得挡住整面墙。每间记几百个点，看它们现在落在哪几块里，要能一间一块地分开认；
+   整间挪走、点全落在别处时再数一遍块数 */
+function wnetKeeps(net, d, round, soft){   // soft：那样挪根本够不着（求不出位置）时不算丢
+  if(!net.keep0){ const g=wnetGrid(net, null); net.keep0 = g ? {n:g.area.filter(a=>a>=1).length, pts:g.area.map((a,k)=>a>=2.7 ? g.pts(k) : null).filter(Boolean)} : {n:0, pts:[]}; }
+  const k0=net.keep0; if(!k0.pts.length) return true;
+  const g=wnetGrid(net, d, round); if(!g) return !!soft;
+  const can=k0.pts.map(P=>[...new Set(P.map(g.at).filter(k=>k>0 && g.area[k-1]>=0.4))]), of=new Map();
+  const seat=(i, seen)=>can[i].some(k=>{ if(seen.has(k)) return false; seen.add(k); if(of.has(k) && !seat(of.get(k), seen)) return false; of.set(k, i); return true; });
+  return can.every((c,i)=>!c.length || seat(i, new Set())) && (can.every(c=>c.length) || g.area.filter(a=>a>=1).length>=k0.n);
+}
+/* 挪了 d 以后的栅格，围住的每块一个号（0 = 墙，−1 = 室外）。只编号不描边（allRegions 每块都整张扫一遍、还要描轮廓，拖动开头量十几次太慢） */
+function wnetGrid(net, d, round){
+  const inp=roomRegionInput(), at=new Map(); if(d) { const lax=net.lax; net.lax=!!round || lax; for(const [id,p] of net.plan){ const A=wnetPos(net,p,0,d,round), B=wnetPos(net,p,1,d,round); if(!A || !B){ net.lax=lax; return null; } at.set(id,[A,B]); } net.lax=lax; }
   for(const q of inp.segs){ const z=q.id && at.get(q.id); if(z){ q.x1=z[0][0]; q.y1=z[0][1]; q.x2=z[1][0]; q.y2=z[1][1]; } }
-  const g=GEO_PTS.buildGrid({...inp, maxCells:200000}); return g ? GEO_PTS.allRegions(g, min||1).length : 0;
+  const g=GEO_PTS.buildGrid({...inp, maxCells:800000}); if(!g) return null;
+  const {w, h, block, cell}=g, lab=new Int32Array(w*h), st=new Int32Array(w*h), area=[];
+  for(let s=0;s<lab.length;s++){ if(block[s] || lab[s]) continue; const id=area.length+1; let n=0, top=0, edge=false; st[top++]=s; lab[s]=id;
+    const go=(k)=>{ if(!block[k] && !lab[k]){ lab[k]=id; st[top++]=k; } };
+    while(top){ const k=st[--top], x=k%w, y=(k-x)/w; n++; if(x===0 || y===0 || x===w-1 || y===h-1) edge=true; if(x>0) go(k-1); if(x<w-1) go(k+1); if(y>0) go(k-w); if(y<h-1) go(k+w); }
+    area.push(edge ? -1 : n*cell*cell); }
+  return {area, at:([x,y])=>{ const i=Math.floor((x-g.x0)/cell), j=Math.floor((y-g.y0)/cell); if(i<0 || j<0 || i>=w || j>=h) return -1; const k=lab[j*w+i]; return k && area[k-1]<0 ? -1 : k; },
+    pts:(k)=>{ const all=[], out=[]; for(let q=0;q<lab.length;q++) if(lab[q]===k+1) all.push(q); const n=Math.min(500, all.length);   /* 黄金分割取点：不和行列对齐，5 厘米宽的窄条也落得进几个 */
+      for(let i=0;i<n;i++){ const q=all[Math.floor((i*0.6180339887%1)*all.length)]; out.push([g.x0+(q%w+0.5)*cell, g.y0+(Math.floor(q/w)+0.5)*cell]); } return out; }};
 }
-/* 拖墙角：不许把哪间房压没（墙角被拖到对面墙上，剩下零面积的一条）。一动就少一块的 = 本来只是两面墙碰巧挨着，不管 */
-function wnetHolds(net, d){
-  if(!docImported()) return true;
-  if(net.hold===undefined){ const n0=wnetRooms(net, 0); net.hold = n0 && [[.1,0],[-.1,0],[0,.1],[0,-.1]].every(e=>wnetRooms(net, e, 0.3)>=n0) ? n0 : 0; }
-  return !net.hold || wnetRooms(net, d)>=net.hold;
+/* 挪 d 会不会让房间漏开 / 压没。刚动 1 厘米就少一间的 = 本来只是两面墙碰巧挨着，不管 */
+function wnetLeaks(net, d){
+  const l=Math.hypot(d[0],d[1]); if(l<1e-6) return false; const m=1+Math.min(0.06, l*0.25)/l, at=()=>!(wnetKeeps(net, d, FT2) && (wnetHeldTight(net, d) || wnetKeeps(net, [d[0]*m, d[1]*m], null, true))) && wnetKeeps(net, [d[0]/l*0.03, d[1]/l*0.03]);
+  return net.sets && net.dir ? wnetWith(net, wnetSide(net, d), at) : at();
 }
+function wnetHolds(net, d){ return !docImported() || !wnetLeaks(net, d); }
 /* 复核第 2 轮 R2-03：整段平移的墙往前扫，碰到屋里不相连的墙（套画的小间、独立的隔断）也停在它前面，净空 5cm。已经叠着 / 顶着的不算 */
 function wnetSweep(net, q, R){
   const dir=net.dir, u=wnetUnit(q), L=Math.hypot(q.x2-q.x1,q.y2-q.y1), det=u[0]*dir[1]-u[1]*dir[0]; if(Math.abs(det)<1e-6) return;
@@ -10060,14 +10128,29 @@ function wnetFits(net, d){
     if(p.s!==net.seed && nx*(o.x2-o.x1)+ny*(o.y2-o.y1)<=0) return false; }
   return true;
 }
+/* 拖墙角这一下放不放得下，用哪套联动（同 wnetPlan 的说明） */
+function wnetCorner(net, d){
+  if(!net.sets) return wnetFits(net, d) && wnetHolds(net, d);
+  const lite=wnetWith(net, 0, ()=>wnetFits(net, d)), rooms=lite && wnetWith(net, 0, ()=>wnetKeeps(net, d));
+  if(rooms && wnetWith(net, 0, ()=>wnetHeldTight(net, d))){ net.pick=0; return true; }
+  if(wnetWith(net, 1, ()=>wnetFits(net, d) && wnetHolds(net, d))){ net.pick=1; return true; }
+  if(rooms){ net.pick=0; return true; }
+  return false;
+}
 var WNET_STOP='到头了：再挪就碰到那头的墙 / 隔墙，或者把墙上的门窗挤没了', WNET_NEAR='再往前拖一点就和旁边那面墙拉平';
 /* 按计划把端点挪 d（相对原始坐标）；d=null = 回到原样（Esc）。窗一头动了 = 宽变了，width 跟着。R = 取整（缺省 0.01ft；方向键 1cm 一步不取整，不然十下只走 9cm） */
+function wnetSide(pl, d){ const k=d[0]*pl.dir[0]+d[1]*pl.dir[1], z=pl.use && pl.use[k>=0 ? 'hi' : 'lo']; return !z ? 0 : z.f!=null && Math.abs(k)>z.f+0.006 ? 0 : z.i; }
 function wnetApply(pl, d, R){
+  if(pl.sets){ const go=!d ? pl.cur : pl.dir ? wnetSide(pl, d) : (pl.pick||0);
+    if(!d || go!==pl.cur){ wnetSet(pl, 1-pl.cur); wnetApply1(pl, null); wnetSet(pl, 1-pl.cur); wnetApply1(pl, null); } if(!d) return; wnetSet(pl, go); }
+  wnetApply1(pl, d, R);
+}
+function wnetApply1(pl, d, R){
   R=R||FT2; pl.d=d; pl.lax=true;   // 停点是按留 5cm 算的，取整差一点点不许判成够不着
   for(const [id,p] of pl.plan){ const e=entById(id), live=selSegLive(e); if(!live) continue;
     const off=(k)=>{ const P=wnetEnd(p.o,k); return p.tee || !d ? P : [R(P[0]+d[0]), R(P[1]+d[1])]; }, A=wnetPos(pl,p,0,d,R)||off(0), B=wnetPos(pl,p,1,d,R)||off(1);
     live.x1=A[0]; live.y1=A[1]; live.x2=B[0]; live.y2=B[1];
-    if(e && isWinEnt(e) && (p.ends[0]!==p.ends[1] || p.slide)) e.width=FT2(Math.hypot(live.x2-live.x1, live.y2-live.y1)); }
+    if(e && isWinEnt(e) && (p.ends[0]!==p.ends[1] || p.slide)){ if(d){ if(!p.w0) p.w0={w:e.width}; e.width=FT2(Math.hypot(live.x2-live.x1, live.y2-live.y1)); } else if(p.w0){ if(p.w0.w===undefined) delete e.width; else e.width=p.w0.w; } } }   // 退回时宽度也按原来的字（Esc 逐字节一致）
   pl.lax=false;
   for(const q of pl.doors){ const g=q.d.geom, mv=(o,x)=>{ o.x1 = d ? R(x.x1+d[0]) : x.x1; o.y1 = d ? R(x.y1+d[1]) : x.y1; o.x2 = d ? R(x.x2+d[0]) : x.x2; o.y2 = d ? R(x.y2+d[1]) : x.y2; };
     mv(g, q.o); if(q.go && q.d.gapGeom) mv(q.d.gapGeom, q.go); }
@@ -10082,10 +10165,11 @@ function nudgeWall(id, dx, dy, solo){
   const seg=selSegLive(entById(id)); if(!seg) return;
   const u=wnetUnit(seg), n=[-u[1], u[0]], st=Math.hypot(dx,dy)||1e-9, net=solo ? null : wnetPlan(id, 'translate', null, n, false, [dx/st, dy/st]);
   let kk=dx*n[0]+dy*n[1]; const had=roomRegionsHad();
-  if(net && (net.plan.size>1 || net.plan.get(id).slide) && Math.abs(kk)<0.3*st){ wMsg('这面墙和别的墙连着，不能沿自己的方向挪：改长短用「长」；按住 '+modKey()+' + 方向键 = 只动这一段'); return; }
+  const off = net && net.plan.size===1 && net.sets && (()=>{ const d=[dx/st*2, dy/st*2]; return !wnetKeeps(net, d); })();   // 两头都搭着别的墙：沿自己方向推会推离一头、两间漏成一间
+  if(net && (net.plan.size>1 || off) && Math.abs(kk)<0.3*st){ wMsg('这面墙和别的墙连着，不能沿自己的方向挪：改长短用「长」；按住 '+modKey()+' + 方向键 = 只动这一段'); return; }
   if(net && Math.abs(kk)>=0.3*st){
     const g=wnetRange(net), k2=Math.max(g.lo, Math.min(g.hi, kk)); if(Math.abs(k2)<1e-4){ wMsg((kk>0 ? g.flatHi : g.flatLo) ? '到头了：用鼠标再往前拖就和旁边那面墙拉平' : WNET_STOP, true); return; }
-    const f=k2/kk; kk=k2; pushUndo('nudge:'+id); wnetApply(net, [dx*f, dy*f], v=>v);   /* 斜墙也按键的方向走（→ 就是 x +1cm），不投到法向；不取整，一下就是 1cm */
+    const f=k2/kk, m=1+0.04/(st*f); if(wnetLeaks(net, [dx*f*m, dy*f*m])){ wMsg(WNET_STOP, true); return; } kk=k2; pushUndo('nudge:'+id); wnetApply(net, [dx*f, dy*f], v=>v);   /* 斜墙也按键的方向走（→ 就是 x +1cm），不投到法向；不取整，一下就是 1cm */
     wnetCarryFaces(net); geoChanged(); const made=madeTxt(autoRoomsAfterDraw(had, true));
     const nn=net.plan.size-1; wMsg('挪了 '+lenLabel(Math.abs(kk))+(nn ? ' · 相连的 '+nn+' 段跟着' : '')+made); return; }
   pushUndo('nudge:'+id); seg.x1+=dx; seg.x2+=dx; seg.y1+=dy; seg.y2+=dy; geoChanged(); { const made=madeTxt(autoRoomsAfterDraw(had, true)); if(made) wMsg(made.slice(1)); }
@@ -10784,7 +10868,7 @@ function wallEditDown(ev){
   if(t.classList && t.classList.contains('pHit')){
     wallEdit.sel={kind:'p', id:t.dataset.id};
     const selRef={id:wallEdit.sel.id};
-    const pts=selPolyPts();
+    const pts=selPolyPts(); if(!pts){ drawWallEdit(); updateWallBarFromSel(); return; }   // 导入的圆柱是圆弧、没有顶点：只选中（以前点一下就报「编辑器错误」）
     drag={mode:'pMove', px:p0[0], py:p0[1], cX:ev.clientX, cY:ev.clientY, selRef, pts:null,
           orig:pts.map(q=>[q[0],q[1]]), moved:false, undoKey:'drag:pMove:'+t.dataset.id};
     svg.setPointerCapture(ev.pointerId);
@@ -10926,7 +11010,7 @@ function wallEditMove(ev){
     let stop=false; const ox = drag.end===0 ? drag.o.x1 : drag.o.x2, oy = drag.end===0 ? drag.o.y1 : drag.o.y2; let d=[p[0]-ox, p[1]-oy];
     if(drag.net){
       if(drag.rg){ const a=drag.net.dir, k0=d[0]*a[0]+d[1]*a[1], k=Math.max(drag.rg.lo, Math.min(drag.rg.hi, k0)); d=[a[0]*k, a[1]*k]; stop=Math.abs(k-k0)>0.01; }
-      else if(!wnetFits(drag.net, d) || !wnetHolds(drag.net, d)){ wMsg(WNET_STOP, true); drag.note=WNET_STOP; return; } }
+      else if(!wnetCorner(drag.net, d)){ wMsg(WNET_STOP, true); drag.note=WNET_STOP; return; } }
     if(!wallDragStart(d, stop)) return;
     if(drag.net) wnetApply(drag.net, d);   // S28g：重合的墙角一起走
     else if(drag.end===0){ drag.seg.x1=p[0]; drag.seg.y1=p[1]; } else { drag.seg.x2=p[0]; drag.seg.y2=p[1]; }
@@ -10952,6 +11036,7 @@ function wallEditMove(ev){
     let stop=false, c=null;
     if(drag.net){ const k0=dx*drag.n[0]+dy*drag.n[1]; c=wnetClamp(drag.rg, k0); stop=!c.flat && Math.abs(c.k-k0)>0.01; dx=c.k*drag.n[0]; dy=c.k*drag.n[1]; }   // 相连时只沿法向；到头就停（r1-08 / ADV-06）
     if(!(c && c.flat)){ dx=FT2(dx); dy=FT2(dy); } // 平移量化 0.01ft(3mm)；拉平要正好落在那条线上，不取整
+    if(drag.net && wnetLeaks(drag.net, [dx,dy])){ wMsg(WNET_STOP, true); drag.note=WNET_STOP; return; }
     if(!wallDragStart([dx,dy], stop)) return;
     drag.flat = c ? c.flat : null;
     if(drag.net) wnetApply(drag.net, [dx,dy], c.flat ? v=>v : undefined);
