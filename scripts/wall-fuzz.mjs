@@ -266,6 +266,12 @@ const quit = (code) => {
 };
 process.on('SIGTERM', () => quit(143));
 process.on('SIGINT', () => quit(130));
+/* 页面里抛了没接住的异常也要把自己起的 Chrome 收掉 */
+for (const e of ['uncaughtException', 'unhandledRejection'])
+  process.on(e, (err) => {
+    console.error(err);
+    quit(1);
+  });
 let port;
 for (let k = 0; k < 200 && !port; k++) {
   await sleep(100);
