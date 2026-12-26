@@ -230,7 +230,7 @@ open('/tmp/planner_check.js','w').write(m.group(1))
 #     + 重新生成 12 个 bench HTML（4 脚本 × source/dist/公开入口，work/ 下 gitignore）
 #     改完 app.html / bench/*.js 之后必跑（dist 与根 planner.html 都是构建产物，不同步就是过期副本）
 
-# 3) 交互测试台（t_walledit 261 / t_3d 367 / t_planbuild 1017 / t_pt 54 条断言，见 §3；dist 变体同断言，见 §5.7；
+# 3) 交互测试台（t_walledit 261 / t_3d 367 / t_planbuild 1017 / t_pt 55 条断言，见 §3；dist 变体同断言，见 §5.7；
 #    推荐直接 node scripts/run-bench.mjs）
 # 4) 校准回归（§1.1）
 # 5) 视觉验证（截图 + 放大目检，见 §4）
@@ -735,6 +735,7 @@ sips -z 高 宽 /tmp/x.png --out /tmp/x_big.png               # 放大
 | **`Region.poly` 只有外环，用「点在轮廓里」判房间归属**（S28g R1-05：大房间中间套一间，两块的标注点互相都「在里面」） | 小间没有房间，或把大房间的身份挪到小间上 | 用 `roomForRegion` / `roomInnermost`；自己写判据时先问「套着的怎么办」（`polyNestedApart`） |
 | **bench 里用 `elementFromPoint` 派发的拖动，落点跑出 svg（侧栏上 / 屏幕外）就等于没拖**（S28g 第 83 节：拖 11ft 落在右侧面板上，读数「没动」看起来像代码把它拦住了） | 假红，或更糟：断言「没动」时假绿 | 每条搭完几何先 `fit2DToContent()`，位移别超出画布；断言「停在哪」时上下界都要写 |
 | **bench 的虚拟时间不等真实 IO**（2026-12-26：读 File、IndexedDB 提交都在别的进程里） | 机器一慢虚拟时钟就跑过头，「导入」「落盘」一批断言假红；CI 因此一个月没绿过，本机同时跑三四个也中 | bench 里自己 `new File([字符串])` 的内容由开头的 `inMemoryFiles` 直接给；等落盘用 `await STORE.flush()`，不要数 tick / 固定 `setTimeout`。E2E 里等状态（走出去多远、连着两张截图一样），不写死毫秒 |
+| **光追「整帧发黑」不是 headless 瞬态**（2026-12-26 查清：均值 ≈3、2% 亮像素，每次都是这个签名） | 拍到一半 `resize()` / `interact()` 改了画布缓冲区（出图时它就是成品尺寸），成品只剩左下角一小块；用户动窗口、点画面同样中。一直靠自动重跑盖过去 | 已在两处挡住（`three.photo` 时只记 `_resizePending`）。教训：**同一个数值反复出现的「瞬态」就不是瞬态** —— 重跑能过不等于没有 bug，先抓两次的状态差 |
 | **CI 红了没人看**（2026-11-28 → 12-26） | 本地全绿就推，远端每次都红 / 超时，等于没有 CI | 推 main 之后看一眼 `gh run list --branch main`；作业已拆并行（10 分钟左右），E2E 用 `--shard=i/n` |
 | **本机跑 `e2e.mjs --ci` 直接 ENOENT**（scene-b3） | `--ci` 缺省找 Linux 的 `/usr/bin/chromium-browser`；进程 1 秒就退，后面串着 `tail` 时退出码还是 0，看上去像跑完了（真的因此推过一次没跑过的提交） | 本机先 `export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`；**看日志与提交 / 推送不要写在同一条命令里**，要先看到「E2E 合计」那一行 |
 | **场景里换掉一件家具，动线检查还按旧 ref 找它**（scene-b3） | `scene-flows.mjs` 的 `walk` / `buy` 写的是家具 ref；冰箱从家具换成台面模块后五条 `-walkable` 全红「（没摆）」 | 换场景条目时一起改 `STORIES`；台面上的电器用 `{ mod: 'fridgeIn' }`（要站得到门前） |

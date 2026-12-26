@@ -321,6 +321,59 @@ async function runPT() {
       for (let i = 0; i < d2.length; i += 4) s2 += d2[i] * 0.299 + d2[i + 1] * 0.587 + d2[i + 2] * 0.114;
       T('pt-denoise-keeps-brightness', s2 / (d2.length / 4) > 6, '降噪后均值=' + (s2 / (d2.length / 4)).toFixed(1));
     }
+    /* 拍到一半窗口 / 面板变了大小、手在画面上点了拖了一下：成品不受影响，拍完画布回到布局的尺寸。
+       以前画布缓冲区当场被改回布局尺寸 → 图只剩左下角一小块、其余全黑；本 bench 里长期当成「headless 瞬态整帧发黑」重跑 */
+    {
+      const host = three.canvas.parentElement,
+        w0 = host.style.width,
+        mean = (cv) => {
+          const q = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+          let t = 0;
+          for (let i = 0; i < q.length; i += 4) t += q[i] * 0.299 + q[i + 1] * 0.587 + q[i + 2] * 0.114;
+          return t / (q.length / 4);
+        };
+      const calm = await runOnce(false);
+      const poke = () => {
+        const before = three.renderer.domElement.width;
+        three.resize();
+        three.interact();
+        three.canvas.dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true, button: 1, clientX: 5, clientY: 5 })
+        );
+        return [before, three.renderer.domElement.width];
+      };
+      const p = runOnce(false);
+      let seen = null;
+      for (let k = 0; k < 400 && !seen; k++) {
+        await wait(1);
+        if (three.photo && three.renderer.domElement.width === 73) seen = poke();
+      }
+      const hit = await p;
+      host.style.width = w0;
+      await wait(300);
+      const back = [
+        three.renderer.domElement.width,
+        Math.round(three.canvas.clientWidth * three.renderer.getPixelRatio()),
+      ];
+      T(
+        'pt-resize-and-touch-mid-render',
+        !!calm &&
+          !!hit &&
+          !!seen &&
+          seen[1] === 73 &&
+          Math.abs(mean(hit.cv) - mean(calm.cv)) < 3 &&
+          Math.abs(back[0] - back[1]) <= 1,
+        '不动时均值 ' +
+          (calm ? mean(calm.cv).toFixed(1) : '无') +
+          ' · 拍到一半改尺寸 + 点画面 ' +
+          (hit ? mean(hit.cv).toFixed(1) : '无') +
+          ' · 当场画布宽 ' +
+          seen +
+          ' · 拍完画布 ' +
+          back
+      );
+    }
+
     /* ===== v3.5：GPU 栅栏节流 / NaN 防护 / 上下文丢失 ===== */
     // 进度必须由 GPU 真实完成量驱动：文案里出现「等待 GPU」说明栅栏在起作用；
     // 就算没等到，也必须单调且最后落到 100%

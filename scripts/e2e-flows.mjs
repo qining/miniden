@@ -5051,6 +5051,12 @@ export const FLOWS = [
           }
           return a;
         };
+        /* 双击进室内的提示条（4.2s）挂在画布里：慢机器上回到俯瞰它还在、按 Esc 后没了，差值里就多出框外那一条 */
+        await t.waitFor(
+          `(e=>!e||getComputedStyle(e).opacity==='0')(document.getElementById('toast'))`,
+          9000,
+          '提示条消失'
+        );
         const SD = await still();
         const bD = await bbox(uids[0]);
         await esc();
