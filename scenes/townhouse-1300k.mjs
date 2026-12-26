@@ -253,13 +253,17 @@ m.room('Powder', 1150, 1380, box(982, 1167, 1321, 1428), wood);
 m.room('Pantry', 430, 2200, box(343, 2015, 530, 2261), wood);
 
 const kit = { door: '#eeece5', panel: 'flat', top: 'marble', topH: 3 };
-// 高柜（食品柜 / 壁挂烤箱）：没有高柜这种件，用「台面高 7.8 ft 的柜体」顶
-m.counter([1313, 1456], [1313, 1506], 105, { ...kit, topH: 7.8 });
-m.counter([1313, 2143], [1313, 2261], 105, { ...kit, topH: 7.8 });
-m.counter([1313, 1685], [1313, 2143], 105, {
+// 一整面墙：食品柜 → 嵌入式冰箱 → 灶台 + 烟机 → 微波炉 / 烤箱高柜
+m.counter([1313, 1456], [1313, 2261], 105, {
   ...kit,
   upper: { h: 100, gap: 48, c: 'same' },
-  modules: [{ at: m.L(1914 - 1685), type: 'cooktop', w: 3 }],
+  modules: [
+    { at: m.L(25), type: 'tall', w: m.L(50) },
+    { at: m.L(50 + 90), type: 'fridgeIn', w: m.L(180) },
+    { at: m.L(1914 - 1456), type: 'cooktop', w: 3 },
+    { at: m.L(1914 - 1456), type: 'hood', w: 3, hood: 'under' },
+    { at: m.L(2202 - 1456), type: 'oven', oven: 'combo', w: m.L(118) },
+  ],
 });
 // 岛台：柜体 3 ft 深 + 西侧 1 ft 悬挑台面（悬挑 = 柜体高压到几乎没有的一条台面）
 m.counter([842, 1661], [842, 2053], 158, {
@@ -301,7 +305,6 @@ m.it('murphy-1', 330, 1870, 180);
 m.it('uppvind-0', 128, 1512, 0);
 m.it('blodflaeder-seine', 87, 1735, 270, { z: 4 });
 for (const y of [1740, 1857, 1974]) m.it('skogsta_st', 758, y, 270);
-m.it('fridge-36', 1236, 1597, 90);
 // 有顶露台的户外餐桌
 m.it('lisabo140', 1080, 380, 90);
 for (const y of [320, 440]) {

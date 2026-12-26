@@ -335,19 +335,33 @@ p.counter([1558, 221], [1558, 652], 50, {
   upper: { h: 107, gap: 55, c: 'same' },
   modules: [
     { at: p.L(377 - 221), type: 'cooktop', w: 3 },
+    { at: p.L(377 - 221), type: 'hood', w: 3 },
     { at: p.L(491 - 221), type: 'sink', w: 2.6 },
     { at: p.L(560 - 221), type: 'dishwasher', w: 2 },
   ],
 });
-p.counter([1608, 221], [1746, 221], 51, kit);
-// 烤箱高柜（一整面到 8 ft）。背边故意画在前沿：两侧都是室内时 app 把柜体往轮廓中心那边伸，贴南墙画会翻进走廊
-p.counter([1608, 600], [1746, 600], 52, { ...kit, topH: 8 });
+const tallTop = { upper: { h: 107, gap: 55, c: 'same' } };
+p.counter([1608, 221], [1828, 221], 51, {
+  ...kit,
+  ...tallTop,
+  modules: [{ at: p.L(1787 - 1608), type: 'fridgeIn', w: p.L(82) }],
+});
+// 南墙一整面高柜：储物 / 微波炉 + 烤箱 / 储物
+p.counter([1608, 652], [1746, 652], 52, {
+  ...kit,
+  ...tallTop,
+  side: -1,
+  modules: [
+    { at: p.L(19), type: 'tall', w: p.L(38) },
+    { at: p.L(69), type: 'oven', oven: 'combo', w: p.L(62) },
+    { at: p.L(119), type: 'tall', w: p.L(38) },
+  ],
+});
 /* 岛台：柜体朝哪边是 app 按轮廓顶点平均位置猜的 —— 背边画在远离那个点的一侧 */
 const avgX = p.doc.floorOutline.reduce((s, q) => s + q[0], 0) / p.doc.floorOutline.length;
 const isl = avgX > p.X(1745) ? 1708 : 1783;
 p.counter([isl, 367], [isl, 513], 75, kit);
 for (const y of [398, 440, 482]) p.it('bergmund_bar', 1797, y, 90);
-p.it('fridge-36', 1786, 257, 0);
 p.it('pendant', 1745, 410);
 p.it('pendant', 1745, 470);
 

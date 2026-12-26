@@ -322,16 +322,28 @@ g.room(
 
 const oak = '#b48a5a';
 const kit = { door: oak, panel: 'flat', top: 'marble', topH: 3, hw: 'brass' };
-g.counter([1738, 571], [1738, 1125], 71, {
+g.counter([1738, 571], [1738, 1222], 71, {
   ...kit,
   upper: { h: 145, gap: 45, c: 'same' },
-  modules: [{ at: g.L(825 - 571), type: 'cooktop', w: 3 }],
+  modules: [
+    { at: g.L(825 - 571), type: 'cooktop', w: 3 },
+    { at: g.L(825 - 571), type: 'hood', w: 3, hood: 'under' },
+    { at: g.L(1125 - 571) + g.L(97) / 2, type: 'oven', oven: 'double', w: g.L(97) }, // 双烤箱高柜，与吊柜同顶
+  ],
 });
-g.counter([1738, 1125], [1738, 1222], 71, { ...kit, topH: 8 }); // 壁挂烤箱那段高柜（台面高上限 8 ft，实际到 9.6 ft）
-g.counter([1310, 1310], [1374, 1310], 71, { ...kit, topH: 8 });
+// 食品柜那面墙：储物高柜 + 嵌入式冰箱，都到吊柜那么高
+g.counter([1310, 1310], [1514, 1310], 71, {
+  ...kit,
+  upper: { h: 145, gap: 45, c: 'same' },
+  modules: [
+    { at: g.L(39), type: 'tall', w: g.L(78) },
+    { at: g.L(141), type: 'fridgeIn', w: g.L(126) },
+  ],
+});
 // 岛台 5 ft 深：柜体 4 ft（上限）+ 1 ft 悬挑
 g.counter([1371, 648], [1371, 1003], 138, {
   ...kit,
+  fall: 'both',
   modules: [
     { at: g.L(825 - 648), type: 'sink', w: 2.6 },
     { at: g.L(917 - 648), type: 'dishwasher', w: 2 },
@@ -373,7 +385,6 @@ g.it('teodores', 1593, 260, 90);
 g.it('pendant', 1520, 260);
 for (const y of [695, 780, 870, 955]) g.it('bergmund_bar', 1306, y, 270);
 for (const y of [730, 825, 920]) g.it('pendant', 1420, y);
-g.it('fridge-36', 1446, 1257, 180);
 g.it('nipasen', 1717, 1420, 90);
 g.it('billy', 1357, 1552, 180);
 g.it('billy', 1449, 1552, 180);

@@ -21593,6 +21593,12 @@ async function runPBTest() {
         const selK = (kind, ent) => () => {
           wallEdit.sel = ent ? { kind, id: ent.id } : null;
         };
+        const selMod = () => {
+          run67.modules = run67.modules || [{ at: 0.8, type: 'tall', w: 1 }];
+          selK('run', run67)();
+          wallEdit.runMod = 0;
+          wallEdit.runModOf = run67.id;
+        };
         const S29A_NUM_INPUTS = {
           fxRate: '不写文档：币种汇率（偏好键 md_money_v1，S28-26 有自己的范围）',
           dWidth: { pick: selK('door', door67), vals: [0, -40, 99999, 'x'] },
@@ -21606,6 +21612,8 @@ async function runPBTest() {
           stW: { pick: selK('stair', st67), vals: [0, -10, 99999] },
           runDepth: { pick: selK('run', run67), vals: [150, -10, 0, 'x'] },
           runTopH: { pick: selK('run', run67), vals: [300, -90, 0] },
+          runModAt: { pick: selMod, vals: [-5, 99999, 'x'] },
+          runModW: { pick: selMod, vals: [0, -5, 99999, 'x'] },
           wThick: { pick: selW(wR67.id), vals: [0, -5, 99999, 'x'] },
           wLen: { pick: selW(wR67.id), vals: [0, -3, 'x'], how: 'enter' },
           wRunLen: { pick: selW(wR67.id), vals: [0, -3, 'x', 99999999], how: 'enter' }, // S28g：整面墙的长度（applyRunLenEdit：正数、5cm–50m）
@@ -35199,6 +35207,455 @@ async function runPBTest() {
           false,
           'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
         );
+      }
+    }
+    /* ===== 第 84 节 · 厨房构件（高柜 / 壁挂烤箱 / 嵌入式冰箱 / 烟机 / 冰箱上方短吊柜 / 瀑布边）=====
+       空白户型里自己画一条台面，从「放模块」下拉选、点台面放；每条自己 try / catch。 */
+    {
+      const plans84 = PLAN_REG.plans.length;
+      const sec84 = async (name, fn) => {
+        try {
+          await fn(name);
+        } catch (e) {
+          T(name, false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+      };
+      const r2 = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+      const msg84 = () => (Q('#wMsg') || {}).textContent || '';
+      state.unit = 'cm';
+      await enterEdit();
+      Q('#btnPlanNew').click();
+      await tick();
+      const id84 = PLAN_ID,
+        X = Math.min(...floorPts().map((p) => p[0])) + 1,
+        Y = Math.min(...floorPts().map((p) => p[1])) + 1,
+        W = 26,
+        H = 14,
+        wd84 = cmToWd(12);
+      for (const k of ['walls', 'windows', 'doors', 'rooms', 'runs', 'solids']) DOC[k] = [];
+      pushUserWall(X, Y, X + W, Y, 'w', wd84);
+      pushUserWall(X + W, Y, X + W, Y + H, 'w', wd84);
+      pushUserWall(X + W, Y + H, X, Y + H, 'w', wd84);
+      pushUserWall(X, Y + H, X, Y, 'w', wd84);
+      geoChanged();
+      autoRoomsAfterDraw([]);
+      fit2DToContent();
+      const yW = Y + 0.2; // 上墙内皮（12 cm 墙 = 半厚 6 cm ≈ 0.2 ft）
+      const run = () => (DOC.runs || [])[0];
+      const mods = (t) => (run().modules || []).filter((m) => m.type === t);
+      const place = async (val, atFt, dy) => {
+        Q('#runModule').value = val;
+        await tap(X + 0.2 + atFt, yW + (dy || 1.2));
+        Q('#runModule').value = '';
+      };
+      const seg = async (id, v) => {
+        Q('#' + id + ' button[data-v="' + v + '"]').click();
+        await tick();
+      };
+      const span = (m) => [m.at - m.w / 2, m.at + m.w / 2];
+
+      await sec84('pb-kit-dropdown', async (nm) => {
+        await setTool('run');
+        Q('#runDepth').value = '60'; // 前面几节把这两个框改成过 15 / 50
+        Q('#runTopH').value = '90';
+        await tap(X + 0.2, yW);
+        await tap(X + W - 0.2, yW);
+        key('Enter');
+        await tick();
+        const opts = [...Q('#runModule').options].map((o) => o.value);
+        const need = [
+          'tall',
+          'oven',
+          'oven:double',
+          'oven:combo',
+          'oven:micro',
+          'fridgeIn',
+          'fridgeIn:panel',
+          'hood',
+          'hood:under',
+          'hood:micro',
+        ];
+        T(
+          nm,
+          !!run() && Math.abs(runLength(run()) - (W - 0.4)) < 0.3 && need.every((v) => opts.includes(v)),
+          '台面 ' + r2(runLength(run() || { path: [] })) + 'ft · 缺 ' + need.filter((v) => !opts.includes(v)).join(',')
+        );
+      });
+
+      /* 点得不准也靠紧：离端头 / 邻居不到半尺就贴上去；一次点击 = 一步撤销 */
+      await sec84('pb-kit-tall-snaps-flush', async (nm) => {
+        const u0 = undoRing.length;
+        await place('tall', 1.3);
+        await place('oven:double', 3.6);
+        const a = mods('tall')[0],
+          b = mods('oven')[0];
+        T(
+          nm,
+          undoRing.length === u0 + 2 &&
+            Math.abs(span(a)[0]) < 0.02 &&
+            Math.abs(span(b)[0] - span(a)[1]) < 0.02 &&
+            b.oven === 'double' &&
+            a.w === 2 &&
+            b.w === 2.5,
+          '高柜 ' + span(a).map(r2) + ' · 烤箱 ' + span(b).map(r2) + ' · 撤销 +' + (undoRing.length - u0)
+        );
+      });
+
+      await sec84('pb-kit-tall-never-overlaps', async (nm) => {
+        const n0 = run().modules.length;
+        await place('tall', 3.4); // 压在烤箱上点 → 挪到最近放得下的地方
+        const m = run().modules[n0],
+          clash = run().modules.some(
+            (q) => q !== m && span(q)[0] < span(m)[1] - 0.02 && span(q)[1] > span(m)[0] + 0.02
+          );
+        const moved = m && r2(m.at);
+        undoStep();
+        await tick();
+        T(nm, !!m && !clash && run().modules.length === n0, '点在烤箱上 → 落在 ' + moved + 'ft、不重叠=' + !clash);
+      });
+
+      await sec84('pb-kit-hood-follows-cooktop', async (nm) => {
+        await place('cooktop', 8);
+        mods('cooktop')[0].w = 3;
+        await place('hood', 8.7);
+        await place('cooktop', 13);
+        await place('hood:micro', 12.6);
+        const C = mods('cooktop'),
+          Hd = mods('hood');
+        T(
+          nm,
+          Hd.length === 2 && Hd[0].at === C[0].at && Hd[0].w === 3 && Hd[1].at === C[1].at && Hd[1].hood === 'micro',
+          '灶台 ' + C.map((c) => r2(c.at) + '×' + c.w) + ' · 烟机 ' + Hd.map((c) => r2(c.at) + '×' + r2(c.w))
+        );
+      });
+
+      /* 装吊柜：高柜和烟机占的那几段让开（自己放的，不当警告）；微波炉一体上面补短吊柜 */
+      await sec84('pb-kit-uppers-yield', async (nm) => {
+        wallEdit.sel = { kind: 'run', id: run().id };
+        updateWallBarFromSel();
+        await seg('upH', '90');
+        const UP = upperPieces(run()),
+          on = (p) => [p.a[0] - run().path[0][0], p.b[0] - run().path[0][0]].sort((a, b) => a - b),
+          hit = run()
+            .modules.filter((m) => m.type !== 'cooktop')
+            .filter((m) => UP.pieces.some((p) => on(p)[0] < span(m)[1] - 0.03 && on(p)[1] > span(m)[0] + 0.03));
+        const S0 = runShorts(run());
+        T(
+          nm,
+          UP.pieces.length >= 3 &&
+            !hit.length &&
+            !UP.skipped.length &&
+            S0.length === 1 &&
+            S0[0].m.hood === 'micro' &&
+            S0[0].y0 > UP.y0 + 1 &&
+            Math.abs(S0[0].y1 - UP.y1) < 0.01,
+          UP.pieces.length +
+            ' 段吊柜 ' +
+            UP.pieces.map((p) => on(p).map(r2).join('–')).join(' / ') +
+            ' · 压着 ' +
+            hit.map((m) => m.type) +
+            ' · 短吊柜 ' +
+            S0.map((s) => r2(s.y0) + '–' + r2(s.y1)) +
+            ' · 警告「' +
+            UP.skipped.join() +
+            '」'
+        );
+      });
+
+      await sec84('pb-kit-fridge-in', async (nm) => {
+        await place('fridgeIn:panel', 24.5);
+        await place('fridge', 18);
+        const f = mods('fridgeIn')[0],
+          g = mods('fridge')[0];
+        const before = runShorts(run()).length;
+        wallEdit.runMod = run().modules.indexOf(g);
+        updateWallBarFromSel();
+        await seg('rmvOver', '1');
+        const S0 = runShorts(run()).filter((s) => s.m === g);
+        T(
+          nm,
+          f.face === 'panel' &&
+            Math.abs(span(f)[1] - runLength(run())) < 0.02 &&
+            before === 1 &&
+            S0.length === 1 &&
+            S0[0].y0 >= runFridgeH(run(), g) &&
+            S0[0].d > 1.5,
+          '嵌入式 ' +
+            span(f).map(r2) +
+            ' · 冰箱上方短吊柜 ' +
+            S0.map((s) => r2(s.y0) + '–' + r2(s.y1) + ' 深 ' + r2(s.d))
+        );
+      });
+
+      /* 画图：高柜占满柜深 + 对角线；烟机是虚线；选中的模块有黄框 */
+      await sec84('pb-kit-2d-symbols', async (nm) => {
+        const g = pbSvg.querySelector('[data-run="' + run().id + '"]'),
+          talls = [...g.querySelectorAll('[data-mod]')].map((e) => e.dataset.mod);
+        const dep = (e) => {
+          const b = e.querySelector('polygon').getBBox();
+          return b.height / S;
+        };
+        const d0 = dep(g.querySelector('[data-mod="tall"]'));
+        T(
+          nm,
+          talls.filter((t) => t === 'hood').length === 2 &&
+            ['tall', 'oven', 'fridgeIn'].every((t) => talls.includes(t)) &&
+            Math.abs(d0 - run().depth) < 0.02 &&
+            !!pbSvg.querySelector('.runModSel'),
+          talls.join(',') + ' · 高柜画出来深 ' + r2(d0) + '（柜深 ' + r2(run().depth) + '）'
+        );
+      });
+
+      /* 编辑：款式 / 到天花 / 宽 / 位置 / 删除，各一步；⌘Z 全退回来 */
+      await sec84('pb-kit-edit-and-undo', async (nm) => {
+        const snap = JSON.stringify(run().modules),
+          u0 = undoRing.length;
+        const btns = [...Q('#runModList').querySelectorAll('button')];
+        btns.find((b) => /壁挂烤箱/.test(b.textContent)).click();
+        await tick();
+        await seg('rmv_oven', 'combo');
+        await seg('rmvTo', 'ceil');
+        const m = selRunMod(),
+          t1 = runTallTop(run(), m);
+        Q('#runModW').value = '70';
+        Q('#runModW').dispatchEvent(new Event('change'));
+        await tick();
+        const okW = Math.abs(m.w * 30.48 - 70) < 0.6;
+        Q('#runModAt').value = '170';
+        Q('#runModAt').dispatchEvent(new Event('change'));
+        await tick();
+        const okAt = Math.abs(m.at * 30.48 - 170) < 12 && span(m)[0] >= 1.99;
+        const st = [m.oven, m.to];
+        Q('#runModDel').click();
+        await tick();
+        const gone = !mods('oven').length,
+          steps = undoRing.length - u0;
+        for (let i = 0; i < steps; i++) undoStep();
+        await tick();
+        T(
+          nm,
+          st.join() === 'combo,ceil' &&
+            t1 > CEIL_H - 0.05 &&
+            okW &&
+            okAt &&
+            gone &&
+            steps === 5 &&
+            JSON.stringify(run().modules) === snap,
+          st +
+            ' · 顶 ' +
+            r2(t1) +
+            '/' +
+            r2(CEIL_H) +
+            ' · 宽 ok=' +
+            okW +
+            ' 位置 ok=' +
+            okAt +
+            ' · 删掉=' +
+            gone +
+            ' · ' +
+            steps +
+            ' 步撤销后一致=' +
+            (JSON.stringify(run().modules) === snap)
+        );
+      });
+
+      await sec84('pb-kit-drag-module', async (nm) => {
+        await setTool('select');
+        const m = mods('fridge')[0],
+          a0 = m.at,
+          p0 = JSON.stringify(run().path);
+        const at = SPT(X + 0.2 + m.at, yW + 1);
+        fire('pointerdown', at[0], at[1]);
+        fire('pointerup', at[0], at[1]);
+        await tick();
+        const u0 = undoRing.length;
+        await dragBy(at[0], at[1], -1 * pxPerFtNow(), 0);
+        const a1 = mods('fridge')[0].at;
+        undoStep();
+        await tick();
+        T(
+          nm,
+          Math.abs(a1 - (a0 - 1)) < 0.06 &&
+            JSON.stringify(run().path) === p0 &&
+            undoRing.length === u0 &&
+            mods('fridge')[0].at === a0,
+          '冰箱 ' + r2(a0) + ' → ' + r2(a1) + '（拖 −1ft）· 台面没动=' + (JSON.stringify(run().path) === p0)
+        );
+      });
+
+      await sec84('pb-kit-refuses-when-full', async (nm) => {
+        const snap = JSON.stringify(run().modules);
+        const T0 = run().path;
+        run().path = [T0[0].slice(), [T0[0][0] + 5.2, T0[0][1]]];
+        run().modules = run().modules.filter((m) => RUN_TALL[m.type] && m.type !== 'fridgeIn');
+        const u0 = undoRing.length,
+          n0 = run().modules.length;
+        geoChanged();
+        wallEdit.sel = { kind: 'run', id: run().id };
+        await place('tall', 4.9);
+        const n1 = run().modules.length,
+          m1 = msg84();
+        run().path = T0;
+        run().modules = JSON.parse(snap);
+        geoChanged();
+        await tick();
+        T(
+          nm,
+          n1 === n0 && undoRing.length === u0 && /腾不出/.test(m1),
+          n0 + '→' + n1 + ' ·「' + m1.slice(0, 50) + '」'
+        );
+      });
+
+      /* 别的东西看得见它们：碰撞（高柜到顶、烟机在高处）、清单 */
+      await sec84('pb-kit-obstacles-and-list', async (nm) => {
+        const cx = (m) => run().path[0][0] + m.at,
+          at = (m) => fixedObstacles().filter((o) => GEO_PTS.pointInPoly([cx(m), yW + 1], o.poly));
+        const tall = at(mods('tall')[0]).find((o) => !o.counter && o.z0 === 0 && o.z1 > 6.5),
+          hood = at(mods('hood')[0]).find((o) => o.z0 > 4.5);
+        const u = decoUsage().filter((x) => x.cat === '厨房构件');
+        const txt = u.map((x) => x.name + '×' + x.qty).join(' / ');
+        T(
+          nm,
+          !!tall &&
+            !!hood &&
+            /高柜 · 宽 61 cm×1/.test(txt) &&
+            /双烤箱/.test(txt) &&
+            /烟囱式/.test(txt) &&
+            /微波炉一体/.test(txt) &&
+            /高柜面板/.test(txt) &&
+            /短吊柜/.test(txt),
+          txt
+        );
+      });
+
+      await sec84('pb-kit-roundtrip', async (nm) => {
+        run().fall = 'both';
+        const e = SCHEMA.Project.validate(JSON.parse(JSON.stringify(DOC))),
+          r = importDocFromJSON(exportDocJSON());
+        T(
+          nm,
+          !e.length && !r.errs.length && !r.fixed && JSON.stringify(r.doc.runs) === JSON.stringify(DOC.runs),
+          (e[0] ? JSON.stringify(e[0]) : 'validate 0') +
+            ' · 导出导入一致=' +
+            (JSON.stringify((r.doc || {}).runs) === JSON.stringify(DOC.runs))
+        );
+      });
+
+      /* 3D：高柜立到顶、台面在高柜处断开、烟机挂在灶台上方、瀑布边垂到地 */
+      await sec84('pb-kit-3d', async (nm) => {
+        run().path[1] = [run().path[1][0], run().path[1][1]];
+        /* 岛台单独一条，两头瀑布边 */
+        const isl = pushUserRun(
+          [
+            [X + 8, Y + 9],
+            [X + 15, Y + 9],
+          ],
+          3,
+          3
+        );
+        isl.fall = 'both';
+        isl.side = 1;
+        geoChanged();
+        setView('3d');
+        await wait3D(60);
+        three.scene.updateMatrixWorld(true);
+        const x = (m) => run().path[0][0] + m.at,
+          y0 = run().path[0][1],
+          ray = (p, d) =>
+            new THREE.Raycaster(new THREE.Vector3(...p), new THREE.Vector3(...d)).intersectObject(
+              three.staticGroup,
+              true
+            )[0];
+        const front = (m, y) => {
+          const h = ray([x(m), y, y0 + 6], [0, 0, -1]);
+          return h ? h.point.z - y0 : -1;
+        };
+        const tl = mods('tall')[0],
+          ov = mods('oven')[0],
+          ck = mods('cooktop')[0],
+          hd = mods('hood')[0];
+        const d = run().depth,
+          fT = front(tl, 6),
+          fO = front(ov, 3.4),
+          fU = front(ck, 5.9); // 灶台上方烟囱那一段：0.84 ft 深，不是吊柜的 1.08
+        const up = ray([x(hd), 3.4, y0 + 1], [0, 1, 0]);
+        const yT = rayDown(x(tl), y0 + 1);
+        const fall = [];
+        three.staticGroup.traverse((o) => o.isMesh && o.userData.runFall && fall.push(o.userData.runFall));
+        const side = ray([X + 5, 1.2, Y + 10.5], [1, 0, 0]);
+        T(
+          nm,
+          Math.abs(fT - d) < 0.15 &&
+            fO > d &&
+            fO < d + 0.35 &&
+            fU > 0.7 &&
+            fU < 1.0 &&
+            up &&
+            Math.abs(up.point.y - runHoodBox(run(), hd).y0) < 0.06 &&
+            yT &&
+            Math.abs(yT.point.y - runTallTop(run(), tl)) < 0.05 &&
+            side &&
+            Math.abs(side.point.x - (X + 8)) < 0.05,
+          '高柜门面 ' +
+            r2(fT) +
+            ' · 烤箱 ' +
+            r2(fO) +
+            '（柜深 ' +
+            r2(d) +
+            '）· 烟囱 ' +
+            r2(fU) +
+            ' · 烟机底 ' +
+            (up ? r2(up.point.y) : '-') +
+            ' · 高柜顶 ' +
+            (yT ? r2(yT.point.y) : '-') +
+            ' · 瀑布边侧面 ' +
+            (side ? r2(side.point.x - X) : '-')
+        );
+        setView('2d');
+        await tick();
+      });
+
+      /* 对照：没有新构件的台面，地柜还是一整段、几何一个数不变 */
+      await sec84('pb-kit-old-run-untouched', async (nm) => {
+        const r = {
+          path: [
+            [0, 0],
+            [10, 0],
+            [10, 6],
+          ],
+          depth: 2,
+          topH: 3,
+          modules: [
+            { at: 2, type: 'fridge', w: 2 },
+            { at: 6, type: 'sink' },
+          ],
+        };
+        T(
+          nm,
+          JSON.stringify(runSpans(r, 0)) === '[[0,10]]' &&
+            JSON.stringify(runSpans(r, 1)) === '[[0,6]]' &&
+            runFridgeH(r, r.modules[0]) === 6.56 &&
+            !runShorts(r).length,
+          JSON.stringify([runSpans(r, 0), runSpans(r, 1)])
+        );
+      });
+
+      try {
+        await setTool('select');
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        await tick();
+        T(
+          'pb-kit-clean-exit',
+          PLAN_REG.plans.length === plans84 && !PLANS.planById(PLAN_REG, id84),
+          'plans ' + plans84 + '→' + PLAN_REG.plans.length
+        );
+        setWallEdit(false);
+      } catch (e) {
+        T('pb-kit-clean-exit', false, 'EXC ' + e.message);
       }
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');

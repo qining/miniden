@@ -20,7 +20,17 @@
    ===================================================================== */
 
 import type { Geom, Pt, Seg } from './primitives';
-import { FLOOR_LAYS, checkRoomFinishS27, finishIssues, finishSchemaProps, sanitizeDoc } from './finish';
+import {
+  FLOOR_LAYS,
+  RUN_FACES,
+  RUN_HOODS,
+  RUN_MOD_TO,
+  RUN_OVENS,
+  checkRoomFinishS27,
+  finishIssues,
+  finishSchemaProps,
+  sanitizeDoc,
+} from './finish';
 
 export type WallKind = 'wall' | 'thin' | 'opening' | 'passage'; // opening=门洞(t:'d')，passage=开口(t:'o')，thin=细线(t:'i')
 /** 窗的开启方式。S22b 加：hung 提拉（北美单 / 双提拉，上下两扇）· tilt 内开内倒（中国 / 欧洲常见，单扇） */
@@ -202,8 +212,30 @@ export interface Fixture {
   chainIndex?: number;
 }
 
-export type RunModule = 'sink' | 'cooktop' | 'fridge' | 'dishwasher' | 'open';
-const RUN_MODULES: RunModule[] = ['sink', 'cooktop', 'fridge', 'dishwasher', 'open'];
+/* tall = 高柜（储物 / 食品柜）· oven = 高柜里嵌烤箱 / 微波炉 · fridgeIn = 嵌入式冰箱 —— 三样落地到顶、把台面断开；
+   hood = 抽油烟机（挂在台面上方，让吊柜让位）。哪些是高的、怎么画在 app.html（RUN_TALL / runTallTop / upperPieces） */
+export type RunModule = 'sink' | 'cooktop' | 'fridge' | 'dishwasher' | 'open' | 'tall' | 'oven' | 'fridgeIn' | 'hood';
+const RUN_MODULES: RunModule[] = [
+  'sink',
+  'cooktop',
+  'fridge',
+  'dishwasher',
+  'open',
+  'tall',
+  'oven',
+  'fridgeIn',
+  'hood',
+];
+export interface RunModuleEnt {
+  at: number; // 沿 path 的距离（ft）
+  type: RunModule;
+  w?: number; // ft
+  to?: 'upper' | 'ceil'; // tall / oven / fridgeIn / 带短吊柜的 fridge：顶到吊柜顶（缺省）/ 到天花
+  oven?: 'single' | 'double' | 'micro' | 'combo'; // type=oven（缺省 single）；combo = 上微波炉下烤箱
+  face?: 'steel' | 'panel'; // type=fridgeIn（缺省 steel）；panel = 与柜门同一种面板
+  hood?: 'chimney' | 'under' | 'micro'; // type=hood（缺省 chimney）
+  over?: boolean; // type=fridge：冰箱上方装一段短吊柜
+}
 
 /* S12：台面/柜体 run（厨房台面、浴室柜、中岛）——用户自己画的一条沿墙折线。
    以前厨房柜体是 AI 从图纸读出来后硬编码的，用户改不了。现在它是文档实体：
@@ -217,7 +249,8 @@ export interface Run {
   topH: number; // ft（台面高）
   h?: number; // ft（柜体高；缺省 = topH）
   side?: 1 | -1; // 柜体在 path 前进方向的哪一侧（法线 = (-dy, dx) × side）；缺省 = 应用按贴着的墙 / 地板轮廓推断
-  modules?: Array<{ at: number; type: RunModule; w?: number }>; // at = 沿 path 的距离（ft）
+  modules?: RunModuleEnt[];
+  fall?: 'a' | 'b' | 'both'; // 瀑布边：台面从这一头（a = path 起点、b = 终点）一直垂到地
   src?: EntitySrc;
   userIndex?: number;
 }
@@ -1668,10 +1701,13 @@ export function projectSchema(): object {
               required: ['at', 'type'],
               properties: {
                 at: { type: 'number', minimum: 0 },
-                type: {
-                  enum: ['sink', 'cooktop', 'fridge', 'dishwasher', 'open'],
-                },
+                type: { enum: RUN_MODULES.slice() },
                 w: { type: 'number', exclusiveMinimum: 0 },
+                to: { enum: RUN_MOD_TO.slice() },
+                oven: { enum: RUN_OVENS.slice() },
+                face: { enum: RUN_FACES.slice() },
+                hood: { enum: RUN_HOODS.slice() },
+                over: { type: 'boolean' },
               },
             },
           },

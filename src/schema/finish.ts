@@ -33,6 +33,12 @@ export const DOOR_HANDLES = ['lever', 'knob', 'flush'] as const;
 export const MUNTINS = ['none', 'cross', 'prairie', 'colonial'] as const;
 export const RUN_PANELS = ['flat', 'shaker', 'handleless'] as const;
 export const RUN_TOPS = ['', 'quartzWhite', 'marble', 'blackMatte', 'concrete', 'wood', 'steel'] as const;
+/** 厨房构件（台面 / 橱柜里放的模块，scene-b3）：高柜顶到哪 / 高柜里嵌什么 / 嵌入式冰箱的门 / 烟机形式 / 瀑布边在哪一头（a = 起点、b = 终点） */
+export const RUN_MOD_TO = ['upper', 'ceil'] as const;
+export const RUN_OVENS = ['single', 'double', 'micro', 'combo'] as const;
+export const RUN_FACES = ['steel', 'panel'] as const;
+export const RUN_HOODS = ['chimney', 'under', 'micro'] as const;
+export const RUN_FALLS = ['a', 'b', 'both'] as const;
 /** S26d：洁具形式（洗手台 / 马桶 / 淋浴 / 浴缸的并集）；S27c：镜子形状 / 淋浴玻璃 / 边框 / 座圈 / 浴缸淋浴屏 */
 export const FIXTURE_FORMS = [
   'cabinet',
@@ -367,9 +373,37 @@ const KITCHEN_RULES: Rule[] = [
   { key: 'upper', ok: upperOk, msg: '吊柜必须是 {h: 0–200 cm, gap?, c?}', fix: fixUpper, fresh: true },
   HW,
 ];
+/* 模块上的可选字段（at / type / w 归 validate：坏了整份报；这几个只管外观，写坏了去掉那个字段 = 回到缺省） */
+const RUN_MOD_FIELDS: Array<[string, (v: unknown) => boolean, string]> = [
+  ['to', inList(RUN_MOD_TO), '高柜顶只能是 ' + RUN_MOD_TO.join(' / ')],
+  ['oven', inList(RUN_OVENS), '嵌入式烤箱只能是 ' + RUN_OVENS.join(' / ')],
+  ['face', inList(RUN_FACES), '冰箱门只能是 ' + RUN_FACES.join(' / ')],
+  ['hood', inList(RUN_HOODS), '烟机形式只能是 ' + RUN_HOODS.join(' / ')],
+  ['over', (v) => typeof v === 'boolean', '冰箱上方的短吊柜只能是 true / false'],
+];
+const badModField = (m: unknown) => isObj(m) && RUN_MOD_FIELDS.some(([k, ok]) => m[k] !== undefined && !ok(m[k]));
+const MODULES_RULE: Rule = {
+  key: 'modules',
+  ok: (v) => !Array.isArray(v) || !v.some(badModField),
+  msg: '',
+  fix: (v, at, drop) =>
+    (v as unknown[]).map((m, i) => {
+      if (!badModField(m)) return m;
+      const o: Rec = { ...(m as Rec) };
+      for (const [k, ok, msg] of RUN_MOD_FIELDS)
+        if (o[k] !== undefined && !ok(o[k])) {
+          drop(`${at}[${i}].${k}`, msg);
+          delete o[k];
+        }
+      return o;
+    }),
+  fresh: true,
+};
 /* 台面 = 户型自带厨房的外观字段 + 自己的几何数值（depth / topH / h：validate 本来就报，不标 fresh，免得重复报） */
 export const RUN_RULES: Rule[] = [
   ...KITCHEN_RULES,
+  { key: 'fall', ok: inList(RUN_FALLS), msg: '瀑布边只能是 ' + RUN_FALLS.join(' / '), fresh: true },
+  MODULES_RULE,
   { key: 'side', ok: (v) => v === 1 || v === -1, msg: '台面朝向必须是 1 / -1', fresh: true },
   { key: 'depth', msg: '台面深度超出范围', ...runNum(4, RUN_DEPTH_CM, 60) },
   { key: 'topH', msg: '台面高超出范围', ...runNum(8, RUN_TOPH_CM, 90) },
@@ -1102,7 +1136,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
       mz: { type: 'number', minimum: 40, maximum: 200 },
       hw: S_HW,
     },
-    run: { ...S_RUN_LOOK, side: { enum: [1, -1] } },
+    run: { ...S_RUN_LOOK, side: { enum: [1, -1] }, fall: { enum: RUN_FALLS.slice() } },
     kitchenLook: { type: 'object', properties: S_RUN_LOOK },
   };
 }

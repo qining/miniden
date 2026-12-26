@@ -215,7 +215,7 @@ p.run({
   path: [
     [p.X(1105), p.Y(1134)],
     [p.X(1105), p.Y(1561)],
-    [p.X(989), p.Y(1561)],
+    [p.X(897), p.Y(1561)],
   ],
   depth: p.L(62),
   ...kit,
@@ -224,6 +224,8 @@ p.run({
     { at: p.L(1252 - 1134), type: 'sink', w: 2.3 },
     { at: p.L(1327 - 1134), type: 'dishwasher', w: 2 },
     { at: p.L(1399 - 1134), type: 'cooktop', w: 2.5 },
+    { at: p.L(1399 - 1134), type: 'hood', w: 2.5, hood: 'micro' },
+    { at: p.L(1561 - 1134 + 1105 - 944), type: 'fridgeIn', w: 3 },
   ],
 });
 p.counter([846, 1221], [846, 1373], 93, kit);
@@ -250,7 +252,6 @@ p.fx('mirror', 563, 1523, 643, 1526, 'S', { shape: 'round', msize: 'd80', mz: 12
 // 岛台与电器
 p.it('bergmund_bar', 819, 1262, 270);
 p.it('bergmund_bar', 819, 1332, 270);
-p.it('fridge-36', 944.5, 1515.5, 180);
 p.it('washer-27', 341, 1075, 270);
 p.it('dryer-27', 341, 1075, 270, { z: 3.26 });
 // 主卧
