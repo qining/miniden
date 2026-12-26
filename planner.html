@@ -9767,7 +9767,9 @@ function outletPlaceMsg(o){
 let _roomGrid=null, _roomGridKey='';
 const _roomGrids=new Map();   // 键 → 栅格（最近 6 份）
 function roomRegionInput(){
-  const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:(s.wd!=null?s.wd:6.5)/S/2, id:s._id}));
+  /* 窗 / 门洞按它那截墙的真实厚度围（窗台下、窗头上、门头上都和两边的墙齐平）：以前按窗框自己的厚度围，窗比墙薄时轮廓在窗口凹进墙里，
+     漆就埋在墙里看不见；墙再斜一两度，凹口和墙皮几乎平行，整条边被认成窗那条线，整面墙都刷不上 */
+  const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:segWallHalf(s), id:s._id}));
   for(const s of INNER()) segs.push({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:0.06});
   if(!CALIB) for(const z of effDividers()){ const g=z.geom; if(g && g.t==='seg') segs.push({x1:g.x1, y1:g.y1, x2:g.x2, y2:g.y2, half:0.06, id:z.id}); }   // S28-03：分区线只在这里当边界
   const polys=effFixed().filter(f=>f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u').map(f=>f.poly).filter(p=>p&&p.length>=3);
@@ -10202,9 +10204,10 @@ function roomPaintRuns(r, cut){
   const P=r.poly, segs=effWalls();
   const cols=effFixed().filter(f=>(f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u') && f.poly && f.poly.length>=3).map(f=>f.poly);
   const polys=wallPolysNow(), top=CEIL_H-0.005;  // 刷到墙顶下 1.5mm（墙顶都在 CEIL_H；刷低 1cm 在室内视角里天花下会露一道白线）
+  const halves=segs.map(segWallHalf), halfOf=s=>halves[segs.indexOf(s)];
   const inRect=(q, s)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return false;
     const t=((q[0]-s.x1)*dx+(q[1]-s.y1)*dy)/L2; if(t<-0.005 || t>1.005) return false;
-    return Math.abs((q[0]-s.x1)*dy-(q[1]-s.y1)*dx)/Math.sqrt(L2) <= ((s.wd!=null?s.wd:6.5)/S)/2+0.02; };
+    return Math.abs((q[0]-s.x1)*dy-(q[1]-s.y1)*dx)/Math.sqrt(L2) <= halfOf(s)+0.02; };
   const segZ=s=>{   // 这一段自己怎么刷（门窗 / 开口 / 墙）
     if(s.t==='o') return null;
     if(s.t==='d'){ const hd=openHeadOf(s); return top>hd+0.02 ? [[hd, top]] : null; }
@@ -10232,7 +10235,7 @@ function roomPaintRuns(r, cut){
     segUnit=(s, i)=>cut.units.get(cut.lv+'|'+(s._id || ('s'+i))) || null;   // 与 cutUnitsAdd 同一个编号
     const inSpan=(q, s)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return false;
       const t=((q[0]-s.x1)*dx+(q[1]-s.y1)*dy)/L2; if(t<0 || t>1) return false;
-      return Math.abs((q[0]-s.x1)*dy-(q[1]-s.y1)*dx)/Math.sqrt(L2) <= ((s.wd!=null?s.wd:6.5)/S)/2+0.02; };
+      return Math.abs((q[0]-s.x1)*dy-(q[1]-s.y1)*dx)/Math.sqrt(L2) <= halfOf(s)+0.02; };
     /* 每段一份（单元 + 刷法 + 刷法的键）：取样点逐个认的时候不再现算 / 现转字符串 */
     const FULLZ=[[0, top]], FULLK=JSON.stringify(FULLZ), byK=new Map();
     const segO=k=>{ let o=byK.get(k); if(!o){ const s=segs[k], d=(s.t==='o'||s.t==='d'||s.t==='g'), z = d ? segZ(s) : FULLZ;
@@ -10250,32 +10253,43 @@ function roomPaintRuns(r, cut){
     const A=P[i], B=P[(i+1)%P.length], dx=B[0]-A[0], dy=B[1]-A[1], L=Math.hypot(dx,dy); if(L<0.05) continue;
     const ux=dx/L, uy=dy/L; let nx=-uy, ny=ux;
     if(!ptInPoly([A[0]+dx/2+nx*0.05, A[1]+dy/2+ny*0.05], P)){ nx=-nx; ny=-ny; }
-    { const ax=A[0]-nx*0.12, ay=A[1]-ny*0.12, bx=B[0]-nx*0.12, by=B[1]-ny*0.12;
-      const x0=Math.min(ax, bx)-1e-6, y0=Math.min(ay, by)-1e-6, x1=Math.max(ax, bx)+1e-6, y1=Math.max(ay, by)+1e-6, hit=b=>!(b[2]<x0 || b[0]>x1 || b[3]<y0 || b[1]>y1);
+    /* 轮廓这条边不在墙皮上（斜墙折了一点点、旧存档里的轮廓、同一道墙上两段厚度不同）：漆跟着墙皮走，不埋在墙里也不悬空。
+       bury = [段, 线性函数 t → 墙皮凸出这条边多少]；轮廓只是略微靠前（2.4cm 以内）的照旧不动 */
+    const bury=[];
+    for(let k=0;k<segs.length;k++){ const sg=segs[k]; if(sg.t==='o') continue;
+      const o1=(sg.x1-A[0])*nx+(sg.y1-A[1])*ny+halves[k], o2=(sg.x2-A[0])*nx+(sg.y2-A[1])*ny+halves[k];
+      const t1=(sg.x1-A[0])*ux+(sg.y1-A[1])*uy, t2=(sg.x2-A[0])*ux+(sg.y2-A[1])*uy, dt=t2-t1;
+      if(Math.abs(o2-o1)>=0.09*Math.abs(dt)) continue;   // 只认沿这条边走的（5° 以内）
+      const lo=Math.min(t1, t2), hi=Math.max(t1, t2), at=t=>o1+(o2-o1)*(t-t1)/dt, a=Math.max(0, lo), b=Math.min(L, hi); if(b-a<1e-3) continue;
+      const oa=at(a), ob=at(b), top=Math.max(oa, ob), low=Math.min(oa, ob);
+      if((top<=0.0015 && low>=-0.08) || low>0.5 || top<-0.5) continue;
+      bury.push({k, lo, hi, at}); }
+    const buryAt=t=>{ let b=null, bv=-0.5; for(const q of bury){ if(t<q.lo || t>q.hi) continue; const v=q.at(t); if(v>bv && v<0.5){ bv=v; b=q; } } return bv>0.0015 || bv<-0.08 ? b : null; };
+    { const ax=A[0]-nx*0.12, ay=A[1]-ny*0.12, bx=B[0]-nx*0.12, by=B[1]-ny*0.12, more=bury.length ? 0.5 : 0;
+      const x0=Math.min(ax, bx)-1e-6-more, y0=Math.min(ay, by)-1e-6-more, x1=Math.max(ax, bx)+1e-6+more, y1=Math.max(ay, by)+1e-6+more, hit=b=>!(b[2]<x0 || b[0]>x1 || b[3]<y0 || b[1]>y1);
       E={si:[], cols:[], polys:[], up:[]};
       for(let k=0;k<segs.length;k++){ const sg=segs[k];   // inRect 的范围：沿段 −0.5%…100.5%、离中线 半厚 + 0.02 —— 到段的距离不会超过这个
-        if(segSegDist(ax, ay, bx, by, sg.x1, sg.y1, sg.x2, sg.y2) <= ((sg.wd!=null?sg.wd:6.5)/S)/2+0.02+0.005*Math.hypot(sg.x2-sg.x1, sg.y2-sg.y1)+1e-4) E.si.push(k); }
+        if(segSegDist(ax, ay, bx, by, sg.x1, sg.y1, sg.x2, sg.y2) <= halves[k]+more+0.02+0.005*Math.hypot(sg.x2-sg.x1, sg.y2-sg.y1)+1e-4) E.si.push(k); }
       cols.forEach((C, k)=>{ if(hit(colB[k])) E.cols.push(C); });
       polys.forEach((W, k)=>{ if(hit(polyB[k])) E.polys.push(W); });
       for(const [u, b] of upB) if(hit(b)) E.up.push(u); }
     // 断点 = 沿这条边走的墙 / 窗 / 门 / 开口段的端点（投到边上）：窗洞门洞的边界必须落在真实端点上 ——
     // 只靠取样，取样点一碰到窗的容差区就整格算窗，窗边会留一条 2–7cm 宽、没刷上的白缝（S21 目检实测）
     const ts=[0, L];
-    for(const sg of segs){
-      const half=((sg.wd!=null?sg.wd:6.5)/S)/2;
+    for(let k=0;k<segs.length;k++){ const sg=segs[k], half=halves[k];
       const d1=(sg.x1-A[0])*nx+(sg.y1-A[1])*ny, d2=(sg.x2-A[0])*nx+(sg.y2-A[1])*ny;   // n 指向房间里 → 墙中线在 −half
-      if(Math.abs(d1+half)>0.08 || Math.abs(d2+half)>0.08) continue;
+      if(!bury.some(q=>q.k===k) && (Math.abs(d1+half)>0.08 || Math.abs(d2+half)>0.08)) continue;
       for(const q of [[sg.x1,sg.y1],[sg.x2,sg.y2]]){ const t=(q[0]-A[0])*ux+(q[1]-A[1])*uy; if(t>1e-3 && t<L-1e-3) ts.push(t); }
     }
     ts.sort((p0,p1)=>p0-p1);
     let cur=null;
-    const put=(t0, t1, z)=>{ const key=z ? JSON.stringify(z) : '';
+    const put=(t0, t1, z, by)=>{ const key=z ? JSON.stringify(z)+(by ? '@'+by.k : '') : '';
       if(cur && cur.key===key && Math.abs(cur.t1-t0)<1e-6){ cur.t1=t1; return; }
       if(cur && cur.key) out.push(cur);
-      cur={key, z, t0, t1}; };
+      cur={key, z, t0, t1, by}; };
     const tOf=(x, y)=>(x-A[0])*ux+(y-A[1])*uy;
     let curU=null;
-    const putU=(a, b, z, u, s, k0)=>{ const key = k0!=null ? k0 : z ? JSON.stringify(z) : '';
+    const putU=(a, b, z, u, s, k0, by)=>{ const key = (k0!=null ? k0 : z ? JSON.stringify(z) : '')+(by && z ? '@'+by.k : '');
       if(curU && curU.key===key && curU.u===u && Math.abs(curU.t1-a)<1e-6){ curU.t1=b; curU.a1=a; return; }
       let t0=a;
       if(curU && curU.u!==u){   // 换单元：边界挪到两段的真实端点上（只在上一格 / 这一格里找）
@@ -10285,13 +10299,13 @@ function roomPaintRuns(r, cut){
         if(best!=null){ curU.t1=best; t0=best; }
       }
       if(curU && curU.key) outU.push(curU);
-      curU={key, z, t0, t1:b, a1:a, u, s}; };
+      curU={key, z, t0, t1:b, a1:a, u, s, by}; };
     for(let j=0;j<ts.length-1;j++){
       const t0=ts[j], t1=ts[j+1]; if(t1-t0<1e-4) continue;
       const N=Math.max(1, Math.ceil((t1-t0)/0.1));   // 断点之间再按 3cm 取样（柱子 / 厚墙块这类不是线段的东西，边界仍靠取样）
-      for(let k=0;k<N;k++){ const a=t0+(t1-t0)*k/N, b=t0+(t1-t0)*(k+1)/N, tm=(a+b)/2, q=[A[0]+ux*tm-nx*0.12, A[1]+uy*tm-ny*0.12], z=profile(q);
-        put(a, b, z);
-        if(cut){ const o=own(q); if(o) putU(a, b, o.z, o.u, o.s, o.key); else putU(a, b, z, z ? cutNearestUnit(cut.units, cut.lv, q[0], q[1], 0.12) : null, null); } }
+      for(let k=0;k<N;k++){ const a=t0+(t1-t0)*k/N, b=t0+(t1-t0)*(k+1)/N, tm=(a+b)/2, by=bury.length ? buryAt(tm) : null, dp=0.12-(by ? by.at(tm) : 0), q=[A[0]+ux*tm-nx*dp, A[1]+uy*tm-ny*dp], z=profile(q);
+        put(a, b, z, by);
+        if(cut){ const o=own(q); if(o) putU(a, b, o.z, o.u, o.s, o.key, by); else putU(a, b, z, z ? cutNearestUnit(cut.units, cut.lv, q[0], q[1], 0.12) : null, null, null, by); } }
     }
     if(cur && cur.key) out.push(cur);
     if(curU && curU.key) outU.push(curU);
@@ -10314,7 +10328,8 @@ function roomPaintRuns(r, cut){
         }
       }
     }
-    for(const arr of [out, outU, ovl]) for(const c of arr) if(!c.a){ c.a=[A[0]+ux*c.t0, A[1]+uy*c.t0]; c.b=[A[0]+ux*c.t1, A[1]+uy*c.t1]; c.n=[nx,ny]; c.ea=A; c.eb=B; c.u0=c.t0; }
+    for(const arr of [out, outU, ovl]) for(const c of arr) if(!c.a){ const e0=c.by ? c.by.at(c.t0) : 0, e1=c.by ? c.by.at(c.t1) : 0;
+      c.a=[A[0]+ux*c.t0+nx*e0, A[1]+uy*c.t0+ny*e0]; c.b=[A[0]+ux*c.t1+nx*e1, A[1]+uy*c.t1+ny*e1]; c.n=[nx,ny]; c.ea=A; c.eb=B; c.u0=c.t0; }
   }
   if(cut){ const jp=junctionPieces(cut).get(r.id || ('@'+P[0][0]+','+P[0][1])); if(jp) for(const c of jp) ovl.push(c); }   // 复核第 3 轮：接点上露出来的面
   const res=out.map(c=>({a:c.a, b:c.b, n:c.n, z:c.z, ea:c.ea, eb:c.eb, u0:c.u0}));   // S26b：ea / eb = 这段落在房间轮廓的哪条边上（单面墙按它认）
@@ -10346,9 +10361,11 @@ function cutBodySpan(s, polys, A, ux, uy, nx, ny, lo, hi){
 /* 门头上那截墙的厚度：门段自己没写厚度就取同一条链上相邻实墙的（与两侧墙面齐平） */
 /* 窗台下 / 窗头上那截墙的厚度（ft）= 同一道直墙的厚度：沿着相邻的窗 / 门洞一路找到这道直墙的实墙段（三联窗中间那扇两头都是窗）。
    以前固定 0.32ft，墙厚一点窗口上下就凹进去一条台阶，墙漆也跟着断开。找不到实墙 = 0.32 */
+/* 一段墙 / 窗 / 门在墙里占的半厚（ft）：窗与门洞 = 它那截墙的，不是窗框 / 门扇自己的 */
+function segWallHalf(s){ return s.t==='g' ? winWallTh(s)/2 : ((s.wd!=null ? s.wd : s.t==='d' ? lintelWdOf(s) : 6.5)/S)/2; }
 function winWallTh(s){
   const L=Math.hypot(s.x2-s.x1,s.y2-s.y1); if(L<1e-6) return 0.32;
-  const ux=(s.x2-s.x1)/L, uy=(s.y2-s.y1)/L, all=effWalls().filter(o=>o.x1!=null && Math.abs((o.x2-o.x1)*uy-(o.y2-o.y1)*ux)<0.02*Math.hypot(o.x2-o.x1,o.y2-o.y1)+1e-9);
+  const ux=(s.x2-s.x1)/L, uy=(s.y2-s.y1)/L, all=effWalls().filter(o=>o.x1!=null && Math.abs((o.x2-o.x1)*uy-(o.y2-o.y1)*ux)<0.09*Math.hypot(o.x2-o.x1,o.y2-o.y1)+1e-9);   // 5° 以内算同一道（描出来的墙一段一段会差一两度）
   const seen=new Set(), q=[[s.x1,s.y1],[s.x2,s.y2]]; let best=0;
   while(q.length){ const p=q.shift();
     for(const o of all){ if(seen.has(o)) continue; const a=Math.hypot(p[0]-o.x1,p[1]-o.y1)<0.06, b=Math.hypot(p[0]-o.x2,p[1]-o.y2)<0.06; if(!a && !b) continue; seen.add(o);
@@ -15019,7 +15036,12 @@ function aoCollect(lv, floorSh, ceilSh){
   for(const f of effFixtures()){ if(f.t==='mirror' || f.mount==='hang' || f.t==='shower') continue;
     const cx=(f.x1+f.x2)/2, cy=(f.y1+f.y2)/2, t=(f.rot||0)*Math.PI/180, k=f.t==='toilet' ? .8 : 1, w=(f.x2-f.x1)/2*k, d=(f.y2-f.y1)/2*k;
     low.push([[-w,-d],[w,-d],[w,d],[-w,d]].map(([x,y])=>[cx+x*Math.cos(t)-y*Math.sin(t), cy+x*Math.sin(t)+y*Math.cos(t)])); }
-  _aoSrc.push({y:lv ? lv.elev : 0, H, walls, low, floorSh, ceilSh});
+  /* 朝外的窗洞（光追白天按它们采样天光）：两侧都是房间的内窗不算 */
+  const wins=[], inRoom=q=>effRooms().some(r=>r.poly && r.poly.length>=3 && ptInPoly(q, r.poly)); for(const s of effWalls()){ if(s.t!=='g') continue; const w=entById(s._id), full=w ? w.fullHeight : s.fc, f=segFrame(s); if(f.L<0.3) continue;
+    const mx=(s.x1+s.x2)/2, my=(s.y1+s.y2)/2, e=winWallTh(s)/2+.3; if([1,-1].every(k=>inRoom([mx+f.nx*k*e, my+f.ny*k*e]))) continue;
+    const y1=full ? H-.1 : Math.min(w && w.head!=null ? w.head : 7.4, H-.25), y0=full ? .1 : Math.min(w && w.sill!=null ? w.sill : 2.2, Math.max(0, y1-1));
+    wins.push({x:mx, z:my, y0, y1, hw:f.L/2, ux:f.ux, uz:f.uy}); }
+  _aoSrc.push({y:lv ? lv.elev : 0, H, walls, low, floorSh, ceilSh, wins});
 }
 /* 一张自上而下的遮蔽图：每格朝 16 个方向走 2.2 ft，碰到实心就按距离记一份（墙根约 0.5、墙角约 0.75），再抹平一次 */
 function aoField(quads, bb){
@@ -15203,7 +15225,7 @@ function applyBackdrop(){
   if(!three) return;
   const fp = three.camMode==='fp';
   if(three.ao) three.ao.g.visible = fp && is3D();
-  three.scene.environment = fp ? envIndoor() : three.env;   // 环境反射两种视角都保留（玻璃 / 石材 / 金属靠它）；室内反射的是屋里，不是窗外的蓝天
+  three.scene.environment = envIndoor();   // 两种视角都反射那间中性的屋子：俯瞰时以前反射窗外全景，不锈钢冰箱顶面纯蓝（天）、正面草绿（树）
   if(fp && three.panorama && three.panorama!==panorama(three.preset, three.night)) return buildEnvironment();   // 加了 / 删了楼层：城市那张换成贴地 / 楼上的（buildEnvironment 会再走回这里）
   if(fp && three.panorama){
     three.scene.background = three.panorama;
@@ -17448,6 +17470,11 @@ uniform float uTanHalf, uAspect;
 uniform int   uFrame, uBounces, uNLight, uHasEnv, uEnvSRGB, uMode;
 uniform float uEnvInt, uClamp;
 uniform vec3  uSkyTop, uSkyBot;
+/* 白天的窗光：全景是 0~1 的图片，真实天光比屋里亮几十倍。镜头直接看到的窗外还按图片原样显示，照亮屋子的那一份乘 uDayK（颜色往中性收）；
+   tPort = 窗洞（第一行 中心 + 半宽，第二行 方向 + 半高），每次漫反射朝窗洞打一条光线，与 BRDF 采样按 pdf 加权合并 */
+uniform int   uNPort;
+uniform float uDayK, uSunK, uFill;
+uniform sampler2D tPort;
 const float PI = 3.14159265359;
 const int   TW = ${PT_W};
 
@@ -17617,14 +17644,46 @@ vec3 envRad(vec3 d){
   return c;
 }
 
+#ifdef PORTS
+vec3 envLit(vec3 d){ vec3 e = envRad(d); return uDayK <= 1.0 ? e : mix(vec3(dot(e, vec3(0.2126,0.7152,0.0722)))*vec3(0.985,1.0,1.04), e, 0.3)*uDayK; }
+/* 一扇窗的采样权重：离得近、正对着的多打 */
+float portW(vec4 A, vec4 B, vec3 P, vec3 N){
+  vec3 c = A.xyz - P; float d2 = max(dot(c,c), 1e-4), d = sqrt(d2), S = 4.0*A.w*B.w;
+  float up = clamp((dot(N,c) + max(A.w, B.w))/d, 0.0, 1.0);
+  return S*(abs(B.x*c.z - B.y*c.x)/d + 0.06)/max(d2, S*0.3)*up;
+}
+float portPdf(vec3 P, vec3 N, vec3 dir){
+  float sum = 0.0, p = 0.0;
+  for(int i = 0; i < uNPort; i++){
+    vec4 A = texelFetch(tPort, ivec2(i, 0), 0), B = texelFetch(tPort, ivec2(i, 1), 0);
+    float w = portW(A, B, P, N); sum += w;
+    vec3 c = A.xyz - P; float dn = B.x*dir.z - B.y*dir.x, t = (B.x*c.z - B.y*c.x)/(abs(dn) < 1e-4 ? 1e-4 : dn);
+    vec3 q = dir*t - c;
+    if(t > 0.0 && abs(q.x*B.x + q.z*B.y) <= A.w && abs(q.y) <= B.w) p += w*t*t/(max(abs(dn), 1e-4)*4.0*A.w*B.w);
+  }
+  return sum > 0.0 ? p/sum : 0.0;
+}
+/* 按权重挑一扇（蓄水池抽样，走一遍就够），窗洞里随机取一点 */
+bool portDir(vec3 P, vec3 N, out vec3 dir){
+  float sum = 0.0; vec4 A = vec4(0.0), B = vec4(0.0);
+  for(int i = 0; i < uNPort; i++){ vec4 a = texelFetch(tPort, ivec2(i, 0), 0), b = texelFetch(tPort, ivec2(i, 1), 0);
+    float w = portW(a, b, P, N); sum += w; if(rnd()*sum < w){ A = a; B = b; } }
+  dir = normalize(A.xyz + vec3(B.x, 0.0, B.y)*A.w*(rnd()*2.0-1.0) + vec3(0.0, B.w*(rnd()*2.0-1.0), 0.0) - P);
+  return sum > 0.0 && dot(dir, N) > 0.0;
+}
+#endif
+float bsdfPdf(vec3 N, vec3 V, vec3 L, float a, float pSpec){
+  vec3 H = normalize(V+L); float ndh = max(dot(N,H), 1e-4), vdh = max(dot(V,H), 1e-4);
+  return D_GGX(ndh, a)*ndh/(4.0*vdh)*pSpec + max(dot(L,N),0.0)/PI*(1.0-pSpec);
+}
+
 /* 单盏灯的直接光贡献（含可见性） */
-vec3 oneLight(int li, vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float metal){
+bool oneLight(int li, vec3 P, vec3 N, out vec3 Ld, out float dist, out vec3 E){
   vec4 L0 = fx(tLight, li*4+0);
   vec4 L1 = fx(tLight, li*4+1);
   vec4 L2 = fx(tLight, li*4+2);
   vec4 L3 = fx(tLight, li*4+3);
   int type = int(L0.w + 0.5);
-  vec3 Ld; float dist; vec3 E;
   if(type == 0){
     vec3 d = normalize(L2.xyz);
     float ang = rnd()*2.0*PI, rr = L3.z*sqrt(rnd());
@@ -17632,46 +17691,54 @@ vec3 oneLight(int li, vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float metal
     vec3 t1 = normalize(cross(up, d)), t2 = cross(d, t1);
     Ld = normalize(d + (cos(ang)*t1 + sin(ang)*t2)*rr);
     dist = 1e5;
-    E = L1.rgb*L1.w;
+    E = L1.rgb*L1.w*uSunK;
   } else {
     vec3 rv = normalize(vec3(rnd()*2.0-1.0, rnd()*2.0-1.0, rnd()*2.0-1.0) + vec3(1e-4));
     vec3 lp = L0.xyz + rv*L3.z;
     vec3 dv = lp - P; dist = length(dv);
-    if(dist < 1e-5) return vec3(0.0);
-    Ld = dv/dist;
+    Ld = dv/max(dist, 1e-5);
+    if(dist < 1e-5) return false;
     float atten = 1.0/max(dist*dist, 1e-6);
     if(L2.w > 0.0){ float f = clamp(1.0 - pow(dist/L2.w, 4.0), 0.0, 1.0); atten *= f*f; }
     E = L1.rgb*L1.w*atten;
     if(type == 2){
       float cd = dot(normalize(L2.xyz), -Ld);
       float sp = smoothstep(L3.x, L3.y, cd);
-      if(sp <= 0.0) return vec3(0.0);
+      if(sp <= 0.0) return false;
       E *= sp;
     }
   }
-  float ndl = dot(N, Ld);
-  if(ndl <= 0.0) return vec3(0.0);
-  if(max(E.r,max(E.g,E.b))*ndl < 1e-5) return vec3(0.0);     // 太暗就别浪费一条阴影光线
-  vec3 vis = visibility(P + N*2e-3, Ld, dist - 4e-3);
-  if(dot(vis,vis) <= 0.0) return vec3(0.0);
-  return evalBRDF(N, V, Ld, alb, rough, metal) * E * ndl * vis;
+  return true;
 }
-/* 直接光：首次弹射多采几盏（画面里看得见的部分噪点最刺眼），深层只采一盏 */
-vec3 directLight(vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float metal, int bounce){
-  if(uNLight == 0) return vec3(0.0);
-  int want = bounce == 0 ? min(uNLight, 6) : 1;
-  if(want >= uNLight){
-    vec3 s = vec3(0.0);
-    for(int i = 0; i < 32; i++){ if(i >= uNLight) break; s += oneLight(i, P, N, V, alb, rough, metal); }
-    return s;
-  }
+/* 直接光：首次弹射多采几盏（画面里看得见的部分噪点最刺眼），深层只采一盏。
+   port = 再朝窗洞打一条（白天）；第二次弹射灯和窗二选一、按概率补回来，省一条阴影光线 */
+vec3 directLight(vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float metal, int bounce, bool port, float a, float pSpec){
+  int want = bounce == 0 ? min(uNLight, 6) : min(uNLight, 1), n = want, extra = port ? 1 : 0;
+  bool all = want >= uNLight;
+  float k = all ? 1.0 : float(uNLight)/float(want), both = 1.0;
+  if(port && bounce > 0){ both = 2.0; if(rnd() < 0.5) n = 0; else extra = 0; }
   vec3 s = vec3(0.0);
-  for(int j = 0; j < 6; j++){
-    if(j >= want) break;
-    int li = int(min(float(uNLight)-0.001, rnd()*float(uNLight)));
-    s += oneLight(li, P, N, V, alb, rough, metal);
+  for(int j = 0; j < 7; j++){
+    if(j >= n + extra) break;
+    vec3 Ld, E; float dist, c = both;
+    if(j < n){
+      int li = all ? j : int(min(float(uNLight)-0.001, rnd()*float(uNLight)));
+      if(!oneLight(li, P, N, Ld, dist, E)) continue;
+      c *= k;
+    } else {
+#ifdef PORTS
+      if(!portDir(P, N, Ld)) continue;
+      dist = 1e5; E = envLit(Ld)/(portPdf(P + N*2e-3, N, Ld) + bsdfPdf(N, V, Ld, a, pSpec));
+#else
+      continue;
+#endif
+    }
+    float ndl = dot(N, Ld);
+    if(ndl <= 0.0 || max(E.r,max(E.g,E.b))*ndl < 1e-5) continue;     // 太暗就别浪费一条阴影光线
+    vec3 vis = visibility(P + N*2e-3, Ld, dist - 4e-3);
+    if(dot(vis,vis) > 0.0) s += evalBRDF(N, V, Ld, alb, rough, metal) * E * ndl * vis * c;
   }
-  return s * float(uNLight) / float(want);
+  return s;
 }
 
 /* 取交点的材质与着色量 */
@@ -17732,41 +17799,46 @@ void main(){
   vec3 ro = uCamPos;
 
   vec3 L = vec3(0.0), T = vec3(1.0);
+  bool lit = false, port = false; vec3 pP = vec3(0.0), pN = vec3(0.0), pD = vec3(0.0); float pB = 0.0;   // lit = 上一次是漫反射（不是镜头 / 金属镜面）
   for(int b = 0; b < 12; b++){
     if(b >= uBounces) break;
     Hit h;
-    if(!trace(ro, rd, 1e5, h)){ L += T*envRad(rd); break; }
+    if(!trace(ro, rd, 1e5, h)){
+#ifdef PORTS
+      if(lit){ L += T*envLit(rd)*(port ? pB/(pB + portPdf(pP, pN, pD)) : 1.0); break; }
+#endif
+      L += T*envRad(rd); break;
+    }
     Surf s = surfAt(h, rd);
     vec3 P = ro + rd*h.t;
     vec3 V = -rd;
     L += T*s.emis;
 
     if(s.trans > 0.5){
-      bool back = dot(s.N, rd) > 0.0;
-      float eta = back ? s.ior : 1.0/s.ior;
       float c = clamp(dot(s.N, V), 0.0, 1.0);
       float r0 = (1.0-s.ior)/(1.0+s.ior); r0 = r0*r0;
       float F = r0 + (1.0-r0)*pow(1.0-c, 5.0);
-      vec3 refr = refract(-V, s.N, eta);
-      if(rnd() < F || dot(refr,refr) < 1e-6){ rd = reflect(-V, s.N); }
-      else { rd = normalize(refr); T *= mix(vec3(1.0), s.alb, 0.35); }
+      /* 玻璃都是薄片（窗玻璃 / 台面 / 柜门）：透过去方向不变。以前进出两面都按「进玻璃」折一次，出来的光线歪了，窗外的景像放大、错位，和预览对不上 */
+      if(rnd() < F){ rd = reflect(-V, s.N); if(lit) pD = rd; }
+      else T *= mix(vec3(1.0), s.alb, 0.35);
       ro = P + rd*1e-3;
       continue;
     }
 
-    L += T*directLight(P, s.N, V, s.alb, s.rough, s.metal, b);
-
+    if(lit) L += T*s.alb*uFill*smoothstep(0.0, 5.0, h.t);   // 弹射次数有限、没窗的房间天光进不来：离得越远的面给一点点底光，家具底下和墙角照样暗
     float pSpec = clamp(0.05 + s.metal*0.85 + (1.0-s.rough)*0.22, 0.05, 0.95);
     float a = max(s.rough*s.rough, 1e-4);
+    bool diffuse = s.metal < 0.5;
+    port = uNPort > 0 && diffuse && b < 2;      // 前两次弹射朝窗洞打（噪点主要在这里），再往后只靠 BRDF 采样，权重跟着变成 1
+    L += T*directLight(P, s.N, V, s.alb, s.rough, s.metal, b, port, a, pSpec);
     vec3 nd = rnd() < pSpec ? ggxDir(s.N, V, a) : cosineDir(s.N);
     if(dot(nd, s.N) <= 0.0) break;
-    vec3 H = normalize(V+nd);
-    float ndh = max(dot(s.N,H), 1e-4), vdh = max(dot(V,H), 1e-4);
-    float pdf = D_GGX(ndh, a)*ndh/(4.0*vdh)*pSpec + max(dot(nd,s.N),0.0)/PI*(1.0-pSpec);
+    float pdf = bsdfPdf(s.N, V, nd, a, pSpec);
     if(pdf < 1e-8) break;
     T *= evalBRDF(s.N, V, nd, s.alb, s.rough, s.metal) * max(dot(s.N,nd),0.0) / pdf;
     ro = P + s.N*2e-3;
     rd = nd;
+    if(diffuse){ lit = true; pP = ro; pN = s.N; pD = nd; pB = pdf; }
 
     float q = max(T.r, max(T.g, T.b));
     if(b > 2){
@@ -17872,12 +17944,37 @@ void main(){
   outColor = vec4(c, 1.0);
 }
 `;
+/* 自动曝光的测光：把屋里的亮度（log2）写进一张 48×48 的小图读回来，窗外不算 */
+const PT_METER = `
+precision highp float;
+out vec4 outColor;
+uniform sampler2D tAcc, tNrm;
+uniform vec2 uRes;
+uniform float uN;
+void main(){
+  vec2 c = floor(gl_FragCoord.xy); float s = 0.0, n = 0.0;
+  for(int j = 0; j < 3; j++) for(int i = 0; i < 3; i++){
+    ivec2 q = ivec2((c + (vec2(float(i), float(j)) + 0.5)/3.0)/48.0*uRes);
+    if(texelFetch(tNrm, q, 0).w <= 0.0) continue;
+    s += dot(texelFetch(tAcc, q, 0).rgb, vec3(0.2126,0.7152,0.0722))/max(uN, 1.0); n += 1.0;
+  }
+  outColor = vec4(n > 0.0 ? clamp((log2(max(s/n, 1e-6)) + 14.0)/20.0, 0.0, 1.0) : 0.0, 0.0, 0.0, n > 0.0 ? 1.0 : 0.0);
+}
+`;
+/* 中位数落到中间调；最亮的一成不许过曝（白墙 / 白家具还看得出层次）。只在白天用：夜里关灯就该是暗的 */
+function ptAutoExp(lum){
+  if(lum.length < 20) return null;
+  const v=lum.slice().sort((a,b)=>a-b), at=q=>v[Math.min(v.length-1, Math.floor(v.length*q))];
+  return Math.max(0.25, Math.min(8, PT_DAY.mid/Math.max(1e-4, at(.5)), PT_DAY.high/Math.max(1e-4, at(.92))));
+}
+/* 白天室内：k = 天光比全景图亮多少倍，sun = 太阳多少倍，fill = 底光，mid / high = 自动曝光的目标，sky = 窗外的曝光（玻璃会吃掉一点，补回来和预览一样亮） */
+var PT_DAY = {k:14, sun:7, fill:.12, mid:.37, high:.85, sky:1.6};
 /* 乘回 albedo → ACES → sRGB */
 const PT_RESOLVE = `
 precision highp float;
 out vec4 outColor;
-uniform sampler2D tIrr, tAlb, tAcc;
-uniform float uExp, uN;
+uniform sampler2D tIrr, tAlb, tAcc, tNrm;
+uniform float uExp, uExpSky, uN;
 uniform int uDenoise;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 void main(){
@@ -17885,7 +17982,7 @@ void main(){
   vec3 c;
   if(uDenoise == 1) c = texelFetch(tIrr, p, 0).rgb * max(texelFetch(tAlb, p, 0).rgb, vec3(0.045));
   else              c = texelFetch(tAcc, p, 0).rgb / max(uN, 1.0);
-  c = aces(c*uExp);
+  c = aces(c*(texelFetch(tNrm, p, 0).w <= 0.0 ? uExpSky : uExp));   // 窗外按原来的曝光显示，屋里按画面自动曝光（像分两次曝光合成的室内照片）
   c = mix(c*12.92, 1.055*pow(max(c, vec3(0.0031308)), vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c));
   outColor = vec4(c, 1.0);
 }
@@ -17915,7 +18012,7 @@ function ptRender(samples, ptOpts){
   if(!three || three.photo) return;
   if(!three.renderer.capabilities.isWebGL2){ alert('当前浏览器没有 WebGL2，无法使用光线追踪渲染。'); return; }
   const Q = PT_QUALITY[ptOpts.quality || state.ptQ || 'normal'] || PT_QUALITY.normal;
-  samples = samples || Q.spp;
+  const asked = !!samples; samples = samples || Q.spp;
   const denoiseOn = ptOpts.denoise != null ? !!ptOpts.denoise : (state.ptDN !== false);
   const {renderer, cam, canvas} = three;
   const bar = $('#photoBar'), lbl = $('#photoTxt');
@@ -17975,14 +18072,26 @@ function ptRender(samples, ptOpts){
       uHasEnv:{value:pano?1:0}, uEnvSRGB:{value:(pano&&pano.encoding===THREE.sRGBEncoding)?1:0},
       uEnvInt:{value:1.0}, uClamp:{value:24.0}, uMode:{value:0},   // 环境贴图给足：日光本来就该从窗户进来
       uSkyTop:{value:new THREE.Vector3(top.r,top.g,top.b)},
-      uSkyBot:{value:new THREE.Vector3(bot.r,bot.g,bot.b)}
+      uSkyBot:{value:new THREE.Vector3(bot.r,bot.g,bot.b)},
+      uNPort:{value:0}, uDayK:{value:1}, uSunK:{value:1}, uFill:{value:0},
+      tPort:{value:null}
     };
+    const day = three.camMode==='fp' && !three.night;
+    if(day){
+      uni.uDayK.value=PT_DAY.k; uni.uSunK.value=PT_DAY.sun; uni.uFill.value=PT_DAY.fill;
+      const c0=cam.getWorldPosition(new THREE.Vector3()), P=[];
+      for(const l of (three.aoSrc||[])) for(const w of (l.wins||[])){ const y=l.y+(w.y0+w.y1)/2; P.push({w, y, d:((w.x-c0.x)**2+(w.z-c0.z)**2+4*(y-c0.y)**2)/(w.hw*(w.y1-w.y0))}); }
+      const D=new Float32Array(24*2*4); P.sort((a,b)=>a.d-b.d).slice(0,24).forEach(({w,y},i)=>{ D.set([w.x, y, w.z, w.hw], i*4); D.set([w.ux, w.uz, 0, (w.y1-w.y0)/2], 96+i*4); uni.uNPort.value=i+1; });
+      const t=new THREE.DataTexture(D, 24, 2, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate=true; uni.tPort.value=t;
+      if(!asked && uni.uNPort.value) samples=Math.round(samples*0.75);   // 朝窗洞采样以后噪点只有原来的几分之一，每次采样贵三成：少采四分之一，用时和以前一样
+    }
     const mk=(frag, extra, blend)=>new THREE.ShaderMaterial(Object.assign({
       glslVersion:THREE.GLSL3, vertexShader:VS3, fragmentShader:frag,
       depthTest:false, depthWrite:false}, extra||{},
       blend? {blending:THREE.AdditiveBlending, transparent:true} : {}));
-    const ptMat = mk(PT_FRAG, {uniforms:uni}, true);
-    const gMat  = mk(PT_FRAG, {uniforms:uni}, false);
+    const defs = day ? {PORTS:1} : {};
+    const ptMat = mk(PT_FRAG, {uniforms:uni, defines:defs}, true);
+    const gMat  = mk(PT_FRAG, {uniforms:uni, defines:defs}, false);
     const dnMat = mk(PT_DENOISE, {uniforms:{
       tIn:{value:null}, tNrm:{value:nrmRT.texture}, uRes:{value:new THREE.Vector2(rw,rh)},
       uStep:{value:1}, uSigC:{value:0.6}, uSigN:{value:48.0}, uSigZ:{value:0.06}}}, false);
@@ -17991,7 +18100,15 @@ function ptRender(samples, ptOpts){
       uRes:{value:new THREE.Vector2(rw,rh)}}}, false);
     const rsMat = mk(PT_RESOLVE, {uniforms:{
       tIrr:{value:dnA.texture}, tAlb:{value:albRT.texture}, tAcc:{value:accRT.texture},
-      uExp:{value:renderer.toneMappingExposure}, uN:{value:1}, uDenoise:{value:denoiseOn?1:0}}}, false);
+      tNrm:{value:nrmRT.texture}, uExp:{value:renderer.toneMappingExposure}, uExpSky:{value:renderer.toneMappingExposure*(day ? PT_DAY.sky : 1)},
+      uN:{value:1}, uDenoise:{value:denoiseOn?1:0}}}, false);
+    const mtMat = day ? mk(PT_METER, {uniforms:{tAcc:{value:accRT.texture}, tNrm:{value:nrmRT.texture}, uRes:{value:new THREE.Vector2(rw,rh)}, uN:{value:1}}}, false) : null;
+    const mtRT = day ? new THREE.WebGLRenderTarget(48, 48, {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter, depthBuffer:false}) : null;
+    const meter=()=>{ if(!day || spp<1) return;
+      mtMat.uniforms.uN.value=spp; blit(mtMat, mtRT);
+      const px=new Uint8Array(48*48*4), lum=[]; renderer.readRenderTargetPixels(mtRT, 0, 0, 48, 48, px); renderer.setRenderTarget(null);
+      for(let i=0;i<px.length;i+=4) if(px[i+3]) lum.push(Math.pow(2, px[i]/255*20-14));
+      const e=ptAutoExp(lum); if(e) rsMat.uniforms.uExp.value=e; };
 
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), ptMat); quad.frustumCulled=false;
     const qs = new THREE.Scene(); qs.add(quad);
@@ -18082,7 +18199,7 @@ function ptRender(samples, ptOpts){
     const present = (iters)=>{
       if(denoiseOn && spp>0) denoise(iters);
       rsMat.uniforms.uN.value = Math.max(1, spp);
-      blit(rsMat, null);
+      meter(); blit(rsMat, null);
     };
 
     const finish = (aborted)=>{
@@ -18098,7 +18215,7 @@ function ptRender(samples, ptOpts){
         out = cv;
       }
       [accRT,albRT,nrmRT,dnA,dnB].forEach(t=>t.dispose());
-      [ptMat,gMat,dnMat,dmMat,rsMat].forEach(m=>m.dispose());
+      [ptMat,gMat,dnMat,dmMat,rsMat].forEach(m=>m.dispose()); if(day){ mtMat.dispose(); mtRT.dispose(); uni.tPort.value.dispose(); }
       quad.geometry.dispose();
       ptDispose();
       renderer.setSize(canvas.clientWidth||canvas.width, canvas.clientHeight||canvas.height, false);
@@ -18124,6 +18241,7 @@ function ptRender(samples, ptOpts){
         fence: useFence,
         lost: ctxLost,
         denoise: denoiseOn,
+        exp: rsMat.uniforms.uExp.value, ports: uni.uNPort.value,
       };
       if(ptOpts.onDone) ptOpts.onDone(out, spp);
       else if(out) showPhotoResult(out, {spp, want:samples, lost:ctxLost,

@@ -569,6 +569,66 @@ async function runPT() {
       state.items = [];
       refresh();
     }
+    /* 新手走查：没摆灯的房间，白天拍出来必须看得清（以前均值 10/255）；夜里关灯照样是暗的 */
+    try {
+      const stat = async () => {
+        const r = await runOnce(true, 8);
+        if (!r || !r.cv) return null;
+        const q = r.cv.getContext('2d').getImageData(0, 0, r.cv.width, r.cv.height).data,
+          v = [];
+        for (let i = 0; i < q.length; i += 4) v.push(q[i] * 0.299 + q[i + 1] * 0.587 + q[i + 2] * 0.114);
+        v.sort((x, y) => x - y);
+        const at = (k) => Math.round(v[Math.floor(k * (v.length - 1))]);
+        return { mid: at(0.5), hi: at(0.95), blown: v.filter((x) => x > 250).length / v.length, d: window.__PT_DIAG };
+      };
+      state.items = [];
+      refresh();
+      three.cam.position.set(_lab[0] + 1.8, EYE_H, _lab[1] + 4.6);
+      fpAim();
+      await wait(600);
+      const wasNight = three.night;
+      const sky = (n) => {
+        three.night = n;
+        buildEnvironment();
+        applyLightMode();
+      };
+      sky(false);
+      const day = await stat();
+      sky(true);
+      setLights(false);
+      const dark = await stat();
+      setLights(true);
+      sky(wasNight);
+      T(
+        'pt-day-without-lamps-readable',
+        !!day && day.mid > 100 && day.mid < 225 && day.blown < 0.12 && day.d.ports > 0,
+        day
+          ? '中位亮度 ' +
+              day.mid +
+              ' · 95% 分位 ' +
+              day.hi +
+              ' · 过曝 ' +
+              (day.blown * 100).toFixed(1) +
+              '% · 窗洞 ' +
+              day.d.ports
+          : '没出图'
+      );
+      T(
+        'pt-night-lights-off-stays-dark',
+        !!dark && dark.mid < 30,
+        dark ? '中位亮度 ' + dark.mid + ' · 曝光 ' + dark.d.exp : '没出图'
+      );
+      T(
+        'pt-auto-exposure-rules',
+        ptAutoExp([]) === null &&
+          ptAutoExp(Array(100).fill(1e-9)) <= 8 &&
+          ptAutoExp(Array(100).fill(0.1)) > ptAutoExp(Array(100).fill(0.4)) &&
+          ptAutoExp(Array(85).fill(0.1).concat(Array(15).fill(2))) * 2 <= PT_DAY.high + 1e-6,
+        '越暗曝光越高、有上限、最亮的一成不过曝'
+      );
+    } catch (e) {
+      T('pt-day-without-lamps-readable', false, 'EXC ' + e.message);
+    }
     // 环境光填充不能压过真 GI：光追里的天光残留应该远小于光栅的 amb+hemi
     T('pt-ambient-fill-modest', /AMB_FILL\s*=\s*0\.[0-4]/.test(ptRender.toString()), '环境光填充系数保持在 0.0~0.4');
 

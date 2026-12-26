@@ -12220,6 +12220,185 @@ async function run3DTest() {
       T('scene-door-height-and-glass', false, 'EXC ' + e.message);
     }
 
+    /* 刷墙：直墙 / 斜 0.5° / 1° / 3°、窗与墙不同厚、三联窗、门头。从房间里朝每面墙打射线，先碰到的必须是漆（墙砖 / 墙裙 / 踢脚线同一条路）。
+       以前窗比墙薄：窗台下和窗头上的漆埋在墙里；墙再斜一两度，整面墙都刷不上 */
+    try {
+      const keepDoc = DOC,
+        keepItems = state.items,
+        keepCeil = CEIL_H,
+        bad = [];
+      let n = 0;
+      state.items = [];
+      const plan = (deg, th, wth, bend) => {
+        const d = SCHEMA.Project.blankDoc('tilt');
+        d.imported = true;
+        d.plan = {};
+        const k = Math.tan((deg * Math.PI) / 180),
+          A = [0, 0],
+          B = [18, 18 * k],
+          C = [18 + 13 * k, 13],
+          D = [0, 13];
+        const at = (p, q, s) => {
+          const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          return [p[0] + ((q[0] - p[0]) * s) / L, p[1] + ((q[1] - p[1]) * s) / L];
+        };
+        let id = 10;
+        const g = (p, q) => ({ t: 'seg', x1: p[0], y1: p[1], x2: q[0], y2: q[1] });
+        const wall = (p, q, kind) =>
+          d.walls.push({ id: 'w' + ++id, kind: kind || 'wall', geom: g(p, q), thick: th, src: 'user' });
+        const win = (p, q) =>
+          d.windows.push(
+            Object.assign(
+              { id: 'n' + ++id, geom: g(p, q), pos: 0.5, width: 3, sill: 2.5, head: 6.5, style: 'fixed' },
+              { frame: '#17181b', glass: 0.2, src: 'user' },
+              wth ? { thick: wth } : {}
+            )
+          );
+        d.walls = [];
+        d.windows = [];
+        d.doors = [];
+        const a = (s) => at(A, B, s),
+          b = (s) => at(B, C, s),
+          m = a(14.5);
+        m[1] += bend; // 描图时多点的一下：这道墙在中间折了一点点
+        wall(A, a(3));
+        win(a(3), a(6));
+        win(a(6), a(9));
+        win(a(9), a(12));
+        wall(a(12), m);
+        wall(m, B);
+        wall(B, b(4));
+        win(b(4), b(7));
+        wall(b(7), C);
+        wall(C, [8, 13]);
+        wall([8, 13], [5, 13], 'door');
+        wall([5, 13], D);
+        wall(D, A);
+        return d;
+      };
+      const FIN = {
+        roomPaint: [{ wallColor: '#4f604f' }, [0.6, 1.6, 3.5, 5.5, 7.2, 7.7]],
+        roomTile: [{ tile: { mat: WALL_TILES[0].id, h: 'full' } }, [0.6, 3.5, 7.2]],
+        roomWains: [{ wains: { st: WAINS_STYLES_UI[0][0], c: '#efe9df', h: 90 } }, [0.6, 1.6]],
+        roomBase: [{ base: { st: 'flat', c: '#f4f2ee', h: 10 } }, [0.15]],
+      };
+      const cases = [
+        [0, 0.8, 0, 0, 'roomPaint'],
+        [0.5, 0.5, 0, 0, 'roomPaint'],
+        [1, 0.5, 0, 0, 'roomPaint'],
+        [1, 0.8, 0.3, 0.12, 'roomPaint'],
+        [3, 0.5, 0, 0, 'roomPaint'],
+        [3, 0.4, 0.25, -0.12, 'roomPaint'],
+        [1, 0.5, 0, 0, 'roomTile'],
+        [1, 0.5, 0, 0, 'roomWains'],
+        [1, 0.5, 0, 0, 'roomBase'],
+      ];
+      for (const [deg, th, wth, bend, key] of cases) {
+        DOC = plan(deg, th, wth, bend);
+        DOC.rooms = [];
+        geoChanged();
+        const q = roomRegionsAll()[0];
+        DOC.rooms = [Object.assign({ id: 'r01', label: 'R', pos: q.label, poly: q.poly, src: 'user' }, FIN[key][0])];
+        geoChanged();
+        buildStatic3D();
+        three.scene.updateMatrixWorld(true);
+        const c = [9, 6.5],
+          miss = [];
+        for (const s of effWalls()) {
+          const f = segFrame(s),
+            sg = (c[0] - s.x1) * f.nx + (c[1] - s.y1) * f.ny > 0 ? 1 : -1;
+          for (let t = 0.9; t < f.L - 0.85; t += 0.6)
+            for (const y of FIN[key][1]) {
+              if (s.t === 'g' && y > 2.2 && y < 6.9) continue;
+              if (s.t === 'd' && y < 7) continue;
+              const h = new THREE.Raycaster(
+                new THREE.Vector3(s.x1 + f.ux * t + f.nx * sg * 1.6, y, s.y1 + f.uy * t + f.ny * sg * 1.6),
+                new THREE.Vector3(-f.nx * sg, 0, -f.ny * sg),
+                0,
+                2
+              )
+                .intersectObject(three.staticGroup, true)
+                .find((z) => {
+                  for (let o = z.object; o; o = o.parent) if (!o.visible) return false;
+                  return !z.object.material.transparent && !z.object.userData.winSill;
+                });
+              n++;
+              if (!h || !(h.object.material.userData || {})[key]) miss.push(s.t);
+            }
+        }
+        if (miss.length)
+          bad.push(
+            key + ' ' + deg + '° 墙' + th + '/窗' + wth + ' 漏 ' + miss.length + '（' + [...new Set(miss)] + '）'
+          );
+      }
+      DOC = keepDoc;
+      state.items = keepItems;
+      CEIL_H = keepCeil;
+      geoChanged();
+      buildStatic3D();
+      await wait(60);
+      T(
+        'scene-paint-reaches-every-wall',
+        !bad.length && n > 600,
+        n + ' 条射线 · ' + (bad.join('；') || '全部先碰到漆 / 砖 / 墙裙 / 踢脚线')
+      );
+    } catch (e) {
+      T('scene-paint-reaches-every-wall', false, 'EXC ' + e.message + (e.stack || '').split('\n')[1]);
+    }
+
+    /* 不锈钢反射不许是天蓝 / 草绿：同一张环境贴图照一个钢球，看渲染出来的饱和度 */
+    try {
+      const keepMode = three.camMode,
+        keepNight = three.night,
+        sat = [];
+      for (const mode of ['orbit', 'fp']) {
+        setCamMode(mode);
+        await wait(80);
+        const sc = new THREE.Scene(),
+          rt = new THREE.WebGLRenderTarget(48, 48),
+          cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50),
+          ball = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 24, 16),
+            new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.28, metalness: 0.95 })
+          );
+        sc.environment = three.scene.environment;
+        sc.add(ball);
+        let worst = 0;
+        for (const p of [
+          [0, 5, 0.01],
+          [0, 2, 5],
+          [5, 1, 0],
+        ]) {
+          cam.position.set(...p);
+          cam.lookAt(0, 0, 0);
+          three.renderer.setRenderTarget(rt);
+          three.renderer.render(sc, cam);
+          const px = new Uint8Array(48 * 48 * 4);
+          three.renderer.readRenderTargetPixels(rt, 0, 0, 48, 48, px);
+          three.renderer.setRenderTarget(null);
+          for (let y = 14; y < 34; y++)
+            for (let x = 14; x < 34; x++) {
+              const i = (y * 48 + x) * 4,
+                hi = Math.max(px[i], px[i + 1], px[i + 2]),
+                lo = Math.min(px[i], px[i + 1], px[i + 2]);
+              if (hi > 20) worst = Math.max(worst, (hi - lo) / hi);
+            }
+        }
+        rt.dispose();
+        ball.geometry.dispose();
+        ball.material.dispose();
+        sat.push(+worst.toFixed(2));
+      }
+      setCamMode(keepMode);
+      T(
+        'scene-steel-reflects-neutral',
+        sat.every((v) => v < 0.3) && three.night === keepNight,
+        '钢球最高饱和度 俯瞰 / 室内 = ' + sat
+      );
+    } catch (e) {
+      T('scene-steel-reflects-neutral', false, 'EXC ' + e.message);
+    }
+
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');
   } catch (e) {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
