@@ -427,4 +427,111 @@ const flowOf = (story) => ({
   },
 });
 
-export const SCENE_FLOWS = STORIES.map(flowOf);
+/* 不靠现成数据：普通用户从空白画出两层小房子，自己点出挑空、玻璃栏杆、8 尺玻璃门 */
+const drawTwoStorey = {
+  name: 'scene-draw-two-storey',
+  title:
+    '从空白画两层小房子：围墙 → 加一层 → 隔出一间标成「挑空」→ 栏杆换玻璃 → 开门换成 8 尺玻璃门 → 3D 里上下通高、看得见栏杆 → 真撤销 / 重做 → 真刷新还在',
+  run: async (t) => {
+    await t.step('新建空白户型，画一圈外墙');
+    await t.click('#btnPlanNew');
+    await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+    const cv = await t.eval(
+      `(()=>{const P=floorPts(),x=P.map(p=>p[0]),y=P.map(p=>p[1]);return {x1:Math.min(...x)+1,y1:Math.min(...y)+1,x2:Math.max(...x)-1,y2:Math.max(...y)-1};})()`
+    );
+    const at = async (x, y) => t.click(await t.planPoint(x, y));
+    const mx = (cv.x1 + cv.x2) / 2;
+    const my = (cv.y1 + cv.y2) / 2;
+    await t.click('#btnWallEdit');
+    await t.waitFor('wallEdit.on', 5000, '改户型');
+    await t.click('#wtoolSeg button[data-t="wall"]');
+    for (const [x, y] of [
+      [cv.x1, cv.y1],
+      [cv.x2, cv.y1],
+      [cv.x2, cv.y2],
+      [cv.x1, cv.y2],
+      [cv.x1, cv.y1],
+    ])
+      await at(x, y);
+    await t.waitFor(`DOC.walls.length===4 && wallEdit.drawPts.length===0`, 6000, '外墙收口');
+
+    await t.step('加一层，在二层中间画一条分区线（不砌墙，临空的那一边）');
+    await t.click('#lvAddUp');
+    await t.waitFor(`DOC.levels && DOC.levels.length===2 && DOC.walls.length===4`, 6000, '二层');
+    const up = await t.eval('DOC.level');
+    await t.click('#wtoolSeg button[data-t="room"]');
+    await at(mx - 2, my);
+    await t.waitFor(`selRoom() && selRoom().poly`, 6000, '选中整层这一间');
+    await t.click('#rmVoidSplit');
+    await t.waitFor(`wallEdit.tool==='zone'`, 4000, '分区线工具');
+    await at(mx, cv.y1);
+    await at(mx, cv.y2);
+    await t.waitFor(`(DOC.dividers||[]).length===1`, 6000, '分区线');
+
+    await t.step('点左边那间 → 楼板选「挑空」');
+    await t.click('#wtoolSeg button[data-t="room"]');
+    await at((cv.x1 + mx) / 2, my);
+    await t.waitFor(`selRoom() && selRoom().poly`, 6000, '选中左边那间');
+    const area0 = await t.eval(`voidRooms(DOC.level).length`);
+    await t.click('#rmVoid button[data-v="1"]');
+    const v = await t.eval(
+      `({n:voidRooms(DOC.level).length, sym:document.querySelectorAll('#svg2d .voidSym').length})`
+    );
+    t.assert('two-storey-void', area0 === 0 && v.n === 1 && v.sym === 1, JSON.stringify(v));
+
+    await t.step('右边外墙开一扇门，换成 8 尺玻璃门');
+    await t.click('#wtoolSeg button[data-t="door"]');
+    await at(cv.x2, my);
+    await t.waitFor(`DOC.doors.length===1`, 6000, '门');
+    await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='door'`, 3000, '选中门');
+    await t.click('#dHSeg button[data-h="8"]');
+    await t.click('#dPanelIcons button[data-v="glass"]');
+    const d = await t.eval(`({h:DOC.doors[0].h, panel:DOC.doors[0].panel})`);
+    t.assert('two-storey-glass-door', d.h === 8 && d.panel === 'glass', JSON.stringify(d));
+
+    await t.step('挑空临空的那一边已经自动出了栏杆：换成玻璃');
+    await t.click('#wtoolSeg button[data-t="room"]');
+    await at((cv.x1 + mx) / 2, my + 1.5);
+    await t.waitFor('selRoom()', 4000, '再选中挑空');
+    await t.click('#rmRail button[data-v="glass"]');
+    const r = await t.eval(
+      `railRuns().map(q=>({len:+Math.hypot(q.a[0]-q.b[0],q.a[1]-q.b[1]).toFixed(1),style:q.style}))`
+    );
+    t.assert('two-storey-rail', r.length === 1 && r[0].style === 'glass' && r[0].len > 2, JSON.stringify(r));
+    await t.shot('two-storey-plan');
+
+    await t.step('3D：站在一层挑空下面抬头，看到的是二层的天花');
+    const heads = async () =>
+      t.eval(`(()=>{three.scene.updateMatrixWorld(true);const up=(x,y)=>{const h=new THREE.Raycaster(new THREE.Vector3(x,5,y),new THREE.Vector3(0,1,0)).intersectObject(three.staticGroup,true)[0];return h?+h.point.y.toFixed(1):null;};
+        let rail=0;three.staticGroup.traverse(o=>{if(o.isMesh&&o.material===(three._railM||{}).glass)rail++;});
+        return {under:up(${(cv.x1 + mx) / 2},${my}),beside:up(${(cv.x2 + mx) / 2},${my}),rail,l2:levelElev(${JSON.stringify(up)})};})()`);
+    await t.click('#wDone');
+    await t.click('#lvBtns button[data-lv="lv1"]');
+    await t.click('#btnFP');
+    await t.waitFor(`state.view==='fp' && three && three.staticGroup && !geoDirty3D`, 30000, '3D 建好');
+    const h1 = await heads();
+    t.assert('two-storey-open-above', h1.under > h1.l2 + 5 && h1.beside < h1.l2 && h1.rail > 0, JSON.stringify(h1));
+    await t.shot('two-storey-inside');
+    await t.click('#btn2d');
+
+    await t.step('真 ⌘Z 一步步退：玻璃 → 竖条；真 ⌘⇧Z 回来；真刷新');
+    await t.click(`#lvBtns button[data-lv="${up}"]`);
+    await t.key('z', 'KeyZ', 90, 2);
+    const u = await t.eval(
+      `(voidOf=>voidOf&&(voidOf.rail||'bars'))((LV.levelContentOf(DOC,${JSON.stringify(up)})||DOC).rooms.find(r=>r.void))`
+    );
+    await t.key('z', 'KeyZ', 90, 10);
+    const back = `(()=>{const c=DOC.level===${JSON.stringify(up)}?DOC:LV.levelContentOf(DOC,${JSON.stringify(up)});const v=c.rooms.find(r=>r.void);return JSON.stringify([v&&v.rail,c.doors[0]&&c.doors[0].h,c.doors[0]&&c.doors[0].panel,SCHEMA.Project.validate(DOC).length]);})()`;
+    const redo = await t.eval(back);
+    await t.eval('STORE.flush&&STORE.flush()');
+    await t.reload();
+    const after = await t.eval(back);
+    t.assert(
+      'two-storey-undo-redo-reload',
+      u === 'bars' && redo === after && after === JSON.stringify(['glass', 8, 'glass', 0]),
+      `撤销后 ${u} · 重做 ${redo} · 刷新 ${after}`
+    );
+  },
+};
+
+export const SCENE_FLOWS = STORIES.map(flowOf).concat(drawTwoStorey);
