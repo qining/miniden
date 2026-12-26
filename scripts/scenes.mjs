@@ -92,28 +92,59 @@ const rep = await ev(`(async()=>{
   if(r.errs.length) return {errs:r.errs.slice(0,8)};
   applyImportedDoc(r.doc, {furniture:r.furniture});
   setView('2d'); fit2DToContent(); await new Promise(f=>setTimeout(f,500));
-  return {fixed:r.fixed, items:state.items.length, rooms:effRooms().map(x=>[x.label, x.poly?+(Math.abs(x.poly.reduce((s,p,i,a)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2).toFixed(1):null])};
+  return {fixed:r.fixed, items:state.items.length, levels:(DOC.levels||[]).map(l=>l.id), rooms:effRooms().map(x=>[x.label, x.poly?+(Math.abs(x.poly.reduce((s,p,i,a)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2).toFixed(1):null])};
 })()`);
 console.log(JSON.stringify(rep));
 if (rep.errs) stop(1);
+/* 逐层：平面图截图 + 房间净面积合计 / 外轮廓毛面积 + 标红的家具和洁具（为什么红） */
+const planCheck = async (file, lv) => {
+  const r = await ev(`(async()=>{
+    ${lv ? `switchLevel(${JSON.stringify(lv)}, true); fit2DToContent();` : ''} await new Promise(f=>setTimeout(f,400));
+    const A=(P)=>P?Math.abs(P.reduce((s,p,i,a)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2:0;
+    return {net:+effRooms().reduce((s,x)=>s+A(x.poly),0).toFixed(0), gross:+A(floorPts()).toFixed(0),
+      red:[...furnWhy].map(([u,w])=>{const i=state.items.find(x=>x.uid===u);return i.ref+' @'+i.x.toFixed(1)+','+i.y.toFixed(1)+' '+w.join('+');}),
+      warn:[...furnWarn].map(([u,w])=>state.items.find(x=>x.uid===u).ref+' '+w.join('+')),
+      fixtureClash:document.querySelectorAll('.fxClashBox').length};
+  })()`);
+  console.log(`${file} 净 ${r.net} / 毛 ${r.gross} sq ft${r.fixtureClash ? ` · 洁具重叠 ${r.fixtureClash}` : ''}`);
+  for (const t of r.red) console.log('  红：' + t);
+  for (const t of r.warn) console.log('  黄：' + t);
+  await shot(file);
+};
 for (const [n, got, want] of scene.dims)
   console.log(`${n}: ${got.toFixed(2)} ft（图上 ${want.toFixed(2)}，差 ${(((got - want) / want) * 100).toFixed(1)}%）`);
-await shot('plan.png');
+if (rep.levels.length) {
+  for (const [i, lv] of rep.levels.entries()) await planCheck(`plan-${i + 1}.png`, lv);
+  await ev(`switchLevel(${JSON.stringify(rep.levels[0])}, true)`);
+} else await planCheck('plan.png');
 await ev(`setView('fp')`);
 for (let k = 0; k < 60 && !(await ev(`!!(three && three.camMode==='fp' && three.staticGroup && !geoDirty3D)`)); k++)
   await sleep(300);
 await sleep(1500);
 const pairs = [];
+/* 照片的宽高比（机位的 hfov 按整幅宽算）：读 JPEG 头里的尺寸，读不到就按 3:2 */
+const jpgAspect = (file) => {
+  if (!existsSync(file)) return 1.5;
+  const b = readFileSync(file);
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2))
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[i + 1]))
+      return b.readUInt16BE(i + 7) / b.readUInt16BE(i + 5);
+  return 1.5;
+};
+/* 场景级 flipPhotos（样板房是镜像的）或单张 flip：照片在对照页里左右翻转；机位按翻转后的照片量 */
+const flipped = (s) => !!(s.flip ?? scene.flipPhotos);
 for (const s of scene.shots) {
   const name = s.photo.replace(/\.\w+$/, '');
+  const asp = jpgAspect(join(root, 'private', 'scenes', id, s.photo));
+  if (s.lv) await ev(`switchLevel(${JSON.stringify(s.lv)}, true)`);
   const clip = await ev(`(async()=>{
-    const c=three.canvas, r=c.getBoundingClientRect(), w=Math.min(r.width, r.height*1.5), h=w/1.5;
+    const c=three.canvas, r=c.getBoundingClientRect(), w=Math.min(r.width, r.height*${asp}), h=w/${asp};
     if(!document.querySelector('#sceneHide')){ const st=document.createElement('style'); st.id='sceneHide'; c.dataset.keep='1'; st.textContent='body.sceneShot *{visibility:hidden!important} body.sceneShot #'+c.id+'{visibility:visible!important}'; document.head.appendChild(st); }
     document.body.classList.add('sceneShot');
     if(three.walk){ clearInterval(three.walk.iv); three.walk=null; }
-    const vf=2*Math.atan(Math.tan(${s.hfov}*Math.PI/360)/1.5*(r.height/h))*180/Math.PI;
+    const vf=2*Math.atan(Math.tan(${s.hfov}*Math.PI/360)/${asp}*(r.height/h))*180/Math.PI;
     three.cam.fov=vf; three.cam.near=0.05; three.cam.updateProjectionMatrix();
-    three.cam.position.set(${s.x}, ${s.eye}, ${s.y});
+    three.cam.position.set(${s.x}, curElev()+${s.eye}, ${s.y});
     const t=${s.dir}*Math.PI/180; three.fpYaw=Math.atan2(Math.sin(t), -Math.cos(t)); three.fpPitch=${s.pitch}*Math.PI/180; fpAim();
     if(three.interact) three.interact(); if(typeof requestRender==='function') requestRender();
     await new Promise(f=>setTimeout(f,500));
@@ -122,11 +153,11 @@ for (const s of scene.shots) {
   await shot(name + '.render.png', clip);
   if (PT) {
     const d = await ev(
-      `new Promise(f=>ptRender(256,{size:[900,600],quality:'normal',onDone:(o)=>f(o.toDataURL?o.toDataURL('image/png'):String(o))}))`
+      `new Promise(f=>ptRender(256,{size:[900,${Math.round(900 / asp)}],quality:'normal',onDone:(o)=>f(o.toDataURL?o.toDataURL('image/png'):String(o))}))`
     );
     if (d.startsWith('data:')) writeFileSync(join(out, name + '.pt.png'), Buffer.from(d.split(',')[1], 'base64'));
   }
-  pairs.push(name);
+  pairs.push([name, flipped(s)]);
 }
 const ph = (n) => pathToFileURL(join(root, 'private', 'scenes', id, n + '.jpg')).href;
 writeFileSync(
@@ -134,7 +165,8 @@ writeFileSync(
   `<!doctype html><meta charset="utf-8"><title>${id}</title><style>body{font:14px system-ui;background:#222;color:#eee;margin:16px}.r{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 18px}img{width:100%}</style><h2>${id} · 左实拍，右 MiniDen</h2>` +
     pairs
       .map(
-        (n) => `<div>${n}</div><div class="r"><img src="${ph(n)}"><img src="${n}${PT ? '.pt' : '.render'}.png"></div>`
+        ([n, f]) =>
+          `<div>${n}${f ? '（照片已左右翻转）' : ''}</div><div class="r"><img${f ? ' style="transform:scaleX(-1)"' : ''} src="${ph(n)}"><img src="${n}${PT ? '.pt' : '.render'}.png"></div>`
       )
       .join('')
 );
