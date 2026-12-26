@@ -300,6 +300,7 @@ export const DOOR_RULES: Rule[] = [
   { key: 'color', ok: (v) => v === '' || woodOrHex(v), msg: '门的颜色必须是 #hex 或 wood:<木种>', fresh: true },
   { key: 'panel', ok: inList(DOOR_PANELS), msg: '门板必须是 ' + DOOR_PANELS.join(' / '), fresh: true },
   { key: 'h', ok: (v) => isNum(v) && v >= DOOR_H_FT[0] && v <= DOOR_H_FT[1], msg: '门高必须在 5–12 ft', fresh: true },
+  { key: 'shut', ok: (v) => typeof v === 'boolean', msg: '3D 里关着必须是 true / false', fresh: true },
   { key: 'handle', ok: inList(DOOR_HANDLES), msg: '门把手必须是 ' + DOOR_HANDLES.join(' / '), fresh: true },
   HW,
   /* S28-41 (b)：「加门」在实墙上开出来的那截门洞（墙段 id）；删门时一起封上。只是关联记录：指向不存在的墙段不算错（删门时自己核对） */
@@ -1082,6 +1083,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
       color: { anyOf: [{ const: '' }, S_WOOD_OR_HEX] },
       panel: { enum: DOOR_PANELS.slice() },
       h: { type: 'number', minimum: DOOR_H_FT[0], maximum: DOOR_H_FT[1] },
+      shut: { type: 'boolean' },
       handle: { enum: DOOR_HANDLES.slice() },
       hw: S_HW,
       hole: { type: 'string', minLength: 1, maxLength: 64 },
