@@ -14215,6 +14215,7 @@ function buildEnvironment(){
   if(old && old!==rt){ try{ old.dispose(); }catch(e){ console.warn(e); } }
 }
 /* 照明方案：娃娃屋=均匀泛光（看清造型与贴图，不受灯具影响）；室内=真实灯光 */
+const _WHITE = new THREE.Color(1,1,1);
 function applyLightMode(){
   if(!three) return;
   const fp = three.camMode==='fp', night = !!three.night;
@@ -14234,10 +14235,13 @@ function applyLightMode(){
     renderer.toneMappingExposure=1.25;
   } else {
     sun.color.set(0xffeeda); sun.intensity=1.85; sun.position.copy(three.sunHome);
-    amb.color.set(tint.day[0]); amb.intensity=0.28;
-    hemi.color.set(tint.day[1]); hemi.groundColor.set(0x3a3226); hemi.intensity=0.55;
+    /* 场景对照（实拍 × 同机位）：室内的填充光是墙面 / 地面来回反弹的光，近中性、天花只比墙略暗。
+       以前直接拿户外天空的蓝当顶光、深棕当地面反光 —— 天花发褐、地板发蓝 */
+    amb.color.set(tint.day[0]); amb.intensity=0.55;
+    hemi.color.set(tint.day[1]).lerp(_WHITE, 0.8); hemi.groundColor.set(0xa8a29a); hemi.intensity=1.15;
     renderer.toneMappingExposure=0.92;
   }
+  three.scene.traverse(o=>{ if(o.userData && o.userData.shell) o.castShadow = fp; });
   const on = three.lightsOn!==false;
   const fix = !on ? 0 : (fp ? 1 : 0.06);     // 娃娃屋里灯具几乎不参与照明，避免局部过曝
   three.furnGroup.traverse(o=>{
@@ -15054,6 +15058,7 @@ function buildLevelStatic(scene, lv, holes, lowest){
     new THREE.MeshPhysicalMaterial({color:0xe4e2de, roughness:1.0, specularIntensity:.04,
       envMapIntensity:.08, side:THREE.FrontSide}));
   ceil.rotation.x = Math.PI/2; ceil.position.y = CEIL_H; ceil.receiveShadow = true;
+  ceil.userData.shell = true; ceil.castShadow = three.camMode==='fp';   // 室内挡太阳（applyLightMode 按视角开关投影；俯瞰不挡，不然屋里全黑）
   ceil.userData.noCut = true;   // S29d：天花不是挂在墙上的东西
   scene.add(ceil);
   // ShapeGeometry 在 xy 平面, rotate 后 y->z
@@ -15704,6 +15709,46 @@ function buildLevelStatic(scene, lv, holes, lowest){
         if(panel!=='handleless') for(let k=0;k<nd;k++){ const pl=new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.36, 0.04), mPull); pl.position.set(-L/2+L*(k+0.5)/nd+(k%2 ? -1 : 1)*Math.min(0.5, L/nd/2-0.12), UP.y0+0.3, 0.02); fr.add(pl); }
       }
   }
+  /* 场景对照（scenes/studio-1800）：台面模块要看得出是什么电器。以前灶台 / 水槽是两片埋在台面板里的薄片（顶面比台面还低）、
+     洗碗机的面板画在靠墙那一侧 —— 三样在 3D 里都看不见。本地坐标：x 沿台面、z 朝室内（0 = 靠墙那条线，D = 柜门面） */
+  function addRunModule3D(r, mod, q){
+    const w=mod.w||1.8, D=r.depth, H=r.topH, g=new THREE.Group();
+    const sg=(-Math.sin(q.th)*q.n[0]+Math.cos(q.th)*q.n[1])>=0 ? 1 : -1;
+    g.position.set(q.p[0], 0, q.p[1]); g.rotation.y=-q.th; g.userData.runModule=mod.type; scene.add(g);
+    const put=(geo, mat, x, y, z)=>{ const m=new THREE.Mesh(geo, mat); m.position.set(x, y, z*sg); m.castShadow=m.receiveShadow=true; g.add(m); return m; };
+    const box=(bw, bh, bd, mat, x, y, z)=>put(new THREE.BoxGeometry(bw, bh, bd), mat, x, y, z);
+    const bar=(len, x, y, z, vert)=>{ const m=put(new THREE.CylinderGeometry(0.035, 0.035, len, 10), mChromeF, x, y, z+0.12); if(!vert) m.rotation.z=Math.PI/2;
+      for(const k of [-1, 1]) box(0.05, 0.05, 0.12, mChromeF, x+(vert ? 0 : k*(len/2-0.12)), y+(vert ? k*(len/2-0.12) : 0), z+0.06); };
+    const T=H+0.05;   // 台面板的顶面
+    if(mod.type==='fridge'){
+      const hh=6.56, bd=D*0.92, f=D/2+bd/2;
+      box(w, hh, bd, matSteel, 0, hh/2, D/2);
+      box(w-0.04, 0.025, 0.012, mSeam, 0, 2.1, f+0.004);
+      const two=w>2.45; if(two) box(0.02, hh-2.2, 0.012, mSeam, 0, 2.1+(hh-2.1)/2, f+0.004);
+      for(const x of (two ? [-0.14, 0.14] : [w/2-0.2])) bar(2.2, x, 3.9, f, true);
+      bar(w*0.7, 0, 1.8, f, false);
+    } else if(mod.type==='sink'){
+      const d=D*0.62;
+      box(w, 0.02, d, matSteel, 0, T+0.01, D*0.54);
+      box(w-0.14, 0.006, d-0.14, mSeam, 0, T+0.022, D*0.54);
+      const cr=put(new THREE.CylinderGeometry(0.045, 0.055, 0.85, 12), mChromeF, 0, T+0.425, D*0.15);
+      const nk=put(new THREE.TorusGeometry(0.24, 0.042, 8, 18, Math.PI), mChromeF, 0, T+0.85, D*0.15+0.24); nk.rotation.y=Math.PI/2;
+      put(new THREE.CylinderGeometry(0.045, 0.045, 0.22, 10), mChromeF, 0, T+0.75, D*0.15+0.48); cr.userData.faucet=true;
+    } else if(mod.type==='cooktop'){
+      box(w-0.03, 0.03, D*0.86, cook, 0, T+0.015, D*0.54);
+      const mRing=new THREE.MeshStandardMaterial({color:0x5b5e63, roughness:.6});
+      for(const [x,z,k] of [[-.25,.34,.3],[.25,.34,.36],[-.25,.72,.36],[.25,.72,.3]]){ const m=put(new THREE.RingGeometry(k*0.88, k, 28), mRing, x*w, T+0.033, D*z); m.rotation.x=-Math.PI/2; m.castShadow=false; }
+      if(H>2.4){   // 台面够高才放得下烤箱（北美最常见的是灶台 + 烤箱一体）
+        const f=D+0.03; box(w-0.03, H-0.32, 0.06, matSteel, 0, (H-0.32)/2+0.3, f);
+        box(w*0.72, 0.85, 0.02, cook, 0, 1.42, f+0.035); box(w-0.06, 0.02, 0.012, mSeam, 0, 0.72, f+0.032);
+        bar(w*0.8, 0, H-0.72, f+0.03, false);
+        for(const x of [-.36,-.18,.18,.36]){ const m=put(new THREE.CylinderGeometry(0.06, 0.06, 0.07, 14), mChromeF, x*w, H-0.24, f+0.06); m.rotation.x=Math.PI/2; }
+      }
+    } else if(mod.type==='dishwasher'){
+      const f=D+0.02; box(w-0.03, H-0.34, 0.045, matSteel, 0, (H-0.34)/2+0.32, f);
+      box(w-0.03, 0.018, 0.012, mSeam, 0, H-0.42, f+0.024); bar(w*0.78, 0, H-0.6, f+0.02, false);
+    }
+  }
   // S12：用户画的台面/柜体 run（文档实体，随 ProjectDoc 走）。
   // 柜体从 path（靠墙前沿）向户型内侧伸 depth；台面石板等厚外挑。
   const nRun0 = scene.children.length;   // S29d：台面 / 柜体 / 模块不是挂在墙上的东西（吧台高的台面板底边也高过 90 cm）；吊柜除外
@@ -15734,32 +15779,7 @@ function buildLevelStatic(scene, lv, holes, lowest){
       top.position.set(cx, r.topH+0.025, cz); top.rotation.y=-th;
       top.castShadow=top.receiveShadow=true; scene.add(top);
     }
-    for(const mod of (r.modules||[])){
-      const q=runPointAt(r, mod.at); if(!q) continue;
-      const w=mod.w||1.8, th=q.th;
-      const cx=q.p[0]+q.n[0]*r.depth/2, cz=q.p[1]+q.n[1]*r.depth/2;
-      if(mod.type==='fridge'){
-        const hh=6.56;
-        const m=new THREE.Mesh(new THREE.BoxGeometry(w, hh, r.depth*0.92), matSteel);
-        m.position.set(cx, hh/2, cz); m.rotation.y=-th;
-        m.castShadow=m.receiveShadow=true; scene.add(m);
-      } else if(mod.type==='sink'){
-        const m=new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, r.depth*0.62), cook);
-        m.position.set(cx, r.topH+0.03, cz); m.rotation.y=-th;
-        m.castShadow=m.receiveShadow=true; scene.add(m);
-        const f=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.7,10), mChromeF);
-        f.position.set(q.p[0]+q.n[0]*r.depth*0.18, r.topH+0.35, q.p[1]+q.n[1]*r.depth*0.18);
-        f.castShadow=true; scene.add(f);
-      } else if(mod.type==='cooktop'){
-        const m=new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, r.depth*0.62), cook);
-        m.position.set(cx, r.topH+0.03, cz); m.rotation.y=-th;
-        m.castShadow=m.receiveShadow=true; scene.add(m);
-      } else if(mod.type==='dishwasher'){
-        const m=new THREE.Mesh(new THREE.BoxGeometry(w, r.topH-0.06, 0.02), mSeam);
-        m.position.set(q.p[0]+q.n[0]*0.01, (r.topH-0.06)/2, q.p[1]+q.n[1]*0.01);
-        m.rotation.y=-th; m.castShadow=m.receiveShadow=true; scene.add(m);
-      }
-    }
+    for(const mod of (r.modules||[])){ const q=runPointAt(r, mod.at); if(q) addRunModule3D(r, mod, q); }
   }
   cutSince(nRun0, o=>{ if(!(o.userData && o.userData.upper)) o.userData.noCut=true; });
   /* S14 + S15：点位的 3D 实物（低面数）。墙面类贴在安装面上（本地 x = 沿墙、z = 法向）；
