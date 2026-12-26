@@ -5119,17 +5119,22 @@ async function runPBTest() {
         return hs.length ? hs[0] : null;
       };
       const hA = down(A0 + 3, B0 + 3),
-        hOut = down(A0 + AW, B0 + 5.5); // 两间房之间的门洞：两间的轮廓都在这里止住，露出来的是整层地板
+        hOut = down(A0 + AW, B0 + 5.5); // 两间房之间的门洞：以前露出整层地板（一道深色门槛），2026-12-25 起跟着房间铺
+      let lvFloor = false;
+      three.staticGroup.traverse((o) => {
+        if (o.isMesh && o.material.map === floorTexture('concrete').map) lvFloor = true;
+      });
       T(
         'pb-room-floor-3d',
         !!hA &&
           hA.object.userData.roomFloor === rA.id &&
           hA.object.material.map === floorTexture('oakHerring').map &&
           !!hOut &&
-          hOut.object.material.map === floorTexture('concrete').map,
+          hOut.object.material.map === floorTexture('oakHerring').map &&
+          lvFloor,
         '房间 A 射线打到 ' +
           (hA ? (hA.object.userData.roomFloor || '?') + ' y=' + hA.point.y.toFixed(3) : '无') +
-          ' · 外圈 ' +
+          ' · 门洞 ' +
           (hOut ? (hOut.object.material.map === floorTexture('concrete').map ? '水泥' : '别的') : '无')
       );
       setView('2d');

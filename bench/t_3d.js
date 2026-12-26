@@ -11204,6 +11204,72 @@ async function run3DTest() {
       T('scene-fp-home', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
     }
 
+    /* 门在 3D 里关着：门扇落在门洞平面里；整层一起改、一步撤销。门洞底下那条地面跟着房间铺，不再露出缺省深色地板 */
+    try {
+      const e = DOC.doors.find((x) => x.kind === 'swing' && x.geom.t === 'seg'),
+        q = effDoors().find((x) => x._id === e.id),
+        g = doorGeom(q),
+        mid = [(q.x1 + q.x2) / 2, (q.y1 + q.y2) / 2];
+      const hits = (x, y, z, dx, dy, dz, far) => {
+        three.scene.updateMatrixWorld(true);
+        return new THREE.Raycaster(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, dy, dz), 0, far)
+          .intersectObject(three.staticGroup, true)
+          .filter((h) => !h.object.material.transparent);
+      };
+      const leafIn = () => hits(mid[0] + g.n[0], 4, mid[1] + g.n[1], -g.n[0], 0, -g.n[1], 2).length > 0;
+      buildStatic3D();
+      await wait(60);
+      const open = leafIn();
+      wallEdit.on = true;
+      wallEdit.sel = { kind: 'door', id: e.id };
+      document.querySelector('#dShutSeg button[data-v="1"]').click();
+      const u0 = undoRing.length;
+      document.querySelector('#dShutAll').click();
+      const all = DOC.doors.filter((x) => ['swing', 'double'].includes(x.kind)).every((x) => x.shut),
+        steps = undoRing.length - u0;
+      const room = effRooms().find(
+        (r) =>
+          r.poly &&
+          r.poly.length >= 3 &&
+          [1, -1].some((k) => ptInPoly([mid[0] + g.n[0] * k * 0.8, mid[1] + g.n[1] * k * 0.8], r.poly))
+      );
+      const keepF = room && room.floor;
+      if (room) room.floor = { mat: 'tileWhite60' };
+      buildStatic3D();
+      await wait(60);
+      const shut = leafIn(),
+        fl = hits(mid[0], 0.3, mid[1], 0, -1, 0, 0.5)[0],
+        flOk = !room || (fl && fl.object.material.map === floorMaterial('tileWhite60').map);
+      if (room) {
+        if (keepF) room.floor = keepF;
+        else delete room.floor;
+      }
+      undoStep();
+      undoStep();
+      wallEdit.sel = null;
+      wallEdit.on = false;
+      buildStatic3D();
+      await wait(60);
+      T(
+        'scene-door-shut-and-threshold',
+        !open && shut && all && steps === 1 && flOk && !DOC.doors.some((x) => x.shut),
+        '门洞正中：开着时有门扇=' +
+          open +
+          ' · 关着=' +
+          shut +
+          ' · 整层=' +
+          all +
+          '（' +
+          steps +
+          ' 步）· 门洞地面跟房间=' +
+          flOk +
+          (room ? '' : '（没有带轮廓的房间，不判）') +
+          ' · 撤销干净'
+      );
+    } catch (e) {
+      T('scene-door-shut-and-threshold', false, 'EXC ' + e.message + (e.stack || '').split('\n')[1]);
+    }
+
     /* 窗台下 / 窗头上的墙和两边一样厚（三联窗中间那扇也是）：以前固定 0.32ft，墙厚一点就凹一条台阶；软影也按同一个厚度贴，不会埋进墙里 */
     try {
       const keepDoc = DOC,
