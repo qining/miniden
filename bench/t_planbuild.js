@@ -23666,7 +23666,7 @@ async function runPBTest() {
       }
       /* 69.8i 复核第 2 轮（顺手修）：双击结束一条线 —— 双击的第一下「再点末点 = 结束」已经收口，dblclick 不许再去收口一条空链 / 误起的点：
          柱子那下落在刚加的柱子的顶点手柄上（复核第 1 轮之后 dblclick 照样去收口空链，报「柱子 / 墙块至少要 3 个点（现在 0 个）」）；
-         墙没有手柄接住，第二下起了一个点 —— 静默丢掉（以前 dblclick 把它当一条线收口，压一步空撤销） */
+         墙没有手柄接住，第二下以前会起一个点、靠 dblclick 丢掉；S28g 复核第 3 轮起第二下根本不起点（真鼠标时 dblclick 不一定来） */
       try {
         await setTool('poly');
         const s0 = uS(),
@@ -23712,7 +23712,7 @@ async function runPBTest() {
             P.n === 0 &&
             !/至少/.test(P.msg) &&
             backP &&
-            stray === 1 &&
+            stray === 0 &&
             Wd.w === w0 + 1 &&
             Wd.u === u1 + 1 &&
             Wd.n === 0 &&
@@ -35646,6 +35646,325 @@ async function runPBTest() {
             d0 +
             '→' +
             redoRing.length
+        );
+      });
+
+      /* ===== 第 85 节 · S28g 复核第 3 轮（代码审查 R3-01 / 02 · 真实点击 R3-01 · 对抗审查 ADV3-01–03）：沿用第 83 / 84 节的户型和助手 ===== */
+      const corner85 = async (id, end, dx, dy) => {
+        wallEdit.sel = { kind: 'w', id };
+        drawWallEdit();
+        updateWallBarFromSel();
+        const h = document.querySelector('.wEnd[data-end="' + end + '"]').getBoundingClientRect(),
+          x = h.x + h.width / 2,
+          y = h.y + h.height / 2,
+          k = pxPerFtNow();
+        fire('pointerdown', x, y);
+        await tick();
+        fire('pointermove', x + dx * k, y + dy * k);
+        await tick();
+        await tick();
+        fire('pointerup', x + dx * k, y + dy * k);
+        await tick();
+      };
+      /* 每间房的轮廓 = 它的标注点所在的那一块（不只是「某一块面积相同」） */
+      const own85 = () => {
+        const R = roomRegionsAll();
+        return effRooms().every((r) => {
+          const q = R.filter((z) => ptInPoly(r.pos, z.poly)).sort((a, b) => a.area - b.area)[0];
+          return !!q && Math.abs(q.area * 0.092903 - m83(r)) < 0.03;
+        });
+      };
+      /* 85.1 墙角斜着拖（一边多出一条、一边少掉一条）：每间房都跟到自己那一块；一步撤销逐位回去；以前存错的轮廓下次改墙自己纠正 */
+      await sec83('pb-s28g-r3-corner-diagonal', async (nm) => {
+        const out = [];
+        for (const [w, cuts, moves] of [
+          [
+            18,
+            [
+              [
+                [6, 0],
+                [6, 12],
+              ],
+              [
+                [6, 7],
+                [18, 7],
+              ],
+            ],
+            [
+              [1, 1, 0],
+              [2, 2, 0],
+              [-2, -2, 0],
+            ],
+          ],
+          [
+            16,
+            [
+              [
+                [8, 0],
+                [8, 12],
+              ],
+            ],
+            [
+              [2, -3, 1],
+              [-2, 2, 1],
+            ],
+          ],
+          [10, [], [[3, -4, 1]]],
+        ]) {
+          await wipe83();
+          const ids = await box83(w, 12);
+          for (const c of cuts) await chain84(c);
+          for (const [dx, dy, end] of moves) {
+            const snap = JSON.stringify([DOC.walls, DOC.rooms]),
+              a0 = st84().join();
+            await corner85(ids[1], end, dx, dy);
+            const ok = own85() && effRooms().length === cuts.length + 1 && st84().join() !== a0;
+            if (w === 10) {
+              /* 旧版本存下来的错轮廓：面积停在拖之前的 */
+              const good = st84().join();
+              DOC.rooms[0].poly = JSON.parse(snap)[1][0].poly;
+              _roomFitKey = '';
+              geoChanged();
+              out.push(['heal', st84().join() === good]);
+            }
+            out.push([w + ':' + dx + ',' + dy, ok]);
+            undoStep();
+            await tick();
+            if (w !== 10) out.push(['undo', JSON.stringify([DOC.walls, DOC.rooms]) === snap]);
+          }
+        }
+        T(nm, out.length === 12 && out.every((o) => o[1]), JSON.stringify(out));
+      });
+
+      /* 85.2 隔墙的缺口合上（拖端点 / 改长度）= 一块分成两块，另一半自动成房间、同一步撤销；没有房间的那块跟着挪墙变形仍不复活 */
+      await sec83('pb-s28g-r3-close-partition-gap', async (nm) => {
+        const out = [];
+        for (const how of ['drag', 'len']) {
+          await wipe83();
+          await box83(16, 12);
+          await chain84([
+            [6, 0],
+            [6, 9],
+          ]);
+          const w = effWalls().find((s) => Math.abs(s.x1 - X - 6) < 0.05 && Math.abs(s.x2 - X - 6) < 0.05)._id,
+            n0 = effRooms().length;
+          undoRing.length = 0;
+          if (how === 'drag') await corner85(w, 1, 0, 3);
+          else await len83Set(w, 12 * 30.48, 0);
+          const n1 = effRooms().length,
+            m = msg83(),
+            k = applyScheme('nordic', 'all', 'fill', true).rooms,
+            ok = own85(),
+            du = undoRing.length;
+          undoStep();
+          await tick();
+          out.push([how, n0, n1, k, du, effRooms().length, ok && /围出了 ?「房间 2」/.test(m)]);
+        }
+        await wipe83();
+        await box83(16, 12);
+        await chain84([
+          [6, 0],
+          [6, 12],
+        ]);
+        DOC.rooms.pop();
+        geoChanged();
+        await drag83(X + 6, Y + 5, 2, 0);
+        const back = effRooms().length;
+        T(
+          nm,
+          out.every((o) => o[1] === 1 && o[2] === 2 && o[3] === 2 && o[4] === 1 && o[5] === 1 && o[6]) && back === 1,
+          JSON.stringify(out) + ' · 删掉的那间挪隔墙后房间数 ' + back + '（要 1）'
+        );
+      });
+
+      /* 85.3 设过地面 / 单面墙的房间加一道隔墙：隔出来的那间照原来的，单面墙两半都在；提示行说了；一步撤销逐位回去 */
+      await sec83('pb-s28g-r3-split-keeps-finish', async (nm) => {
+        await box83(16, 12);
+        const r0 = effRooms()[0],
+          edge = (r, test) => {
+            for (let i = 0; i < r.poly.length; i++) {
+              const a = r.poly[i],
+                b = r.poly[(i + 1) % r.poly.length];
+              if (test(a, b)) return [a, b];
+            }
+            return null;
+          },
+          low = (a, b) => Math.abs(a[1] - b[1]) < 0.01 && a[1] > Y + 6,
+          rt = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && a[0] > X + 12;
+        r0.floor = { mat: 'oakHerring' };
+        r0.wallColor = '#dddddd';
+        setFace(r0, ...edge(r0, low), { wall: { color: '#4f604f' } });
+        setFace(r0, ...edge(r0, rt), { wall: { color: '#803020' } });
+        const snap = JSON.stringify([DOC.walls, DOC.rooms]);
+        await chain84([
+          [8, 0],
+          [8, 12],
+        ]);
+        const drops = typeof _faceDrops === 'undefined' ? 0 : _faceDrops.length;
+        const rs = effRooms(),
+          lowC = rs.map((r) => ((faceOf(r, ...edge(r, low)) || {}).wall || {}).color),
+          R = rs.find((r) => edge(r, rt)),
+          L = rs.find((r) => r !== R),
+          rtC = ((faceOf(R, ...edge(R, rt)) || {}).wall || {}).color,
+          fl = rs.map((r) => (r.floor || {}).mat + '/' + r.wallColor),
+          nf = rs.map((r) => (r.faces || []).length),
+          m = effRooms().length === 2 && L.faces.length === 1 && R.faces.length === 2;
+        undoStep();
+        await tick();
+        T(
+          nm,
+          m &&
+            lowC.every((c) => c === '#4f604f') &&
+            rtC === '#803020' &&
+            fl.every((f) => f === 'oakHerring/#dddddd') &&
+            drops === 0 &&
+            JSON.stringify([DOC.walls, DOC.rooms]) === snap,
+          '地面 / 墙色 ' +
+            fl.join(' · ') +
+            ' · 底墙 ' +
+            lowC.join(' / ') +
+            ' · 右墙 ' +
+            rtC +
+            ' · 单面墙条数 ' +
+            nf.join(' / ') +
+            ' · 误报丢失 ' +
+            drops
+        );
+      });
+
+      /* 85.3b 一笔 U 形把一间隔成三间：两间新房各有一份装修（以前共用同一个对象 —— 改一间的铺贴方向另一间跟着转，先建的那间丢了侧墙颜色） */
+      await sec83('pb-s28g-r4-split-three-own-finish', async (nm) => {
+        await box83(16, 12);
+        const r0 = effRooms()[0],
+          sides = (r) => {
+            const o = [];
+            for (let i = 0; i < r.poly.length; i++) {
+              const a = r.poly[i],
+                b = r.poly[(i + 1) % r.poly.length];
+              if (Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) > 1) o.push([a, b]);
+            }
+            return o.sort((p, q) => p[0][0] - q[0][0]);
+          };
+        r0.floor = { mat: 'oakSmoke' };
+        const [lf, rt] = sides(r0);
+        setFace(r0, ...lf, { wall: { color: '#111111' } });
+        setFace(r0, ...rt, { wall: { color: '#333333' } });
+        await chain84([
+          [0, 4],
+          [16, 4],
+          [16, 8],
+          [0, 8],
+        ]);
+        const rs = effRooms(),
+          cols = rs.map((r) =>
+            sides(r)
+              .map((e) => ((faceOf(r, ...e) || {}).wall || {}).color || '无')
+              .join('/')
+          );
+        rs[rs.length - 1].floor.angle = 90;
+        const ang = rs.map((r) => (r.floor || {}).angle || 0);
+        T(
+          nm,
+          rs.length === 3 && cols.every((c) => c === '#111111/#333333') && ang.join() === '0,0,90',
+          rs.length + ' 间 · 左 / 右墙 ' + cols.join(' · ') + ' · 只转最后一间的铺贴方向 → ' + ang
+        );
+      });
+
+      /* 85.4 侧墙单独设色，两次把房间拉到两倍多长：颜色还在、端点就是那面墙现在的两头；墙中间顶一小截隔断，两边都还是这个颜色 */
+      await sec83('pb-s28g-r3-face-follows-stretch', async (nm) => {
+        await box83(12, 5);
+        const right = () => {
+          const r = effRooms()[0],
+            o = [];
+          for (let i = 0; i < r.poly.length; i++) {
+            const a = r.poly[i],
+              b = r.poly[(i + 1) % r.poly.length];
+            if (Math.abs(a[0] - b[0]) < 0.01 && a[0] > X + 11 && Math.abs(a[1] - b[1]) > 1) o.push([a, b]);
+          }
+          return o;
+        };
+        setFace(effRooms()[0], ...right()[0], { wall: { color: '#4f604f' } });
+        await drag83(X + 4, Y + 5, 0, 3);
+        await drag83(X + 4, Y + 8, 0, 3.5);
+        const e = right()[0],
+          f = faceOf(effRooms()[0], ...e),
+          fit =
+            !!f &&
+            Math.abs(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) - Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1])) <
+              0.01;
+        await chain84([
+          [12, 6],
+          [9, 6],
+        ]);
+        const two = right().map((q) => (faceOf(effRooms()[0], ...q) || {}).wall);
+        T(
+          nm,
+          !!f && f.wall.color === '#4f604f' && fit && two.length === 2 && two.every((w) => w && w.color === '#4f604f'),
+          '拉长后 ' + JSON.stringify(f) + ' 端点对齐=' + fit + ' · 顶隔断后 ' + JSON.stringify(two)
+        );
+      });
+
+      /* 85.4b 墙角往外拖 3 ft、往上 4 ft（底墙、右墙都拉斜）：两面墙的单独设置都还在那两面墙上，不丢、不报「找不到」 */
+      await sec83('pb-s28g-r3-face-follows-slant', async (nm) => {
+        const ids = await box83(16, 12),
+          r = effRooms()[0],
+          E = () => effRooms()[0].poly.map((p, i, P) => [p, P[(i + 1) % P.length]]);
+        const low = E().find(([a, b]) => Math.abs(a[1] - b[1]) < 0.01 && a[1] > Y + 6),
+          rt = E().find(([a, b]) => Math.abs(a[0] - b[0]) < 0.01 && a[0] > X + 12);
+        setFace(r, ...low, { wall: { color: '#4f604f' } });
+        setFace(r, ...rt, { wall: { color: '#803020' } });
+        await corner85(ids[1], 1, 3, -4);
+        const got = E().map(([a, b]) => {
+          const f = faceOf(effRooms()[0], a, b),
+            slope =
+              Math.abs(a[0] - b[0]) < 0.01 || Math.abs(a[1] - b[1]) < 0.01
+                ? '正'
+                : Math.abs(a[0] - b[0]) > 8
+                  ? '斜底'
+                  : '斜右';
+          return slope + (f ? f.wall.color : '-');
+        });
+        T(
+          nm,
+          effRooms()[0].faces.length === 2 && got.slice().sort().join() === '斜右#803020,斜底#4f604f,正-,正-',
+          got.join(' · ')
+        );
+      });
+
+      /* 85.5 双击收尾：画房间的对角（点出来的 / 键入的）、画墙点回起点 —— 第二下不留起点，接着在屋里点一下不多出墙 */
+      await sec83('pb-s28g-r3-dblclick-second-corner', async (nm) => {
+        const out = [];
+        for (const how of ['rect', 'typed', 'wall']) {
+          await wipe83();
+          await setTool(how === 'wall' ? 'wall' : 'rect');
+          await tap(X + 1, Y + 1);
+          await hover83(X + 10, Y + 9);
+          if (how === 'typed') {
+            for (const k of ['3', '0', '0']) key(k);
+            key('Tab');
+            for (const k of ['2', '4', '0']) key(k);
+          }
+          if (how === 'wall')
+            for (const p of [
+              [10, 1],
+              [10, 9],
+              [1, 9],
+            ])
+              await tap(X + p[0], Y + p[1]);
+          const at = how === 'wall' ? [1, 1] : [10, 9];
+          await tap(X + at[0], Y + at[1]);
+          await tap(X + at[0], Y + at[1]);
+          const left = wallEdit.drawPts.length,
+            n1 = effWalls().length;
+          await tap(X + 5, Y + 5);
+          out.push([how, n1, left, effWalls().length, effRooms().length, wallEdit.drawPts.length]);
+          key('Escape');
+          await tick();
+        }
+        T(
+          nm,
+          out.every((o) => o[1] === 4 && o[2] === 0 && o[3] === 4 && o[4] === 1 && o[5] === 1),
+          '[怎么画, 墙, 双击后留下的点, 再点一下的墙, 房间, 新的起点] ' + JSON.stringify(out)
         );
       });
 

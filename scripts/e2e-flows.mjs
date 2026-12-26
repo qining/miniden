@@ -7287,7 +7287,7 @@ export const FLOWS = [
   {
     name: 's28g-rooms-auto',
     title:
-      'S28g · S29-11 墙围合即成房间 + S28-33 键入长度（真实键鼠）：空白户型真鼠标点 16×12 ft 四个角再点回起点 = 收口 → 自动成「房间 1」且面积 = 净宽 × 净深 → 两点 + 真回车画一道隔墙 → 「房间 1 / 房间 2」、applyScheme(nordic).rooms=2 → 真 ⌘Z 一步墙和房间一起消失、真 ⌘⇧Z 回来 → 画墙时真打 4 0 0 回车 = 沿光标方向落下 400cm；真按 3 不切视图、真 Esc 只清数字',
+      'S28g · S29-11 墙围合即成房间 + S28-33 键入长度（真实键鼠）：空白户型真鼠标点 16×12 ft 四个角再点回起点 = 收口 → 自动成「房间 1」且面积 = 净宽 × 净深 → 两点 + 真回车画一道隔墙 → 「房间 1 / 房间 2」、applyScheme(nordic).rooms=2 → 真 ⌘Z 一步墙和房间一起消失、真 ⌘⇧Z 回来 → 画墙时真打 4 0 0 回车 = 沿光标方向落下 400cm；真按 3 不切视图、真 Esc 只清数字；画房间的对角真双击不留起点',
     run: async (t) => {
       await t.step('新建空白户型 → 改户型 → 画墙');
       await ensureProTools(t);
@@ -7463,6 +7463,30 @@ export const FLOWS = [
           e2.a.every((a) => e2.g.some((g) => Math.abs(g - a) < 0.05)) &&
           e2.a[0] > each + 0.5,
         `双击：墙 +${dbl[0] - n0} 段 ${dbl[1].toFixed(1)} cm · 改 430：${e1.a.join(' / ')} m² → ⌘Z 再改一次：${e2.a.join(' / ')} m²`
+      );
+
+      await t.step('复核第 3 轮：画房间，对角真双击 → 不留起点；接着在屋里真点一下 = 新的第一个角，不多出墙');
+      await t.eval(`document.activeElement && document.activeElement.blur()`);
+      await t.click('#wtoolSeg button[data-t="rect"]');
+      await t.waitFor(`wallEdit.tool==='rect'`, 5000, 'tool=rect');
+      const w0 = (await t.eval(st)).w;
+      await t.click(await t.planPoint(X + 1.5, Y + 2));
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '第一个角');
+      const q2 = await t.planPoint(X + 6, Y + 7);
+      await t.mouse('mouseMoved', q2.x, q2.y);
+      for (const cc of [1, 2]) {
+        await t.mouse('mousePressed', q2.x, q2.y, { button: 'left', buttons: 1, clickCount: cc });
+        await t.mouse('mouseReleased', q2.x, q2.y, { button: 'left', buttons: 0, clickCount: cc });
+      }
+      await t.waitFor(`effWalls().filter(s=>s._src==='u').length===${w0 + 4}`, 5000, '四面墙');
+      const r1 = await t.eval(st);
+      await t.click(await t.planPoint(X + 3.5, Y + 4));
+      const r2 = await t.eval(st);
+      await t.key('Escape', 'Escape', 27);
+      t.assert(
+        's28g-rect-dblclick-no-leftover',
+        r1.n === 0 && r1.r.length === 3 && r2.w === w0 + 4 && r2.n === 1 && r2.r.length === 3,
+        `双击后留下 ${r1.n} 个点、房间 ${r1.r.length} 间 · 再点一下：墙 ${r2.w - w0}（要 4）、起点 ${r2.n} 个、房间 ${r2.r.length} 间`
       );
     },
   },
