@@ -3511,7 +3511,9 @@ function planSnapshot(){
   return s;
 }
 // S10/S11b：标题、原户型照片、层高跟随文档（导入后重新应用）
+var _fpSpotPlan=null;
 function applyPlanChrome(){
+  if(_fpSpotPlan!==PLAN_ID){ _fpSpotPlan=PLAN_ID; try{ if(three){ three.fpPos=null; three.fpDir=null; } }catch(e){} }   /* 换了户型：上次在室内站的那一点属于另一份图（启动早期 three 还没声明，try 住） */
   const d = currentDoc();
   const _ts=document.getElementById('titleSub');
   if(_ts){ const _s='迷你窝 · '+(planOf('roomSummary')||d.name||PLAN.name)+' · v3.9'; _ts.textContent=_s; document.title='MiniDen · '+_s; }
@@ -10249,7 +10251,7 @@ function switchLevel(id, quiet){
   if(typeof measDropForGeometry==='function') measDropForGeometry();
   saveGeo();
   build2D(); if(wallEdit.on){ drawWallEdit(); updateWallBarFromSel(); } levelBarUI();   // S28-60：摆家具时刷新工具条会把编辑提示写进 #wMsg，和 #hint 叠在左下角
-  shiftCamElev(dElev);
+  shiftCamElev(dElev); fpForgetSpot();
   /* 3D 不重建：静态场景本来就是「每层一组」建好的，切层只换了哪一层在文档顶层（内容的并集没变）——
      只改显隐（娃娃屋 = 当前层及以下）+ 家具同步（选中态清掉了）。大房子切层不再卡一下。 */
   if(three && is3D()){ applyLevelVisibility(); sync3D(); }
@@ -12449,6 +12451,46 @@ function fpLookOut(fx,fz){
 /* S28-06：「沿用历史取景」只给带校准底图的内置户型（个人入口：黄金图与 calib 都以它为基线）；
    示例 / 空白 / 导入的户型一律按户型本身取景（2D 首帧铺满、俯瞰按包围盒、室内站在离墙最远处沿最长视线看出去） */
 function legacyFraming(){ return CALIB || (!docImported() && !!CAL().img); }
+/* 第一次进室内站在哪间：摆了沙发的 > 名字像客厅的 > 厨房餐厅 > 卧室；车库 / 机房 / 储物 / 衣帽间 / 卫浴 / 阳台垫底（只有这种房间才去）。
+   按家具和名字判，中英文都认；谁都没有轮廓 = null */
+const FP_SERVICE=/车库|机房|设备|储|杂物|衣帽|衣柜|洗衣|卫|浴|厕|阳台|露台|走廊|过道|garage|carport|mech|utility|storage|closet|w\.?i\.?c|pantry|laundry|linen|w\/d|a\/c|bath|powder|toilet|\bwc\b|balcony|deck|patio|hall\b|entry|below/i,
+  FP_LIVING=/客厅|起居|家庭厅|多功能|living|great|family|lounge|studio/i, FP_DINING=/厨|餐|kitchen|dining/i, FP_BED=/卧|bed|suite|nursery|儿童房/i;
+function fpFloorItems(){ return state.items.filter(onCurLevel).map(it=>({it, sp:itemSpec(it)})).filter(o=>o.sp && !isBuiltIn(o.sp) && !(o.it.z>2)); }
+function fpHomeRoom(){
+  const items=fpFloorItems(); let best=null, bs=-1e9;
+  for(const r of effRooms()){ if(!r.poly || r.poly.length<3) continue;
+    const a=Math.abs(roomArea(r)), n=r.label||''; if(a<30) continue;
+    const mine=items.filter(o=>roomAtPt([o.it.x,o.it.y])===r), sofa=mine.some(o=>/^沙发/.test(o.sp.cat||'') && o.sp.w>=140);
+    const sc=(FP_SERVICE.test(n) ? -100 : 0) + (FP_LIVING.test(n) ? 40 : FP_DINING.test(n) ? 25 : FP_BED.test(n) ? 10 : 5) + (sofa ? 50 : 0) + Math.min(mine.length,6)*2 + Math.min(a,500)/20;
+    if(sc>bs){ bs=sc; best=r; } }
+  return best;
+}
+/* 摆了家具的房子：第一眼要看得见家具，而不是贴着墙或背对客厅。在那间房里挑「站得下、面前最有东西看」的一点和朝向
+   （看得见的家具按大小与远近计分，窗加一点分，脸前 6ft 内有墙扣分）；没摆家具 / 没有房间 = null，照旧站在离墙最远处看最长的视线 */
+function fpHomeView(){
+  if(legacyFraming()) return null;
+  const r=fpHomeRoom(), items=fpFloorItems(); if(!r || !items.some(o=>roomAtPt([o.it.x,o.it.y])===r)) return null;
+  const walls=effWalls(), solid=walls.filter(s=>s.t==='w'||s.t==='i'), wins=walls.filter(s=>s.t==='g').map(s=>[(s.x1+s.x2)/2,(s.y1+s.y2)/2]);
+  const hit=(ax,ay,bx,by)=>{ let t0=1; for(const s of solid){ const ex=s.x2-s.x1, ey=s.y2-s.y1, dx=bx-ax, dy=by-ay, det=-dx*ey+ex*dy; if(Math.abs(det)<1e-9) continue;
+      const A=s.x1-ax, B=s.y1-ay, t=(-A*ey+ex*B)/det, u=(dx*B-A*dy)/det; if(t>0 && t<t0 && u>=0 && u<=1) t0=t; } return t0; };
+  const obs=items.filter(o=>o.sp.h>35).map(o=>({x:o.it.x, y:o.it.y, hw:cmFt(o.sp.w)/2, hd:cmFt(o.sp.d)/2, c:Math.cos((o.it.rot||0)*Math.PI/180), s:Math.sin((o.it.rot||0)*Math.PI/180)}));
+  const near=(x,y)=>{ let m=9; for(const b of obs){ const u=Math.abs((x-b.x)*b.c+(y-b.y)*b.s)-b.hw, v=Math.abs(-(x-b.x)*b.s+(y-b.y)*b.c)-b.hd; m=Math.min(m, Math.hypot(Math.max(u,0),Math.max(v,0))); }
+    for(const s of walls){ if(s.t==='d'||s.t==='o'||s.x1==null) continue; const dx=s.x2-s.x1, dy=s.y2-s.y1, L=dx*dx+dy*dy||1e-9, t=Math.max(0,Math.min(1,((x-s.x1)*dx+(y-s.y1)*dy)/L)); m=Math.min(m, Math.hypot(x-s.x1-dx*t, y-s.y1-dy*t)-0.3); } return m; };
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const q of r.poly){ x0=Math.min(x0,q[0]); y0=Math.min(y0,q[1]); x1=Math.max(x1,q[0]); y1=Math.max(y1,q[1]); }
+  const N=18; let best=null, bs=-1e9;
+  for(let i=1;i<N;i++) for(let j=1;j<N;j++){ const x=x0+(x1-x0)*i/N, y=y0+(y1-y0)*j/N;
+    if(!insideFloorPt(x,y) || roomAtPt([x,y])!==r || near(x,y)<1) continue;
+    const see=[]; for(const o of items){ const dx=o.it.x-x, dy=o.it.y-y, d=Math.hypot(dx,dy); if(d<3.5 || d>30 || hit(x,y,o.it.x,o.it.y)<0.97) continue;
+      see.push([Math.atan2(dx,dy), Math.sqrt(cmFt(o.sp.w)*cmFt(o.sp.d))*(/^沙发|^床/.test(o.sp.cat||'') ? 1.5 : 1)*Math.min(1, 10/d)]); }
+    for(const w of wins){ const d=Math.hypot(w[0]-x,w[1]-y); if(d>3 && d<30 && hit(x,y,w[0],w[1])>=0.95) see.push([Math.atan2(w[0]-x,w[1]-y), 1.2]); }
+    for(let k=0;k<24;k++){ const a=k/24*Math.PI*2, f=hit(x,y,x+Math.sin(a)*30,y+Math.cos(a)*30)*30;
+      let sc=Math.min(f,24)*0.12-(f<6 ? 4 : 0);
+      for(const [b,w] of see){ const e=Math.abs(((b-a+Math.PI*3)%(Math.PI*2))-Math.PI); if(e<0.62) sc+=w*(1-e*0.6); }
+      if(sc>bs+1e-9){ bs=sc; best={x, z:y, dir:new THREE.Vector3(Math.sin(a),0,Math.cos(a))}; } } }
+  return best;
+}
+/* 换了楼层：下次进室内按新的一层重新挑站位（人正在室内时换楼层 = 上下楼，留在原地） */
+function fpForgetSpot(){ if(three && three.camMode!=='fp'){ three.fpPos=null; three.fpDir=null; } }
 function fpHomePos(){
   if(legacyFraming()) return null;                 // 带校准底图的内置户型沿用历史锚点
   const fp = floorPts() || [];
@@ -12456,7 +12498,9 @@ function fpHomePos(){
   let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
   for(const q of fp){ if(q[0]<bx0)bx0=q[0]; if(q[1]<by0)by0=q[1]; if(q[0]>bx1)bx1=q[0]; if(q[1]>by1)by1=q[1]; }
   if(bx1-bx0<1 || by1-by0<1) return null;
-  const inside=(x,y)=>{ let ins=false;
+  /* 住户场景（独栋 / 联排）：离墙最远的那一点常常是车库正中。先挑「最像客厅」的那间，只在它里面找；没有识别出房间的户型照旧找整层 */
+  const hr=fpHomeRoom(); if(hr){ bx0=by0=1e9; bx1=by1=-1e9; for(const q of hr.poly){ bx0=Math.min(bx0,q[0]); by0=Math.min(by0,q[1]); bx1=Math.max(bx1,q[0]); by1=Math.max(by1,q[1]); } }
+  const inside=(x,y)=>{ let ins=false; if(hr && roomAtPt([x,y])!==hr) return false;
     for(let i=0,j=fp.length-1;i<fp.length;j=i++){
       const xi=fp[i][0],yi=fp[i][1],xj=fp[j][0],yj=fp[j][1];
       if((yi>y)!==(yj>y) && x<(xj-xi)*(y-yi)/(yj-yi)+xi) ins=!ins; }
@@ -31551,7 +31595,8 @@ function setCamMode(m){
   document.body.classList.toggle('v3dfp', inFP);   // S28-69 / S28-79：场景面板的分隔线、画布右下角的缩放按钮跟着
   const {cam, controls} = three;
   if(m==='fp'){
-    if(!three.fpPos){ const home=fpHomePos();
+    if(!three.fpPos){ const hv=fpHomeView(), home=hv ? null : fpHomePos();
+      if(hv){ three.fpPos=new THREE.Vector3(hv.x, eyeY(), hv.z); three.fpDir=hv.dir; }
       if(home){ three.fpPos=new THREE.Vector3(home[0], eyeY(), home[1]); three.fpDir=fpLookOut(home[0],home[1]); } }
     const p=(three.fpPos || new THREE.Vector3(22, eyeY(), 27)).clone();
     // S17：站在当前层的眼高 —— 记住的站位可能来自另一份户型 / 另一层（换户型不重置 fpPos：S17 之前它恒为 EYE_H，不出问题）

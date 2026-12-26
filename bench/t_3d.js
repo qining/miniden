@@ -10649,6 +10649,80 @@ async function run3DTest() {
       }
     }
 
+    /* 住户场景：带车库的房子第一次进室内，要站在摆了家具的起居那间、面对家具（以前 = 离墙最远处 = 车库正中，对着车库门） */
+    try {
+      const keepDoc = DOC,
+        keepItems = state.items;
+      const box = (x1, y1, x2, y2) => [
+        [x1, y1],
+        [x2, y1],
+        [x2, y2],
+        [x1, y2],
+      ];
+      const seg = (n, x1, y1, x2, y2) => ({
+        id: 'w' + n,
+        kind: 'wall',
+        geom: { t: 'seg', x1, y1, x2, y2 },
+        thick: 0.4,
+        src: 'user',
+      });
+      for (const [garage, living] of [
+        ['2-car garage', 'Living'],
+        ['车库', '客厅'],
+      ]) {
+        const d = SCHEMA.Project.blankDoc('home view');
+        d.imported = true;
+        d.plan = {};
+        d.walls = [
+          seg('01', 0, 0, 42, 0),
+          seg('02', 42, 0, 42, 26),
+          seg('03', 42, 26, 0, 26),
+          seg('04', 0, 26, 0, 0),
+          seg('05', 26, 0, 26, 26),
+          seg('06', 26, 15, 42, 15),
+        ];
+        d.rooms = [
+          { id: 'r01', label: garage, pos: [13, 13], poly: box(0.2, 0.2, 25.8, 25.8), src: 'user' },
+          { id: 'r02', label: living, pos: [34, 8], poly: box(26.2, 0.2, 41.8, 14.8), src: 'user' },
+          { id: 'r03', label: 'Bedroom', pos: [34, 20], poly: box(26.2, 15.2, 41.8, 25.8), src: 'user' },
+        ];
+        DOC = d;
+        state.items = [];
+        geoChanged();
+        const empty = fpHomePos();
+        T(
+          'scene-fp-home-empty-not-garage-' + living,
+          !!empty && empty[0] > 26 && fpHomeView() === null,
+          '没摆家具：站在 ' + JSON.stringify(empty)
+        );
+        state.items = [
+          { uid: 9001, ref: 'kivik3', x: 34, y: 2, rot: 0 },
+          { uid: 9002, ref: 'listerby_ct', x: 34, y: 6, rot: 0 },
+        ];
+        const v = fpHomeView();
+        const to = v && [34 - v.x, 2 - v.z],
+          cos = v ? (to[0] * v.dir.x + to[1] * v.dir.z) / Math.hypot(...to) : -1;
+        T(
+          'scene-fp-home-faces-sofa-' + living,
+          !!v && v.x > 26 && v.z < 15 && cos > Math.cos(0.6),
+          v
+            ? '站在 (' +
+                v.x.toFixed(1) +
+                ', ' +
+                v.z.toFixed(1) +
+                ')，沙发偏离视线 ' +
+                ((Math.acos(cos) * 180) / Math.PI).toFixed(0) +
+                '°'
+            : '没给出站位'
+        );
+      }
+      DOC = keepDoc;
+      state.items = keepItems;
+      geoChanged();
+    } catch (e) {
+      T('scene-fp-home', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
+    }
+
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');
   } catch (e) {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);

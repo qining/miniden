@@ -402,12 +402,18 @@ const flowOf = (story) => ({
     await t.waitFor(`state.view==='fp' && three && three.staticGroup && !geoDirty3D`, 40000, '3D 建好');
     await t.key('w', 'KeyW', 87);
     const inside = await t.evalRetry(
-      `(()=>{const c=three.cam.position;return {in:GEO_PTS.pointInPoly([c.x,c.z], floorPts()), y:+(c.y-curElev()).toFixed(2), n:three.furnGroup.children.length};})()`
+      `(()=>{const c=three.cam.position, r=roomAtPt([c.x,c.z]), f=fpForward();
+        const see=state.items.filter(i=>onCurLevel(i)&&!isBuiltIn(itemSpec(i))).filter(i=>{const dx=i.x-c.x,dz=i.y-c.z,d=Math.hypot(dx,dz);return d>2&&d<25&&(dx*f.x+dz*f.z)/d>0.8;}).length;
+        return {in:!!r || GEO_PTS.pointInPoly([c.x,c.z], floorPts()), y:+(c.y-curElev()).toFixed(2), room:r&&r.label, see};})()`
     );
     t.assert(
       'scene-' + story.id + '-inside',
-      inside.in && inside.y > 4.8 && inside.y < 5.8 && inside.n > 0,
-      JSON.stringify(inside)
+      inside.in &&
+        inside.y > 4.8 &&
+        inside.y < 5.8 &&
+        !/garage|closet|bath|hall|mech/i.test(inside.room || '') &&
+        inside.see >= 3,
+      '第一眼：' + JSON.stringify(inside)
     );
     await t.shot('inside');
     await t.key('1', 'Digit1', 49);
