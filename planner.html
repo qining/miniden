@@ -13150,18 +13150,22 @@ function init3D(){
   buildStatic3D();
   scene.add(three.furnGroup);
   const resize=()=>{
+    /* 拍效果图时画布的缓冲区就是出图尺寸：这时改尺寸 / 像素比，成品只剩左下角一小块、其余全黑（动一下窗口、在画面上点一下就中）。
+       先记着，拍完再按那时的布局来一次 */
+    if(three.photo){ three._resizePending=true; return; }
     const w=canvas.clientWidth||canvas.parentElement.clientWidth, h=canvas.clientHeight||canvas.parentElement.clientHeight;
     renderer.setSize(w,h,false); renderer.setPixelRatio(three.lowRes? Math.min(1.0,three.dpr) : three.dpr);
     cam.aspect=w/h; cam.updateProjectionMatrix(); requestRender();
   };
-  new ResizeObserver(resize).observe(canvas.parentElement); resize();
+  new ResizeObserver(resize).observe(canvas.parentElement); resize(); three.resize=resize;
   controls.addEventListener('change', requestRender);
   controls.addEventListener('change', ()=>{ if(wallCutMode==='auto') wallCutApply(); });   // S29d：自动剖切跟着相机换（带滞回，没变就不动）
   // 交互期临时降采样（静止后立刻恢复满分辨率重绘，静态画质不受影响）
   const interact=()=>{
+    if(three.photo) return;   // 拍效果图时不许动像素比（同 resize）
     if(three.lowRes!==true){ three.lowRes=true; renderer.setPixelRatio(Math.min(1.0, three.dpr)); requestRender(); }
     clearTimeout(three.hiTimer);
-    three.hiTimer=setTimeout(()=>{ three.lowRes=false;
+    three.hiTimer=setTimeout(()=>{ three.lowRes=false; if(three.photo){ three._resizePending=true; return; }   // 刚拖完就点「开始拍」
       renderer.setPixelRatio(three.dpr); requestRender();
       mirrorNearCheck(); }, 220);   // S28e 复核第 4 轮：室内走停下来（WASD / 双击走过去 / 滚轮）→ 身边的借用镜自己烘一张
   };
@@ -17876,6 +17880,7 @@ function ptRender(samples, ptOpts){
       renderer.setSize(canvas.clientWidth||canvas.width, canvas.clientHeight||canvas.height, false);
       renderer.setPixelRatio(savedPR);
       three.photo = null; bar.style.display = 'none';
+      if(three._resizePending || three.lowRes){ three._resizePending=false; clearTimeout(three.hiTimer); three.lowRes=false; three.resize(); }
       wallCutApply(); selHiVis();   // S29d：拍完照回到原来的档位 / 描边
       requestShadowUpdate(); requestRender();
       mirrorCtxCheck();   // S28e 复核 R1-03：光追打断了镜子的分批编译 / 烘焙（只记了一笔 _mirPending）→ 结束后接着排
