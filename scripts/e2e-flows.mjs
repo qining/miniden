@@ -8593,4 +8593,104 @@ export const FLOWS = [
       );
     },
   },
+  {
+    name: 's30p-furniture-tools',
+    title:
+      '用惯专业工具的人 · 摆家具：右键点一件出菜单（方向键 + 回车选「镜像」）→ 右键拖仍是平移 → Shift 加选三件点「左对齐」「垂直等距」→ 真按 M 整组镜像 → 右键空地「粘贴到这里」落在光标处',
+    run: async (t) => {
+      const rclick = async (p, dx = 0) => {
+        await t.mouse('mouseMoved', p.x, p.y);
+        await t.mouse('mousePressed', p.x, p.y, { button: 'right', buttons: 2, clickCount: 1 });
+        for (let i = 1; dx && i <= 6; i++)
+          await t.mouse('mouseMoved', p.x + (dx * i) / 6, p.y, { button: 'right', buttons: 2 });
+        await t.mouse('mouseReleased', p.x + dx, p.y, { button: 'right', buttons: 0, clickCount: 1 });
+      };
+      const c = await t.eval(
+        `(()=>{setView('2d'); const r=effRooms().filter(r=>r.pos).sort((a,b)=>(b.wd||0)*(b.dp||0)-(a.wd||0)*(a.dp||0))[0], p=r.pos;
+          state.items=[[0,-5,0],[3,0,30],[-3,6,90]].map((d,i)=>({uid:9001+i, ref:i===1?'storklinta_ns':'kivik-3', x:p[0]+d[0], y:p[1]+d[1], rot:d[2]})); uidSeq=9100; selOnly(null); drawFurniture(); save(); return p;})()`
+      );
+      await t.step('右键点一件家具');
+      const p0 = await t.planPoint(c[0], c[1] - 5);
+      await rclick(p0);
+      const m0 = await t.eval(
+        `({open:document.querySelector('#ctxMenu').getBoundingClientRect().height>60, w:[...document.querySelectorAll('#ctxMenu button')].map(b=>b.firstChild.textContent), sel:selected})`
+      );
+      await t.shot('右键菜单');
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      const foc = await t.eval(`document.activeElement.firstChild.textContent`);
+      const y0 = await t.eval(`state.items[0].y`);
+      await t.key('Enter', 'Enter', 13);
+      const m1 = await t.eval(
+        `({flip:state.items[0].flip===true, y:state.items[0].y, open:document.querySelector('#ctxMenu').style.display!=='none'})`
+      );
+      t.assert(
+        's30p-ctx-keyboard',
+        m0.open && m0.sel === 9001 && m0.w[1] === '镜像' && foc === '镜像' && m1.flip && m1.y === y0 && !m1.open,
+        JSON.stringify([m0.w, foc, m1])
+      );
+      await rclick(p0);
+      await t.key('Escape', 'Escape', 27);
+      const esc = await t.eval(`[document.querySelector('#ctxMenu').style.display, selected]`);
+      await rclick(p0);
+      const blank = await t.planPoint(c[0] - 8, c[1] + 1); // 菜单往右下展开：点它左边
+      await t.click(blank);
+      const out = await t.eval(`document.querySelector('#ctxMenu').style.display`);
+      const v0 = await t.eval(`vb.x`);
+      await rclick(p0, 90);
+      const pan = await t.eval(`[document.querySelector('#ctxMenu').style.display, vb.x]`);
+      t.assert(
+        's30p-ctx-close-and-pan',
+        esc[0] === 'none' && esc[1] === 9001 && out === 'none' && pan[0] === 'none' && Math.abs(pan[1] - v0) > 20,
+        `Esc 关、选中还在 ${esc} · 点外面 ${out} · 右键拖 = 平移 ${Math.round(pan[1] - v0)}`
+      );
+      await t.eval(`(()=>{fit2DToContent(); selOnly(null); drawFurniture();})()`);
+
+      await t.step('加选三件 → 左对齐 → 垂直等距');
+      for (const [i, dx, dy] of [
+        [0, 0, -5],
+        [1, 3, 0],
+        [2, -3, 6],
+      ]) {
+        const q = await t.planPoint(c[0] + dx, c[1] + dy);
+        if (i) await t.key('Shift', 'ShiftLeft', 16);
+        await t.mouse('mousePressed', q.x, q.y, { button: 'left', buttons: 1, clickCount: 1, modifiers: i ? 8 : 0 });
+        await t.mouse('mouseReleased', q.x, q.y, { button: 'left', buttons: 0, clickCount: 1, modifiers: i ? 8 : 0 });
+      }
+      await t.click('#pgAlign button[data-al="l"]');
+      await t.click('#pgAlign button[data-al="dy"]');
+      const al = await t.eval(
+        `(()=>{const B=selItems().map(itemBox).sort((a,b)=>a.y0-b.y0); return {n:B.length, l:Math.max(...B.map(b=>b.x0))-Math.min(...B.map(b=>b.x0)), g:B.slice(1).map((b,i)=>b.y0-B[i].y1)};})()`
+      );
+      await t.shot('对齐之后');
+      t.assert(
+        's30p-align-real-clicks',
+        al.n === 3 && al.l < 0.005 && Math.abs(al.g[0] - al.g[1]) < 0.005,
+        JSON.stringify(al)
+      );
+      const f0 = await t.eval(`JSON.stringify(state.items.map(i=>!!i.flip))`);
+      await t.key('m', 'KeyM', 77);
+      const f1 = await t.eval(`JSON.stringify(state.items.map(i=>!!i.flip))`);
+      await t.key('c', 'KeyC', 67, 4);
+      const spot = [c[0] + 5, c[1] - 6];
+      await t.eval(`(()=>{selOnly(null); drawFurniture();})()`);
+      await rclick(await t.planPoint(...spot));
+      await t.eval(`[...document.querySelectorAll('#ctxMenu button')].forEach((b,i)=>b.id='cx'+i)`);
+      await t.click('#cx0');
+      const pasted = await t.eval(
+        `(()=>{const g=selItems(), X=g.map(i=>i.x), Y=g.map(i=>i.y); return {n:g.length, x:(Math.min(...X)+Math.max(...X))/2, y:(Math.min(...Y)+Math.max(...Y))/2};})()`
+      );
+      await t.reload();
+      const kept = await t.eval(`state.items.filter(i=>i.flip===true).length`);
+      t.assert(
+        's30p-flip-key-paste-here',
+        f0 === '[true,false,false]' &&
+          f1 === '[false,true,true]' &&
+          pasted.n === 3 &&
+          Math.hypot(pasted.x - spot[0], pasted.y - spot[1]) < 0.15 &&
+          kept === 4,
+        `M：${f0} → ${f1} · 粘贴 ${JSON.stringify(pasted)} 点在 ${spot.map((v) => v.toFixed(2))} · 刷新后还有 ${kept} 件是镜像的`
+      );
+    },
+  },
 ];

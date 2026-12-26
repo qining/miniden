@@ -86,6 +86,7 @@
     border-radius:var(--r-2); box-shadow:var(--shadow-pop); font-size:var(--fs-2); color:var(--text);}
   .menu .mi{display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; border:none; border-radius:6px; background:none;
     color:var(--text); text-align:left; cursor:pointer; white-space:nowrap; font-size:var(--fs-2);}
+  #ctxMenu{min-width:196px; outline:none;} #ctxMenu hr{border:none; border-top:1px solid var(--line); margin:5px 6px;} #ctxMenu .mh{padding:4px 10px 6px; color:var(--muted); font-size:var(--fs-1); max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;} #ctxMenu .mi:focus{background:var(--panel2); outline:none;}
   .menu .mi:hover, .menu .mi:focus-visible{background:var(--panel2);}
   .menu .mi small{margin-left:auto; padding-left:14px; color:var(--muted); font-size:11px;}
   .menu .mi.sub{padding-left:24px; color:var(--muted); font-size:var(--fs-1);}
@@ -928,6 +929,7 @@
   <div class="setRow"><select id="packSel" title="已加载的目录扩展包"></select><button class="btn" id="btnPackRemove" title="移除选中的目录扩展包（两步确认）：包里的条目从目录里消失，已摆好的家具会留下但不再显示/计价">移除</button></div>
 </div>
 <!-- F3：? 帮助 -->
+<div id="ctxMenu" class="menu" style="display:none" role="menu" tabindex="-1" aria-label="右键菜单"></div>
 <div id="helpPanel" class="menu" style="display:none" role="menu">
   <button class="mi" id="miFirstRun">快速上手（重新打开引导）</button>
   <button class="mi" id="miKeys">键盘与鼠标<small>?</small></button>
@@ -6333,7 +6335,8 @@ function svgPoint(ev){
 }
 svg.addEventListener('pointerdown', ev=>{
   if(ev.button===1 || ev.button===2){   // S23：右键 / 中键拖 = 平移，任何模式都一样（以前摆家具时右键弹菜单；移动这一层 / 底图时平移不动还留下一个不清掉的拖动）
-    drag={mode:'pan', px:ev.clientX, py:ev.clientY, vx:vb.x, vy:vb.y, k:1/svg.getScreenCTM().a};
+    drag={mode:'pan', px:ev.clientX, py:ev.clientY, vx:vb.x, vy:vb.y, k:1/svg.getScreenCTM().a,
+          rc: ev.button===2 && !drag ? {t:ev.target, far:0} : null};   // 右键原地点一下（没拖开）= 出菜单，松手时看 far
     svg.setPointerCapture(ev.pointerId); ev.preventDefault(); return;
   }
   if(lvMove && ev.button===0){ lvMove.drag={last:svgPoint(ev), cX:ev.clientX, cY:ev.clientY, moved:false}; svg.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }   // S17b
@@ -6389,6 +6392,7 @@ function drawMarquee(d){
 }
 svg.addEventListener('pointermove', ev=>{
   if(drag && drag.mode==='pan'){   // 平移排在所有模式之前（移动这一层 / 底图 / 量尺寸 / 编辑墙体里右键拖都在这里）
+    if(drag.rc) drag.rc.far=Math.max(drag.rc.far, Math.hypot(ev.clientX-drag.px, ev.clientY-drag.py));
     vb.x = drag.vx - (ev.clientX-drag.px)*drag.k;
     vb.y = drag.vy - (ev.clientY-drag.py)*drag.k;
     svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
@@ -6448,7 +6452,9 @@ svg.addEventListener('pointerup', ev=>{
   if(drag && drag.mode==='pan'){   // 平移松手一定清掉
     // UX X21（§2.7.12）：摆家具里什么都没选时点一下空地板（没拖开）= 检视面板出这个房间的摘要卡（不进装修）
     const tp=drag.tapRoom, tapped = tp && Math.hypot(ev.clientX-drag.px, ev.clientY-drag.py) < 5;
-    drag=null; if(tapped){ roomSummaryAt(tp[0], tp[1]); } return; }   // （以前移动这一层 / 底图模式先 return，留下一个跟着鼠标漂的拖动）（以前移动这一层 / 底图模式先 return，留下一个跟着鼠标漂的拖动）
+    const rc=drag.rc, rcTap=rc && Math.max(rc.far, Math.hypot(ev.clientX-drag.px, ev.clientY-drag.py))<5;
+    if(rcTap){ vb.x=drag.vx; vb.y=drag.vy; svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }   // 手抖的那一两个像素不算平移
+    drag=null; if(rcTap) ctxOpen2D(ev, rc.t); else if(tapped){ roomSummaryAt(tp[0], tp[1]); } return; }   // （以前移动这一层 / 底图模式先 return，留下一个跟着鼠标漂的拖动）（以前移动这一层 / 底图模式先 return，留下一个跟着鼠标漂的拖动）
   if(lvMove){ lvMove.drag=null; return; }   // S17b
   if(imgMove){ imgMoveUp(ev); return; }
   if(wallEdit.on && wallEditUp(ev)) return;
@@ -6586,6 +6592,112 @@ function closeMenus(){
   for(const h of document.querySelectorAll('.menuUp')) h.classList.remove('menuUp');
   openMenuId=null; proToolsOpen=false;
 }
+/* ---------- 右键菜单（平面图 / 3D 俯瞰：右键原地点一下；拖动照旧是平移） ----------
+   每一项都是已有的动作（点面板上的那个按钮 / 调同一个函数），用不了的不列。菜单先把点中的东西选中，和左键点它一样。
+   键盘：↑ ↓ Home End 选、回车执行、Esc 关；点外面 / 滚轮 / 换窗口大小 = 关 */
+let ctxM=null;   // {back: 打开之前焦点在哪}
+function ctxClose(refocus){
+  if(!ctxM) return; const b=ctxM.back; ctxM=null; const m=$('#ctxMenu'); m.style.display='none'; m.textContent='';
+  if(refocus && b && b.isConnected && b!==document.body) b.focus({preventScroll:true}); else if(document.activeElement) document.activeElement.blur();
+}
+/* items：[标题] 字符串 = 小标题、null = 分隔线、[字, 动作, 快捷键, danger] */
+function ctxShow(x, y, title, items){
+  const list=items.filter((q,i,a)=>q!==false && q!==undefined).filter((q,i,a)=>q || (i>0 && i<a.length-1 && a[i-1])); if(!list.some(Boolean)) return false;
+  closeMenus(); const m=$('#ctxMenu'); m.textContent='';
+  if(title){ const h=document.createElement('div'); h.className='mh'; h.textContent=title; m.appendChild(h); }
+  for(const q of list){ if(!q){ m.appendChild(document.createElement('hr')); continue; }
+    const b=document.createElement('button'); b.type='button'; b.className='mi'+(q[3] ? ' danger' : ''); b.setAttribute('role','menuitem'); b.tabIndex=-1; b.textContent=q[0];
+    if(q[2]){ const s=document.createElement('small'); s.textContent=q[2]; b.appendChild(s); }
+    b.onclick=()=>{ ctxClose(); q[1](); }; m.appendChild(b); }
+  ctxM={back:document.activeElement};
+  m.style.display='block'; m.style.maxHeight=(window.innerHeight-12)+'px'; m.style.overflowY='auto';
+  m.style.left=Math.round(Math.max(6, x+m.offsetWidth+6>window.innerWidth ? x-m.offsetWidth : x))+'px';
+  m.style.top=Math.round(Math.max(6, Math.min(y, window.innerHeight-m.offsetHeight-6)))+'px';
+  m.focus({preventScroll:true});
+  return true;
+}
+document.addEventListener('pointerdown', e=>{ if(ctxM && !$('#ctxMenu').contains(e.target)) ctxClose(); }, true);
+document.addEventListener('wheel', e=>{ if(ctxM && !$('#ctxMenu').contains(e.target)) ctxClose(); }, {capture:true, passive:true});
+window.addEventListener('resize', ()=>ctxClose());
+$('#ctxMenu').addEventListener('contextmenu', e=>e.preventDefault());
+window.addEventListener('keydown', e=>{   // 捕获阶段：菜单开着时键盘归它，方向键不挪家具、Esc 不取消选中
+  if(!ctxM) return;
+  const B=[...$('#ctxMenu').querySelectorAll('button')], i=B.indexOf(document.activeElement), k=e.key;
+  if(k==='Escape' || k==='Tab') ctxClose(true);
+  else if(k==='ArrowDown') B[(i+1)%B.length].focus(); else if(k==='ArrowUp') B[i<0 ? B.length-1 : (i-1+B.length)%B.length].focus();
+  else if(k==='Home') B[0].focus(); else if(k==='End') B[B.length-1].focus();
+  else if(k==='Enter' || k===' '){ if(i>=0) B[i].click(); }
+  else if(e.metaKey || e.ctrlKey || k==='Shift' || k==='Alt' || k==='Meta' || k==='Control'){ return; }
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+/* 画线中、拖动中、量尺寸 / 移动这一层 / 移动底图、吸管、拍效果图、对话框开着：不弹 */
+const CTX_NO_TOOL=['wall','rect','poly','run','stair','zone'];   // 正拿着画线工具（还没落点也算）：右键照旧什么都不做，免得把工具换掉
+function ctxBlocked(){ return (wallEdit.on && CTX_NO_TOOL.includes(wallEdit.tool)) || CALIB || IMGONLY || !!drag || modalOpen() || meas.on || !!lvMove || !!imgMove || (typeof PIP!=='undefined' && PIP.on) || !!(three && (three.photo || three.dragging3D)) || !!(wallEdit.drawPts && wallEdit.drawPts.length); }
+/* 平面图上这一点是什么（家具之外）：点位 / 楼梯按编辑层的命中区；洁具 > 门 > 窗 > 墙 > 台面 > 房间，按几何判（摆家具时没有编辑层） */
+function ctxStructAt(p, t){
+  const h=t && t.closest ? t.closest('[data-outlet],.stHit') : null;
+  if(h && wallEdit.on) return h.dataset.outlet ? {kind:'outlet', id:h.dataset.outlet} : {kind:'stair', id:h.dataset.stair};
+  const fx=effFixtures().slice().reverse().find(f=>f.t!=='counter' && ptInPoly(p, fxCorners(f))); if(fx) return {kind:'fx', id:fx.id};
+  const near=(s, h)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<1e-6) return false; const a=((p[0]-s.x1)*dx+(p[1]-s.y1)*dy)/L; return a>=0 && a<=L && Math.abs((p[0]-s.x1)*dy-(p[1]-s.y1)*dx)/L<=Math.max(h, 5/pxPerFt()); };
+  const half=s=>((s.wd!=null ? s.wd : (s.t==='w' ? 6.5 : 3.5))/S)/2, W=effWalls().filter(s=>near(s, half(s)));
+  const D=effDoors().find(d=>near(d, 0.27)); if(D) return {kind:'door', id:D._id};
+  const w=W.find(s=>s.t==='g') || W.find(s=>s.t==='w'||s.t==='i') || W[0]; if(w) return {kind:w.t==='g' && isWinEnt(entById(w._id)) ? 'win' : 'w', id:w._id, solid:w.t==='w'||w.t==='i'};
+  const rh=t && t.closest ? t.closest('[data-run]') : null; if(rh && wallEdit.on) return {kind:'run', id:rh.dataset.run};
+  const r=roomInnermost(p) || (()=>{ try{ const q=roomRegionAt(p[0], p[1]); return q.region && !q.leaked ? roomForRegion(q.region) : null; }catch(e){ return null; } })();
+  return r ? {kind:'room', id:r.id, name:roomFallbackName(r)} : null;
+}
+const ctxHas=id=>{ const b=$(id); return !!b && b.style.display!=='none' && !b.disabled; };
+function ctxFurnItems(){
+  const n=selUids().length, g=n>1, cl=(a,b)=>()=>$(g ? a : b).click();
+  return [['复制', cl('#pgDup','#pDup'), modKey()+'D'], [g ? '整组镜像' : '镜像', cl('#pgFlip','#pFlip'), 'M'], ['旋转 90°', cl('#pgRot90','#pRot90')],
+    ctxHas(g ? '#pgSwap' : '#pSwap') && ctxHas(g ? '#pGroup' : '#pMore') && [catSwap ? '不换了' : '换一件…', cl('#pgSwap','#pSwap')],
+    ['拷到剪贴板', ()=>clipCopyUI(selItems()), modKey()+'C'], null, ['删除', cl('#pgDel','#pDel'), 'Delete', true]];
+}
+function ctxBlankItems(p){
+  const all=state.items.filter(onCurLevel);
+  return [furnClip && ['粘贴到这里', ()=>clipPasteUI([FT4(p[0]), FT4(p[1])])], all.length>0 && ['全选家具（'+all.length+' 件）', ()=>{ selSetMany(all.map(i=>i.uid)); drawFurniture(); }], ['适配', ()=>frameAll(), 'F']];
+}
+function ctxOpen2D(ev, target){
+  if(ctxBlocked()) return false;
+  const p=svgPoint(ev), x=ev.clientX, y=ev.clientY;
+  if(!wallEdit.on){
+    const g=target && target.closest && target.closest('.furn');
+    if(g){ const uid=+g.dataset.uid; if(selUids().includes(uid)) selected=uid; else selOnly(uid); drawFurniture();
+      const n=selUids().length, it=state.items.find(i=>i.uid===uid); return ctxShow(x, y, n>1 ? '已选 '+n+' 件' : it ? itemName(it) : '', ctxFurnItems()); }
+  }
+  const s=ctxStructAt(p, target), kind=s && s.kind==='win' ? 'w' : s && s.kind, build=wallEdit.on && wallEdit.area==='build', deco=wallEdit.on && wallEdit.area==='deco';
+  const NM={fx:'洁具', door:'门', win:'窗', w:'墙', outlet:'点位', stair:'楼梯', run:'台面'};
+  const pick=()=>{ if(s.kind==='room'){ pickRoomAt(p[0], p[1]); if(typeof decoPanelUI==='function') decoPanelUI(); return; } wallEdit.dEndSel=null; wallEdit.sel={kind, id:s.id}; drawWallEdit(); updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI(); };
+  const goto=area=>()=>{ enterArea(area); pick(); };
+  if(!wallEdit.on){   // 摆家具：结构和装修不在这里改 —— 给一条直达的路
+    const blank=ctxBlankItems(p);
+    if(!s) return ctxShow(x, y, '', blank);
+    if(s.kind==='room') return ctxShow(x, y, s.name, [...blank.slice(0,1), ['换地面、墙面…（装修）', goto('deco')], ...blank.slice(1)]);
+    const f=s.kind==='fx' && effFixtures().find(q=>q.id===s.id), nm=f && FX_DEFS[f.t] ? FX_DEFS[f.t].label : NM[s.kind];
+    return ctxShow(x, y, nm, [['door','win','fx'].includes(s.kind) && ['换款式、颜色…（装修）', goto('deco')], ['挪动、改尺寸…（改户型）', goto('build')], null, ...blank]);
+  }
+  if(!s) return ctxShow(x, y, '', [['适配', ()=>frameAll(), 'F']]);
+  pick();
+  const sel=wallEdit.sel, f=s.kind==='fx' && selFixture(), title=s.kind==='room' ? s.name : f && FX_DEFS[f.t] ? FX_DEFS[f.t].label : NM[s.kind], fit=['适配', ()=>frameAll(), 'F'], del=['删除', ()=>deleteSel(), 'Delete', true];
+  if(s.kind==='room') return ctxShow(x, y, title, [build && $('#rmName').offsetParent && ['改名…', ()=>{ $('#rmName').focus(); $('#rmName').select(); }], build && ['换地面、墙面…（装修）', goto('deco')], deco && $('#mrFloor').offsetParent && ['换地面…', ()=>$('#mrFloor').click()], deco && $('#mrWall').offsetParent && ['换墙面…', ()=>$('#mrWall').click()], fit]);
+  if(s.kind==='fx') return ctxShow(x, y, title, [['复制', ()=>dupEditSel(), modKey()+'D'], ['旋转 90°', ()=>rotFixtureBy(90)], build && ['换款式、颜色…（装修）', goto('deco')], null, del]);
+  if(s.kind==='door' || s.kind==='win'){
+    return ctxShow(x, y, title, deco ? [['挪动、改尺寸…（改户型）', goto('build')], fit] : [['复制', ()=>dupEditSel(), modKey()+'D'],
+      s.kind==='door' && ctxHas('#dHinge') && ['换铰链那边', ()=>$('#dHinge').click()], s.kind==='door' && ctxHas('#dSide') && ['换开门方向', ()=>$('#dSide').click()], ['换款式、颜色…（装修）', goto('deco')], null, del]); }
+  if(s.kind==='w') return ctxShow(x, y, title, deco ? [['改这面墙…（改户型）', goto('build')], fit] : [s.solid && ["在这里开门", ()=>{ if(!insertDoorAt(p, ev)) wMsg("这里开不了门：点在一段实墙上", true); }], s.solid && ['在这里开窗', ()=>insertWindowAt(p, ev)], null, del]);
+  return ctxShow(x, y, title, [sel && del]);
+}
+/* 3D 俯瞰（摆家具）：家具同一张菜单；空白处 = 粘贴到点中的地面 / 全选 / 适配。室内视角不改家具，不弹 */
+(function installCtx3D(){
+  const cv=$('#c3d'); if(!cv) return; let d=null;
+  cv.addEventListener('pointerdown', e=>{ d = e.button===2 && three && is3D() && three.camMode!=='fp' && !wallEdit.on && !ctxBlocked() ? {x:e.clientX, y:e.clientY, far:0} : null; }, true);
+  window.addEventListener('pointermove', e=>{ if(d) d.far=Math.max(d.far, Math.hypot(e.clientX-d.x, e.clientY-d.y)); }, true);
+  window.addEventListener('pointerup', e=>{ if(!d || e.button!==2) return; const q=d; d=null; if(Math.max(q.far, Math.hypot(e.clientX-q.x, e.clientY-q.y))>=5) return;
+    setTimeout(()=>{ if(ctxBlocked() || !is3D() || three.camMode==='fp' || wallEdit.on) return;   // 等俯瞰自己的松手处理走完（右键按在选中的家具上会先起一次转）
+      const hit=pickFurniture(e);
+      if(hit){ if(selUids().includes(hit.uid)) selected=hit.uid; else selOnly(hit.uid); drawFurniture(); const n=selUids().length, it=state.items.find(i=>i.uid===hit.uid); ctxShow(e.clientX, e.clientY, n>1 ? '已选 '+n+' 件' : it ? itemName(it) : '', ctxFurnItems()); return; }
+      const g=groundAt(e), B=ctxBlankItems(g ? [g.x, g.z] : [0,0]); if(!g || !insideFloorPt(g.x, g.z)) B.shift(); ctxShow(e.clientX, e.clientY, '', B); }, 0); }, true);
+})();
 function toggleMenu(id){ if(openMenuId===id) closeMenus(); else openMenu(id); }
 /* QA S29d-R4-02：「文件 ▾」里导出图片那一项按当前视图写（3D 里导出的是 3D渲染.png，以前照样写「平面图」） */
 function exportLabelUI(){ const b=$('#btnExport'); if(b) b.textContent = is3D() ? '导出当前 3D 画面（PNG）' : '导出平面图图片（PNG）'; }   /* S28f-2：3D 里写明导出的是「当前画面」 */
@@ -6842,21 +6954,12 @@ window.addEventListener('keydown', ev=>{
     if(wallEdit.on && state.view==='2d'){ if(clipKey!=='c' || selected!=null) wMsg((wallEdit.area==='deco' ? '装修时' : '改户型时')+'不能复制家具。先按 Esc 或点「完成」回到摆家具', true); return; }   // S28-60：按分区说
     if(state.view==='fp'){ toast('室内视角里不改家具：按 1 回平面图 / 2 回俯瞰再复制粘贴'); return; }
     if(clipKey==='v'){
-      if(!furnClip){ toast('家具剪贴板是空的：先选中家具按 Ctrl/⌘+C（或 Ctrl/⌘+X）'); return; }
-      if(photoFrozen('粘贴家具')) return;
-      const r=clipPaste(); if(!r) return;
-      toast('已粘贴 '+r.n+' 件'+(r.free ? '（落在视图中心附近放得下的地方）' : '：视图中心附近找不到放得下整组的空位，先放在中心（标红的拖开就行）')+
-        (r.addedCat ? '；带进来 '+r.addedCat+' 个自定义目录条目' : '')+
-        (r.forked ? '（其中 '+r.forked+' 款和这份户型里同一款的尺寸 / 样子已经不一样了：粘上的按复制时的样子另存一款，这边原来那款不动）' : '')+' · Ctrl+Z 撤掉', r.forked ? 8000 : 4500);
-      return;
+      clipPasteUI(); return;
     }
     const items=selItems();
     if(!items.length){ if(clipKey==='x') toast('先选中要剪切的家具'); return; }   // 没选中家具时 Ctrl+C 只是浏览器复制文字，不打扰
     if(clipKey==='x' && photoFrozen('剪切家具')) return;
-    clipCopy(items);
-    if(clipKey==='x'){ pushUndo('cut:'+items.map(i=>i.uid).join(','), true); groupDelete(items); drawFurniture(); save(); }
-    toast((clipKey==='x' ? '已剪切 ' : '已复制 ')+items.length+' 件：Ctrl/⌘+V 粘到视图中心附近的空位——可以先切到另一层、另一套方案、另一份户型再粘', 4500);
-    return;
+    clipCopyUI(items, clipKey==='x'); return;
   }
   // Ctrl/⌘+D 一律是「复制」：不让浏览器弹「加书签」——哪怕这一刻没东西可复制（没选中 / 编辑墙体 / 室内视角）
   if(!inField && (ev.metaKey||ev.ctrlKey) && !ev.altKey && (ev.key==='d'||ev.key==='D')){
@@ -6946,11 +7049,7 @@ window.addEventListener('keydown', ev=>{
     }
     // S23 K6：洁具也吃 R / [ ]（以前只能在框里输角度）；整数度，一次一步撤销
     if(wallEdit.sel && wallEdit.sel.kind==='fx' && !ev.metaKey && !ev.ctrlKey && (rotKey(ev) || bracketKey(ev))){
-      const f=selFixture();
-      if(f){ const d = rotKey(ev) ? (ev.shiftKey?-15:15) : bracketKey(ev)*(ev.shiftKey?15:1);
-        const v=(((f.rot||0)+d)%360+360)%360;
-        pushUndo('fxRot:'+f.id, true); if(v===0){ if(f.rot) delete f.rot; } else f.rot=v;
-        geoChanged(); updateWallBarFromSel(); wMsg('旋转 '+v+'°（R = 15°，[ ] = 1°）'); }
+      rotFixtureBy(rotKey(ev) ? (ev.shiftKey?-15:15) : bracketKey(ev)*(ev.shiftKey?15:1));
       ev.preventDefault(); return;
     }
     if(ev.key==='Backspace' && wallEdit.drawPts.length){ drawChainStep(false); ev.preventDefault(); return; }   // S29-09：与 Ctrl/⌘+Z 同一条路（撤掉的点 Ctrl/⌘+Shift+Z 放得回来）
@@ -7035,6 +7134,11 @@ window.addEventListener('keydown', ev=>{
     drawFurniture(); save(); ev.preventDefault();
   }
 });
+function rotFixtureBy(d){
+  const f=selFixture(); if(!f) return; const v=(((f.rot||0)+d)%360+360)%360;
+  pushUndo('fxRot:'+f.id, true); if(v===0){ if(f.rot) delete f.rot; } else f.rot=v;
+  geoChanged(); updateWallBarFromSel(); wMsg('旋转 '+v+'°（R = 15°，[ ] = 1°）');
+}
 /* ---------- S23：键判定 + 镜头 / 视图 / 楼层键 ---------- */
 const rotKey=(ev)=> ev.key==='r'||ev.key==='R';
 /* [ / ]：按 code 认（Shift+[ 打出来的是「{」、Mac 上 Alt+[ 是「“」）；返回 -1 / +1 / 0 */
@@ -7209,7 +7313,21 @@ function customMergeIn(list, keepLocal){
   }
   return {add, remap, forked};
 }
-function clipPaste(){
+function clipCopyUI(items, cut){
+  clipCopy(items);
+  if(cut){ pushUndo('cut:'+items.map(i=>i.uid).join(','), true); groupDelete(items); drawFurniture(); save(); }
+  toast((cut ? '已剪切 ' : '已复制 ')+items.length+' 件：Ctrl/⌘+V 粘到视图中心附近的空位——可以先切到另一层、另一套方案、另一份户型再粘', 4500);
+}
+/* at = 右键菜单的「粘贴到这里」：整组中心落在光标处，不另找空位；不给 = ⌘V，落在视图中心附近放得下的地方 */
+function clipPasteUI(at){
+  if(!furnClip){ toast('家具剪贴板是空的：先选中家具按 Ctrl/⌘+C（或 Ctrl/⌘+X）'); return; }
+  if(photoFrozen('粘贴家具')) return;
+  const r=clipPaste(at); if(!r) return;
+  toast('已粘贴 '+r.n+' 件'+(at ? '（落在点的位置）' : r.free ? '（落在视图中心附近放得下的地方）' : '：视图中心附近找不到放得下整组的空位，先放在中心（标红的拖开就行）')+
+    (r.addedCat ? '；带进来 '+r.addedCat+' 个自定义目录条目' : '')+
+    (r.forked ? '（其中 '+r.forked+' 款和这份户型里同一款的尺寸 / 样子已经不一样了：粘上的按复制时的样子另存一款，这边原来那款不动）' : '')+' · Ctrl+Z 撤掉', r.forked ? 8000 : 4500);
+}
+function clipPaste(here){
   if(!furnClip || !furnClip.items.length) return null;
   // 自定义件的目录条目：这份户型里还没有就带进来（先带进来，itemSpec 才认得出它们，找空位才知道尺寸）；
   // 同 id 不同内容 → 粘上的按剪贴板里那一款另存（复核第 1 轮 R1-09：以前粘上的悄悄变成这边改过的尺寸）
@@ -7222,7 +7340,8 @@ function clipPaste(){
   // 只按落地的件找空位（壁挂 / 灯 / 地毯不占地上的地方）—— 与新加一件同一条
   const floor=members.filter(m=>m.spec && !isLight(m.spec) && m.spec.kind!=='rug' && !((m.c.z||0)>0));
   let at=[Math.round(cx*20)/20, Math.round(cy*20)/20], free=true;
-  if(floor.length){ const fr=freeSpotForGroup(floor.map(m=>({spec:m.spec, dx:m.c.dx, dy:m.c.dy, rot:m.c.rot||0})), cx, cy); if(fr) at=fr; else free=false; }
+  if(here) at=here;
+  else if(floor.length){ const fr=freeSpotForGroup(floor.map(m=>({spec:m.spec, dx:m.c.dx, dy:m.c.dy, rot:m.c.rot||0})), cx, cy); if(fr) at=fr; else free=false; }
   const fresh=clipItems.map(c=>{ const n=JSON.parse(JSON.stringify(c)); n.uid=uidSeq++; n.x=FT4(at[0]+c.dx); n.y=FT4(at[1]+c.dy);
     delete n.dx; delete n.dy; if(hasLevelsNow()) n.lv=DOC.level; return n; });
   state.items.push(...fresh);
@@ -28028,6 +28147,7 @@ const INPUT_MAP=[
   {g:'选中的东西', k:['Delete','Backspace'], a:'删除（墙上的窗 = 墙封回去）；正在画线时 Backspace = 撤掉上一个点'},
   {g:'选中的东西', k:['Esc'], a:'一层一层退：正在拖的回到原处 / 正在画的线收口（成形就留下；只点了一个点、柱子的点在一条直线上、楼梯放不下 = 取消）→ 取消选中'},
   {g:'鼠标', k:['左键'], a:'选 / 拖动 / 画；拖空白 = 平移（平面图）· 绕着转（俯瞰）· 转头（室内）'},
+  {g:'鼠标', k:['右键点'], a:'出菜单（平面图、3D 俯瞰）：家具 = 复制 / 镜像 / 旋转 / 换一件 / 删除，空白 = 粘贴到这里 / 全选；门窗、墙、洁具、房间各有自己的几项。拖开了就是平移'},
   {g:'鼠标', k:['Shift+点'], a:'加选 / 减选（按着 Shift 拖 = 锁横竖挪）'},
   {g:'鼠标', k:['Shift+拖空白'], a:'框选（平面图）'},
   {g:'修饰键', k:['Shift'], a:'约束：拖家具锁横 / 竖 · 画墙 / 拖墙端点锁 0° / 45° / 90° · 旋转手柄 15° 一格 · 量尺寸锁横 / 竖'},

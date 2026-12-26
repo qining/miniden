@@ -37560,6 +37560,131 @@ async function runPBTest() {
         T('s30p-flip-2d', false, 'EXC ' + e.message);
       }
       back();
+      /* 3 右键菜单：点一下出、拖开是平移、内容随点中的东西、画线工具在手不弹、粘贴落在光标处 */
+      try {
+        const cap = pbSvg.setPointerCapture;
+        pbSvg.setPointerCapture = () => {};
+        const M = document.querySelector('#ctxMenu'),
+          open = () => M.style.display !== 'none',
+          words = () => [...M.querySelectorAll('button')].map((x) => x.firstChild.textContent);
+        const rc = async (x, y, dx = 0) => {
+          const [a, c] = SPT(x, y),
+            tgt = document.elementFromPoint(a, c) || pbSvg;
+          const ev = (n, X, bt) =>
+            (n === 'pointerdown' ? tgt : pbSvg).dispatchEvent(
+              new PointerEvent(n, {
+                bubbles: true,
+                cancelable: true,
+                clientX: X,
+                clientY: c,
+                button: 2,
+                buttons: bt,
+                pointerId: 1,
+              })
+            );
+          ev('pointerdown', a, 2);
+          if (dx) ev('pointermove', a + dx, 2);
+          ev('pointerup', a + dx, 0);
+          await tick();
+        };
+        const c = roomInnermost(LABELS[0].p) ? LABELS[0].p : [floorPts()[0][0] + 6, floorPts()[0][1] + 6];
+        state.items = [{ uid: 9301, ref: 'storklinta_ns', x: c[0], y: c[1], rot: 0 }];
+        selOnly(null);
+        drawFurniture();
+        fit2DToContent();
+        await tick();
+        const v0 = [vb.x, vb.y].join();
+        await rc(c[0], c[1], 3);
+        const wF = words(),
+          selF = selected === 9301,
+          still = [vb.x, vb.y].join() === v0;
+        ctxClose();
+        await rc(c[0], c[1], 40);
+        const dragNo = !open() && [vb.x, vb.y].join() !== v0;
+        fit2DToContent();
+        await tick();
+        /* 菜单里的「镜像」= 面板那个按钮；复制到剪贴板再「粘贴到这里」落在点的地方 */
+        await rc(c[0], c[1]);
+        [...M.querySelectorAll('button')].find((x) => x.firstChild.textContent === '镜像').click();
+        const flipped = state.items[0].flip === true && !open();
+        clipCopy([state.items[0]]);
+        const q = [c[0] + 3.3, c[1] + 2.1];
+        await rc(q[0], q[1]);
+        const wB = words();
+        [...M.querySelectorAll('button')].find((x) => x.firstChild.textContent === '粘贴到这里').click();
+        const p1 = state.items[1],
+          at = p1 && Math.hypot(p1.x - q[0], p1.y - q[1]) < 0.12 && p1.flip === true;
+        T(
+          's30p-ctx-furniture',
+          wF.join() === '复制,镜像,旋转 90°,换一件…,拷到剪贴板,删除' &&
+            selF &&
+            still &&
+            dragNo &&
+            flipped &&
+            at &&
+            wB.includes('粘贴到这里'),
+          wF.join('/') + ' · 拖开不弹 ' + dragNo + ' · 镜像 ' + flipped + ' · 粘在点的地方 ' + at
+        );
+        /* 改户型：墙 / 门 / 窗 / 洁具各出各的；动作作用在点中的那个上 */
+        setWallEdit(true, 'build');
+        await tick();
+        const mid = (s, k) => [s.x1 * (1 - k) + s.x2 * k, s.y1 * (1 - k) + s.y2 * k],
+          got = {};
+        const D = effDoors()[0],
+          G = effWalls().find((s) => s.t === 'g'),
+          Fx = effFixtures().find((x) => x.t === 'toilet') || effFixtures()[0],
+          free = (s) =>
+            !effDoors().some(
+              (d) => Math.hypot((d.x1 + d.x2) / 2 - mid(s, 0.5)[0], (d.y1 + d.y2) / 2 - mid(s, 0.5)[1]) < 2
+            ),
+          WW = effWalls()
+            .filter((s) => s.t === 'w' && free(s))
+            .sort((a, z) => Math.hypot(z.x2 - z.x1, z.y2 - z.y1) - Math.hypot(a.x2 - a.x1, a.y2 - a.y1))[0];
+        for (const [k, s] of [
+          ['door', D],
+          ['win', G],
+          ['wall', WW],
+          ['fx', Fx],
+        ]) {
+          if (!s) continue;
+          await rc(...mid(s, 0.5));
+          got[k] = words().join('/') + '@' + (wallEdit.sel && wallEdit.sel.id === (s._id || s.id));
+          ctxClose();
+        }
+        const rot0 = Fx ? Fx.rot || 0 : 0;
+        if (Fx) {
+          await rc(...mid(Fx, 0.5));
+          [...M.querySelectorAll('button')].find((x) => x.firstChild.textContent === '旋转 90°').click();
+        }
+        const rot1 = Fx ? effFixtures().find((x) => x.id === Fx.id).rot || 0 : 90;
+        T(
+          's30p-ctx-structure',
+          /换铰链那边.*删除@true/.test(got.door || '换铰链那边 删除@true') &&
+            /复制.*删除@true/.test(got.win || '复制 删除@true') &&
+            /在这里开门\/在这里开窗\/删除@true/.test(got.wall) &&
+            (rot1 - rot0 + 360) % 360 === 90,
+          JSON.stringify(got) + ' · 洁具转 ' + rot0 + '→' + rot1
+        );
+        /* 画线工具在手 / 有对话框：不弹，工具不变 */
+        document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        await rc(...mid(WW, 0.5));
+        const noDraw = !open() && wallEdit.tool === 'wall';
+        setWallEdit(false);
+        document.querySelector('#keysModal').style.display = 'flex';
+        await rc(c[0], c[1]);
+        const noModal = !open();
+        document.querySelector('#keysModal').style.display = 'none';
+        T('s30p-ctx-blocked', noDraw && noModal, '画墙工具 ' + noDraw + ' · 对话框 ' + noModal);
+        ctxClose();
+        pbSvg.setPointerCapture = cap;
+        delete pbSvg.setPointerCapture;
+        furnClip = null;
+      } catch (e) {
+        T('s30p-ctx-furniture', false, 'EXC ' + e.message);
+      }
+      ctxClose();
+      setWallEdit(false);
+      back();
       /* s30p-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
