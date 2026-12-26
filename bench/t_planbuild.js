@@ -37685,6 +37685,138 @@ async function runPBTest() {
       ctxClose();
       setWallEdit(false);
       back();
+      /* 4 复制这一层：两层一模一样、id 不撞、引用不悬空、楼梯口对得上、家具可选、一步撤销 */
+      try {
+        const backId = PLAN_ID;
+        createBlankPlan();
+        await tick();
+        const ring = [
+          [0, 0],
+          [30, 0],
+          [30, 20],
+          [0, 20],
+          [0, 0],
+        ];
+        setWallEdit(true, 'build');
+        document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts = ring.map((q) => [q[0], q[1]]);
+        applyDrawWallChain();
+        insertWindowAt([8, 0], {});
+        insertDoorAt([22, 20], {});
+        pushUserFixture('toilet', 27, 3, 0);
+        const st = pushUserStair(
+          [
+            [4, 14],
+            [21, 14],
+          ],
+          3
+        );
+        const WL = DOC.walls.find((w) => w.kind === 'wall' && w.geom.x1 === w.geom.x2);
+        if (!DOC.outlets) DOC.outlets = [];
+        DOC.outlets.push({
+          id: 'ol01',
+          x: 0,
+          y: 10,
+          rot: 0,
+          h: 1,
+          kind: 'std',
+          host: 'wall',
+          hostId: WL.id,
+          at: 5,
+          side: 1,
+        });
+        geoChanged();
+        setWallEdit(false);
+        state.items = [
+          { uid: 9401, ref: 'kivik-l', x: 16, y: 6, rot: 0, flip: true },
+          { uid: 9402, ref: 'storklinta_ns', x: 24, y: 10, rot: 90 },
+        ];
+        uidSeq = 9500;
+        drawFurniture();
+        const u0 = undoRing.length;
+        document.querySelector('#lvDupFurn').checked = true;
+        document.querySelector('#lvDup').onclick();
+        const cur = DOC.level,
+          lvs = LV.sortedLevels(DOC),
+          low = LV.levelContentOf(DOC, lvs[0].id);
+        const sum = (v) =>
+            [v.walls, v.windows, v.doors]
+              .map((a) =>
+                a
+                  .map((e) => [e.geom.x1, e.geom.y1, e.geom.x2, e.geom.y2, e.kind || e.style].join())
+                  .sort()
+                  .join(';')
+              )
+              .join('|') + (v.fixtures || []).map((x) => x.t + x.x1).join(),
+          idsOf = (v) =>
+            ['walls', 'windows', 'doors', 'fixtures', 'outlets', 'rooms'].flatMap((k) => (v[k] || []).map((e) => e.id));
+        const all = [...idsOf(low), ...idsOf(DOC)],
+          uniq = new Set(all).size === all.length,
+          refs = DOC.outlets.length === 1 && DOC.walls.some((w) => w.id === DOC.outlets[0].hostId),
+          bad = SCHEMA.Project.validate(DOC),
+          mine = state.items.filter((i) => i.lv === cur),
+          holes = stairHolesFor(cur).length;
+        const same = sum(low) === sum(DOC),
+          stairs = [(low.stairs || []).length, (DOC.stairs || []).length].join();
+        const nm = levelName(cur);
+        undoStep();
+        const un = undoRing.length === u0 && !hasLevelsNow() && state.items.length === 2;
+        T(
+          's30p-dup-level',
+          same &&
+            uniq &&
+            refs &&
+            !bad.length &&
+            lvs.length === 2 &&
+            cur === lvs[1].id &&
+            mine.length === 2 &&
+            mine[0].flip === true &&
+            holes === 1 &&
+            stairs === '1,0' &&
+            un &&
+            !!st,
+          nm +
+            ' · 内容一样 ' +
+            same +
+            ' · id 不撞 ' +
+            uniq +
+            ' · 点位宿主在 ' +
+            refs +
+            ' · 校验 ' +
+            bad.length +
+            ' · 家具 ' +
+            mine.length +
+            ' · 楼梯 ' +
+            stairs +
+            ' 楼梯口 ' +
+            holes +
+            ' · 一步撤销 ' +
+            un
+        );
+        /* 不带家具；再复制一次 = 三层，标高依次往上 */
+        document.querySelector('#lvDupFurn').checked = false;
+        document.querySelector('#lvDup').onclick();
+        document.querySelector('#lvDup').onclick();
+        const L3 = LV.sortedLevels(DOC),
+          gap = L3.slice(1).map((l, i) => +(l.elev - L3[i].elev).toFixed(3));
+        T(
+          's30p-dup-level-bare',
+          L3.length === 3 &&
+            state.items.length === 2 &&
+            new Set(L3.map((l) => l.name)).size === 3 &&
+            gap[0] === gap[1] &&
+            gap[0] > 8,
+          L3.map((l) => l.name + '@' + l.elev.toFixed(1)).join(' / ') + ' · 家具 ' + state.items.length
+        );
+        document.querySelector('#lvDupFurn').checked = true;
+        switchPlan(BUILTIN_PLAN_ID);
+        if (backId !== PLAN_ID) switchPlan(backId);
+        await tick();
+      } catch (e) {
+        T('s30p-dup-level', false, 'EXC ' + e.message + ' ' + (e.stack || '').split('\n')[1]);
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID);
+      }
+      back();
       /* s30p-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');

@@ -147,6 +147,83 @@ export function addLevel(doc: ProjectDoc, opts: AddLevelOpts): Level {
   return entry;
 }
 
+/** 复制一整层，放到最上面（不切过去）。返回新的那一层；没有这一层 = null。
+    带：墙 / 门窗 / 柱 / 房间与材质 / 洁具 / 台面 / 点位 / 分区线 / 地板轮廓 / 阳台 / 全屋地面 / 层高。
+    不带：楼梯（和「往上加一层」同一条：楼梯属于它起步的那层，新一层脚下的楼梯口由下面那层的楼梯算出来）、挑空标记（新一层这块照常有楼板）、
+    描图底图、已经隐藏 / 去掉的构件。
+    id 全部重新起（避开每一层已有的），引用跟着改：门窗 → 墙（wallId）、门 → 它开出来的门洞（hole）、点位 → 宿主（hostId；宿主没带上的点位不要）。
+    前缀按构件现在是什么起：墙换成的窗原来还叫「w…」，新的一律「n…」。 */
+export function cloneLevel(doc: ProjectDoc, id: string, name?: string): Level | null {
+  const src = levelContentOf(doc, id);
+  if (!src) return null;
+  const V = JSON.parse(JSON.stringify(src)) as Record<string, any>;
+  const used = new Set<string>();
+  forEachLevel(doc, (view) => {
+    for (const k of LEVEL_KEYS) {
+      const a = (view as Bag)[k];
+      if (Array.isArray(a))
+        for (const e of a) if (e && typeof e === 'object' && typeof e.id === 'string') used.add(e.id);
+    }
+  });
+  const hidden = (k: string) => new Set<string>((V.hidden && V.hidden[k]) || []);
+  const maps: Record<string, Map<string, string>> = {};
+  const redo = (k: string, prefix: string, keep: (e: any) => boolean = () => true) => {
+    const m = new Map<string, string>();
+    maps[k] = m;
+    let n = 1;
+    return ((V[k] as any[]) || []).filter(keep).map((e) => {
+      while (used.has(prefix + String(n).padStart(2, '0'))) n++;
+      const nid = prefix + String(n).padStart(2, '0');
+      used.add(nid);
+      m.set(e.id, nid);
+      return { ...e, id: nid };
+    });
+  };
+  const own = (a: any[]) => a.map((e) => ({ ...e, src: 'user' }));
+  const L: Record<string, any> = {};
+  for (const [k, p] of [
+    ['walls', 'w'],
+    ['windows', 'n'],
+    ['doors', 'd'],
+    ['solids', 's'],
+  ] as const) {
+    const h = hidden(k);
+    L[k] = own(redo(k, p, (e) => !h.has(e.id)));
+  }
+  const wallOf = (x: unknown) => (typeof x === 'string' ? (maps.walls!.get(x) ?? null) : null);
+  for (const e of [...L.windows, ...L.doors]) if (e.wallId) e.wallId = wallOf(e.wallId);
+  for (const d of L.doors)
+    if (d.hole) {
+      const h = wallOf(d.hole);
+      if (h) d.hole = h;
+      else delete d.hole;
+    }
+  L.rooms = redo('rooms', 'r').map((r) => {
+    delete r.void;
+    return r;
+  });
+  L.fixtures = own(redo('fixtures', 'f', (f) => !f.off));
+  L.runs = own(redo('runs', 'rn'));
+  if (Array.isArray(V.dividers)) L.dividers = redo('dividers', 'z');
+  L.outlets = redo('outlets', 'ol').filter((o) => {
+    if (o.hostId === undefined) return true;
+    const nid =
+      o.host === 'run'
+        ? maps.runs!.get(o.hostId)
+        : o.host === 'fx'
+          ? maps.fixtures!.get(o.hostId)
+          : (maps.walls!.get(o.hostId) ?? maps.windows!.get(o.hostId));
+    if (!nid) return false;
+    o.hostId = nid;
+    return true;
+  });
+  for (const k of ['floorOutline', 'patio', 'floorMat']) if (V[k] !== undefined) L[k] = V[k];
+  const ceil = typeof V.ceilingH === 'number' && V.ceilingH > 0 ? V.ceilingH : doc.ceilingH;
+  const lv = addLevel(doc, name ? { where: 'above', name, ceilingH: ceil } : { where: 'above', ceilingH: ceil });
+  Object.assign(lv, L);
+  return lv;
+}
+
 /** 重排标高：地面层（离 0 最近的那层）定为 0，往上 / 往下按层高 + 楼板厚紧贴着排 */
 export function relayout(doc: ProjectDoc): void {
   if (!hasLevels(doc)) return;

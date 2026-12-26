@@ -19,6 +19,7 @@ import {
   translateLevelContent,
   levelBBox,
   addLevelFromDoc,
+  cloneLevel,
 } from '../../src/schema/levels';
 
 const seg = (x1: number, y1: number, x2: number, y2: number) => ({ t: 'seg' as const, x1, y1, x2, y2 });
@@ -545,5 +546,129 @@ describe('整层平移 / 导入为一层（S17b）', () => {
     const n = d.levels!.length;
     expect(addLevelFromDoc(d, multi, { where: 'above' })).toBeNull();
     expect(d.levels!.length).toBe(n);
+  });
+});
+
+describe('复制一整层 cloneLevel', () => {
+  const WIN = { pos: 0.5, width: 3, sill: 2, head: 6, style: 'fixed' };
+  const full = () => {
+    const d = house();
+    d.walls.push({ id: 'w06', kind: 'opening', geom: seg(10, 4, 10, 7), src: 'user' } as never);
+    d.windows = [
+      { id: 'n01', geom: seg(2, 0, 5, 0), wallId: 'w01', ...WIN },
+      { id: 'w09', geom: seg(12, 0, 15, 0), wallId: 'w77', ...WIN }, // 墙换成的窗：id 还叫 w…；宿主早没了
+    ] as never;
+    d.doors = [
+      {
+        id: 'd01',
+        geom: seg(10, 4, 10, 7),
+        kind: 'swing',
+        hinge: 0,
+        side: 1,
+        hole: 'w06',
+        wallId: 'w05',
+        pos: 0.5,
+        width: 3,
+        src: 'user',
+      },
+    ] as never;
+    d.fixtures = [
+      { id: 'f01', t: 'vanity', x1: 1, y1: 1, x2: 4, y2: 3 },
+      { id: 'f02', t: 'toilet', x1: 5, y1: 1, x2: 6, y2: 3, off: true },
+    ] as never;
+    d.rooms = [
+      {
+        id: 'r01',
+        label: '客厅',
+        pos: [5, 5],
+        poly: [
+          [0, 0],
+          [10, 0],
+          [10, 14],
+          [0, 14],
+        ],
+        wallColor: '#ffffff',
+        void: true,
+      },
+    ] as never;
+    (d as any).runs = [
+      {
+        id: 'rn01',
+        path: [
+          [11, 1],
+          [16, 1],
+        ],
+        depth: 2,
+        topH: 3,
+      },
+    ];
+    d.outlets = [
+      { id: 'ol01', x: 1, y: 1, rot: 0, h: 1, kind: 'std', host: 'wall', hostId: 'w01', at: 1, side: 1 },
+      { id: 'ol02', x: 12, y: 1, rot: 0, h: 3.4, kind: 'std', host: 'run', hostId: 'rn01', at: 1, side: 0 },
+      { id: 'ol03', x: 2, y: 2, rot: 0, h: 3.4, kind: 'std', host: 'fx', hostId: 'f01', at: 1, side: 0 },
+      { id: 'ol04', x: 5, y: 2, rot: 0, h: 3.4, kind: 'std', host: 'fx', hostId: 'f02', at: 1, side: 0 },
+    ] as never;
+    (d as any).stairs = [
+      {
+        id: 'st01',
+        path: [
+          [2, 12],
+          [8, 12],
+        ],
+        w: 3,
+      },
+    ];
+    d.hidden = { walls: ['w05'], windows: [], doors: [], solids: [] };
+    return d;
+  };
+  const ids = (v: any) =>
+    ['walls', 'windows', 'doors', 'solids', 'rooms', 'fixtures', 'runs', 'outlets', 'dividers', 'stairs'].flatMap((k) =>
+      (v[k] || []).map((e: any) => e.id)
+    );
+
+  it('id 全新、引用对得上、原来那层一个字节不动、过校验', () => {
+    const d = enableLevels(full());
+    const before =
+      JSON.stringify(levelContentOf(d, 'lv1')!.walls) + JSON.stringify(d.outlets) + JSON.stringify(d.doors);
+    const lv = cloneLevel(d, 'lv1')! as any;
+    expect(lv.id).toBe('lv2');
+    expect(JSON.stringify(d.walls) + JSON.stringify(d.outlets) + JSON.stringify(d.doors)).toBe(before);
+    const all = [...ids(d), ...ids(lv)];
+    expect(new Set(all).size).toBe(all.length);
+    const W = new Map(lv.walls.map((w: any) => [w.id, w]));
+    const at = (w: any) => [w.geom.x1, w.geom.y1, w.geom.x2, w.geom.y2].join();
+    expect(at(W.get(lv.windows[0].wallId))).toBe('0,0,20,0');
+    expect(lv.windows[1].wallId).toBeNull();
+    expect(lv.windows.every((w: any) => /^n\d+$/.test(w.id))).toBe(true);
+    expect(at(W.get(lv.doors[0].hole))).toBe('10,4,10,7');
+    expect(lv.doors[0].wallId).toBeNull(); // 宿主 w05 是隐藏的，没带上
+    expect(lv.outlets.map((o: any) => o.host)).toEqual(['wall', 'run', 'fx']); // ol04 的宿主已经去掉
+    expect(at(W.get(lv.outlets[0].hostId))).toBe('0,0,20,0');
+    expect(lv.outlets[1].hostId).toBe(lv.runs[0].id);
+    expect(lv.outlets[2].hostId).toBe(lv.fixtures[0].id);
+    delete (d.windows as any)[1].wallId; // 造出来的悬空引用，过校验之前去掉
+    expect(validate(d)).toEqual([]);
+  });
+
+  it('楼梯 / 挑空 / 隐藏的墙不带；层高、材质、全屋地面带；标高叠在最上面', () => {
+    const d = enableLevels(full());
+    const mid = addLevel(d, { where: 'above', ceilingH: 9 });
+    const lv = cloneLevel(d, 'lv1', '照抄')! as any;
+    expect(lv.name).toBe('照抄');
+    expect(lv.stairs).toEqual([]);
+    expect(lv.walls).toHaveLength(5);
+    expect(lv.hidden).toEqual({ walls: [], windows: [], doors: [], solids: [] });
+    expect(lv.rooms[0]).toMatchObject({ label: '客厅', wallColor: '#ffffff' });
+    expect('void' in lv.rooms[0]).toBe(false);
+    expect(lv.floorMat).toBe('oakNatural');
+    expect(lv.ceilingH).toBe(d.ceilingH);
+    expect(lv.elev).toBeCloseTo(mid.elev + 9 + SLAB_DEFAULT, 9);
+    expect(cloneLevel(d, 'nope')).toBeNull();
+    delete (d.windows as any)[1].wallId; // 造出来的悬空引用（测 wallId 断开用的），过校验之前去掉
+    /* 复制的是没在看的那一层也一样 */
+    activateLevel(d, mid.id);
+    const again = cloneLevel(d, 'lv1')! as any;
+    expect(again.walls).toHaveLength(5);
+    expect(validate(d)).toEqual([]);
   });
 });
