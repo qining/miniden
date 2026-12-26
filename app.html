@@ -1734,7 +1734,7 @@ const CATALOG = [
  {id:'morabo3', cat:'沙发 / 单椅', name:'MORABO 三人沙发', w:206,d:92,h:81, price:799, priceCA:799, color:'#6e7276', kind:'sofa', model:'morabo', url:'https://www.ikea.com/us/en/p/morabo-sofa-gunnared-dark-gray-metal-s09318320/', note:'LANDSKRONA继任款'},
  {id:'uppland3', cat:'沙发 / 单椅', name:'UPPLAND 三人沙发', w:224,d:92,h:92, price:899, priceCA:649, color:'#c8bfae', kind:'sofa', model:'uppland', url:'https://www.ikea.com/us/en/p/uppland-sofa-blekinge-white-s19384116/', note:'EKTORP继任款，可拆洗'},
  {id:'ekholma3', cat:'沙发 / 单椅', name:'EKHOLMA 三人沙发', w:207,d:85,h:94, price:799, priceCA:599, color:'#b3a794', kind:'sofa', model:'ekholma', url:'https://www.ikea.com/us/en/p/ekholma-sofa-hakebo-beige-s29537411/'},
- {id:'poang', cat:'沙发 / 单椅', name:'POÄNG 扶手椅', w:68,d:82,h:100, price:149, priceCA:149, model:'poang', caVar:'加拿大无 Hillared 面料，价为同档 Kelinge', color:'#a5906e', kind:'armchair', url:'https://www.ikea.com/us/en/p/poaeng-armchair-brown-hillared-anthracite-s19336026/', note:'面料不同 $149-249'},
+ {id:'poang', cat:'沙发 / 单椅', name:'POÄNG 扶手椅', w:68,d:82,h:100, price:149, priceCA:149, model:'poang', caVar:'加拿大无 Hillared 面料，价为同档 Kelinge', color:'#595a60', color2:'#5f4034', wood:'beech', kind:'armchair', url:'https://www.ikea.com/us/en/p/poaeng-armchair-brown-hillared-anthracite-s19336026/', note:'配色照链接那一款：棕色框架 + Hillared 深灰坐垫（2026-12 美国站 $249）；$149 是薄垫 Knisa 款的价，面料不同 $149-249'},
  {id:'strandmon', cat:'沙发 / 单椅', name:'STRANDMON 高背椅', w:82,d:96,h:101, price:299, priceCA:349, color:'#4a5d52', kind:'armchair', model:'strandmon', url:'https://www.ikea.com/us/en/p/strandmon-wing-chair-nordvalla-dark-gray-90359829/'},
  // —— 餐桌椅 / 吧凳 ——
  {id:'docksta', cat:'餐桌', name:'DOCKSTA 圆桌 Ø103', w:103,d:103,h:75, price:279.99, priceCA:249, color:'#e8e4dc', kind:'tableRound', model:'docksta', url:'https://www.ikea.com/us/en/p/docksta-table-white-white-s19324995/', note:'独腿，坐4人'},
@@ -20229,43 +20229,119 @@ MODELS['ekholma'] = (C) => {
 };
 
 
-/* POÄNG 扶手椅 68×82×100：对照 v00/v03 实拍——每侧 Z 形一体弯木侧件
-   （前腿+底轨+后腿+扶手，前上肘部/后下圆角），前撑杆，绷板+座垫（座高 44），
-   背框后仰 18°（立柱扎根于后腿/扶手后角 + 顶档 + 背垫 + 头枕）。 */
-MODELS['poang'] = (C) => {
-  const cm=C.cm, T=C.THREE;
-  const M1 = C.M(C.col, {fabric:true, sheen:.10, envI:.15});
-  const frameM = C.M('#d6c09a', {wood:'birch', rough:.5, clear:.25, envI:.5});
-  const webM = C.M('#c9b189', {wood:'birch', rough:.6});
-  const blkM = C.M('#1c1c1c', {plastic:true, rough:.8});
-  // Z 形弯木侧件（每侧）：前腿/底轨/后腿/扶手 + 两处圆角 + 脚垫
-  for(const sx of [-1,1]){
-    C.box(cm(5), cm(50), cm(5), frameM, sx*cm(31.5), 0, cm(33));          // 前腿 z 30.5..35.5
-    C.box(cm(5), cm(55), cm(5), frameM, sx*cm(31.5), 0, cm(-24.5));       // 后腿 z -27..-22
-    C.box(cm(5), cm(5), cm(62), frameM, sx*cm(31.5), 0, cm(4));           // 底轨 z -27..35
-    C.box(cm(5), cm(5), cm(59.5), frameM, sx*cm(31.5), cm(50), cm(3.75)); // 扶手 z -26..33.5
-    C.rb(cm(5), cm(10), cm(10), cm(3.5), frameM, sx*cm(31.5), cm(45), cm(31.5)); // 前上肘部圆角
-    C.rb(cm(5), cm(9), cm(10), cm(3.5), frameM, sx*cm(31.5), cm(47.5), cm(-24));   // 后上圆角
-    C.box(cm(4), cm(1.2), cm(4), blkM, sx*cm(31.5), 0, cm(33));           // 前胶脚
-    C.box(cm(4), cm(1.2), cm(4), blkM, sx*cm(31.5), 0, cm(-24.5));        // 后胶脚
+/* 弯曲层压木条 / 弯板：沿中心线 path（Vector3 数组）扫一条倒了棱的矩形截面。wide = 截面宽边的方向（全程不变），W = 宽、th = 厚。
+   两个面 / 四条窄边 / 四道倒棱各自独立顶点（棱线清楚），沿长度方向法线是连续的（弯角不出折痕）；木纹（u）顺着长度走。 */
+function plyStrip(C, path, wide, W, th, mat){
+  const T=C.THREE, n=path.length, c=Math.min(th*.22, C.cm(.45)), a=W/2, b=th/2;
+  const ring=[[-a+c,b],[a-c,b],[a,b-c],[a,-b+c],[a-c,-b],[-a+c,-b],[-a,-b+c],[-a,b-c]];   // [沿 wide, 沿法线]
+  const w=wide.clone().normalize(), fr=[], pos=[], nrm=[], uv=[], idx=[]; let len=0;
+  for(let i=0;i<n;i++){
+    const t=path[Math.min(n-1,i+1)].clone().sub(path[Math.max(0,i-1)]).normalize();
+    if(i) len+=path[i].distanceTo(path[i-1]);
+    fr.push({p:path[i], t, m:new T.Vector3().crossVectors(w,t).normalize(), s:len});
   }
-  // 前撑杆（连接两前腿）
-  C.box(cm(66), cm(5), cm(5.5), frameM, 0, cm(16), cm(33));
-  // 绷板 + 座垫（顶 44 = 座高）
-  C.box(cm(64), cm(2), cm(60), webM, 0, cm(32), cm(4));        // 绷板 z -26..34
-  C.rb(cm(60), cm(10), cm(56), cm(4), M1, 0, cm(34), cm(5));   // 座垫 z -23..33
-  // 背框总成：Group 后仰 0.32 rad（≈18°），立柱下端扎入后腿/扶手后角
-  const back = new T.Group(); back.position.set(0,0,-cm(6.25)); back.rotation.x=-0.32;
-  const BF=(w,h,d,x,y,z,m)=>{ const mm=C.box(w,h,d,m||frameM,x,y,z); C.g.remove(mm); back.add(mm); return mm; };
-  for(const sx of [-1,1]) BF(cm(5), cm(62), cm(6), sx*cm(31), cm(36.5), 0); // 背立柱
-  BF(cm(64), cm(5), cm(6), 0, cm(93), 0);                      // 顶档
-  BF(cm(59.4), cm(36), cm(12), 0, cm(44.5), cm(9), M1);        // 下背垫
-  BF(cm(59.4), cm(16), cm(12), 0, cm(81), cm(9), M1);          // 头枕
-  C.g.add(back);
-  C.g.updateMatrixWorld(true);
-  const bb=new T.Box3().setFromObject(C.g), off=new T.Vector3();
-  bb.getCenter(off);
-  for(const ch of C.g.children){ ch.position.x-=off.x; ch.position.z-=off.z; }
+  const at=(f,q)=>f.p.clone().addScaledVector(w,q[0]).addScaledVector(f.m,q[1]);
+  const put=(v,k,u0,v0)=>{ pos.push(v.x,v.y,v.z); nrm.push(k.x,k.y,k.z); uv.push(u0,v0); return pos.length/3-1; };
+  let per=0;
+  for(let j=0;j<8;j++){
+    const q0=ring[j], q1=ring[(j+1)%8], ex=q1[0]-q0[0], ey=q1[1]-q0[1], l=Math.hypot(ex,ey), nx=-ey/l, ny=ex/l;   // 顺时针走一圈：外法线 = 走向左转 90°
+    const vs=j===2||j===6 ? 9 : 1.6;                  // 窄边的木纹压密：侧面看得出一层层的压木
+    let pa=-1, pb=-1;
+    for(const f of fr){
+      const k=w.clone().multiplyScalar(nx).addScaledVector(f.m,ny);
+      const ia=put(at(f,q0),k,f.s,per*vs), ib=put(at(f,q1),k,f.s,(per+l)*vs);
+      if(pa>=0) idx.push(pa,pb,ia, pb,ib,ia);
+      pa=ia; pb=ib;
+    }
+    per+=l;
+  }
+  for(const e of [0,n-1]){ const f=fr[e], k=f.t.clone().multiplyScalar(e?1:-1), base=pos.length/3;   // 两头的端面
+    for(const q of ring) put(at(f,q),k,q[0]*.3,q[1]*1.6);
+    for(let j=1;j<7;j++) idx.push(...(e?[base,base+j,base+j+1]:[base,base+j+1,base+j]));
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3)); geo.setAttribute('normal',new T.Float32BufferAttribute(nrm,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); geo.setIndex(idx);
+  const mm=new T.Mesh(geo,mat); mm.castShadow=mm.receiveShadow=true; C.g.add(mm); return mm;
+}
+/* 软垫：侧面轮廓 loop（[z,y] 闭合、逆时针，已采样）沿 x 铺满 W，两头按 r 收圆、沿宽度中间微鼓（crown）；dip(x,z) = 往下陷多少 */
+function padSweep(C, loop, W, r, crown, dip, mat){
+  const T=C.THREE, n=loop.length, pos=[], uv=[], idx=[], nor=[];
+  let area=0; for(let i=0;i<n;i++){ const p=loop[i], q=loop[(i+1)%n]; area+=p[0]*q[1]-q[0]*p[1]; }
+  if(area<0) loop=loop.slice().reverse();
+  for(let i=0;i<n;i++){ const p=loop[(i+n-1)%n], q=loop[(i+1)%n], dx=q[0]-p[0], dy=q[1]-p[1], l=Math.hypot(dx,dy)||1; nor.push([dy/l,-dx/l]); }   // 外法线
+  const st=[]; for(let k=0;k<=5;k++){ const a=k/5*Math.PI/2; st.push([W/2-r*(1-Math.sin(a)), r*(1-Math.cos(a))]); }                                // 端头 1/4 圆：[x, 往里收]
+  const xs=st.map(s=>[-s[0], s[1]]).reverse(); for(let k=1;k<8;k++) xs.push([(-1+k/4)*(W/2-r), 0]); xs.push(...st);
+  xs.sort((a,b)=>a[0]-b[0]);
+  const arc=[0]; for(let i=1;i<=n;i++) arc.push(arc[i-1]+Math.hypot(loop[i%n][0]-loop[i-1][0], loop[i%n][1]-loop[i-1][1]));
+  for(const [x,ins] of xs){ const u=x/(W/2), bulge=crown*Math.max(0,1-u*u);
+    for(let i=0;i<=n;i++){ const p=loop[i%n], k=nor[i%n], z=p[0]+k[0]*(bulge-ins), y=p[1]+k[1]*(bulge-ins);
+      pos.push(x, y-(dip?dip(x,z):0), z); uv.push(x, arc[i]); } }
+  const S=n+1;
+  for(let a=0;a<xs.length-1;a++) for(let i=0;i<n;i++){ const p=a*S+i, q=p+S; idx.push(p,q,p+1, p+1,q,q+1); }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3)); geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const N=geo.attributes.normal;                                       // 首尾那条接缝的法线取平均，不留一道折痕
+  for(let a=0;a<xs.length;a++){ const p=a*S, q=p+n, v=new T.Vector3(N.getX(p)+N.getX(q),N.getY(p)+N.getY(q),N.getZ(p)+N.getZ(q)).normalize(); N.setXYZ(p,v.x,v.y,v.z); N.setXYZ(q,v.x,v.y,v.z); }
+  const mm=new T.Mesh(geo,mat); mm.castShadow=mm.receiveShadow=true; C.g.add(mm);
+  const e=xs[0][1], flat=loop.map((p,i)=>new T.Vector2(p[0]-nor[i][0]*e, p[1]-nor[i][1]*e)), tris=T.ShapeUtils.triangulateShape(flat,[]);   // 两头的侧面
+  for(const sx of [-1,1]){ const x=sx*W/2, cp=[], cu=[], cn=[];
+    for(const t of tris) for(const i of (sx<0?t:[t[0],t[2],t[1]])){ const p=flat[i]; cp.push(x,p.y-(dip?dip(x,p.x):0),p.x); cu.push(p.x,p.y); cn.push(sx,0,0); }
+    const cg=new T.BufferGeometry(); cg.setAttribute('position',new T.Float32BufferAttribute(cp,3)); cg.setAttribute('uv',new T.Float32BufferAttribute(cu,2)); cg.setAttribute('normal',new T.Float32BufferAttribute(cn,3));
+    const cmh=new T.Mesh(cg,mat); cmh.castShadow=cmh.receiveShadow=true; C.g.add(cmh); }
+  return mm;
+}
+/* POÄNG 扶手椅 68×82×100（brief: work/briefs/poang.md；结构对照 v19 裸框 / v12 后视 / v10 尺寸图，坐标 = docs/research/17 §3.10）。
+   每侧一条一体弯曲的层压木条：后端 → 贴地滑橇 → 前下弯 → 前立段 → 前上弯 → 扶手 → 后端上翘接在座背杆外侧，**没有后腿**；
+   座背框 = 每侧一条 S 形层压杆（座段前高后低 13°）；坐垫 / 靠垫 / 头枕卷。坐标写成 (z_ref, y) cm，z_ref 从椅背最后一点量起，模型 z = z_ref − 41 */
+MODELS['poang'] = (C) => {
+  const cm=C.cm, T=C.THREE, lin=c=>new T.Color(c).convertSRGBToLinear();
+  const pad  = C.M(lin(C.col), {fabric:true, rough:.95, sheen:.10, envI:.15});
+  const wood = C.M(lin(C.col2 || '#5f4034'), {wood:C.spec.wood||'beech', rough:.5, clear:.22, envI:.45});
+  const webM = C.M(lin('#5a5d63'), {fabric:true, rough:.9});
+  const blk  = C.M('#0b0b0c', {plastic:true, rough:.8});
+  const bolt = C.M('#4a4d51', {rough:.35, metal:.8});
+  const X=new T.Vector3(1,0,0), V=(x,p)=>new T.Vector3(cm(x), cm(p[1]), cm(p[0]-41));
+  const smooth=(pts,n,x)=>new T.CatmullRomCurve3(pts.map(p=>V(x,p)), false, 'centripetal').getSpacedPoints(n);
+  const ARM=[[8.4,1.1],[20,1.1],[35,1.1],[50,1.1],[60,1.1],[64.5,1.12],[66.9,1.6],[68.8,2.95],[70.05,5.2],[70.6,7.9],[70.95,13],[71.3,19],[71.5,26],[71.45,31],
+    [71.25,36.5],[70.95,40.8],[70.25,43.6],[68.95,45.9],[66.95,47.6],[64.4,48.6],[61.3,49.12],[50.1,50],[40,50.74],[30,51.46],[24.2,51.93],[20.2,52.4],[16.5,53.75],[13.3,55.7],[11,57.8],[9.2,60],[7.9,62]];
+  const RAIL=[[1.6,97.6],[1.3,92],[1.15,86],[1.3,81.2],[1.75,77.2],[3,72.1],[5.05,67.2],[7.2,63],[9.1,60],[11.7,57.1],[14.7,54],[17.45,51.05],[20.2,48],[22.3,44.6],[23.8,40.8],[24.4,36.9],[24.75,33.4],[25.45,29.95],[26.7,28],
+    [28.6,26.95],[31.8,26.6],[35,27.1],[41.2,28.5],[52.3,31.05],[63.4,33.6],[69.7,35.05],[75.2,36.15],[79.2,36.5]];
+  for(const sx of [-1,1]){
+    plyStrip(C, smooth(ARM,110,sx*31.1), X, cm(5.76), cm(2.2), wood);
+    plyStrip(C, smooth(RAIL,90,sx*25.33), X, cm(5.66), cm(2.3), wood);
+    C.ext([[-70.3,0],[-66.6,0],[-65.9,1],[-70,2.6]].map(p=>[cm(p[0]+41),cm(p[1])]), cm(2.8), blk, cm(sx*31.1-1.4), 0, 0, 'zy');                  // 前下弯底下的黑胶脚
+    for(const [z,y] of [[12.3,1.1],[71.5,26.9],[10.4,58.4]]){ const b=C.cyl(cm(.62),cm(.62),cm(.3),bolt, sx*cm(33.95), cm(y-.15), cm(z-41), 14); b.rotation.z=Math.PI/2; }   // 三颗螺栓
+  }
+  // 横档：顶档 / 夹钢带的一根 / 中 / 下（中间往后弯，v19），宽边顺着座背杆的切线
+  for(const [y,th,bow] of [[94,1.7,.3],[77.1,1.5,.35],[60.1,1.7,1.3],[43.6,1.7,.6]]){
+    let k=0; while(k<RAIL.length-2 && RAIL[k+1][1]>y) k++;
+    const p=RAIL[k], q=RAIL[k+1], f=(p[1]-y)/(p[1]-q[1]), c0=[p[0]+(q[0]-p[0])*f, y], l=Math.hypot(q[0]-p[0],q[1]-p[1]), t=[(q[0]-p[0])/l,(q[1]-p[1])/l];
+    const up=new T.Vector3(0,-t[1],-t[0]), path=(o)=>{ const a=[]; for(let i=0;i<=12;i++){ const u=-1+i/6, b=bow*(1-u*u)+o; a.push(V(u*22.6,[c0[0]+t[1]*b, c0[1]-t[0]*b])); } return a; };   // (t[1],−t[0]) = 往后往下
+    plyStrip(C, path(0), up, cm(5.7), cm(th), wood);
+    if(y>70 && y<80) plyStrip(C, path(-th/2-.12).slice(0,13).map(v=>v.setX(v.x*.95)), up, cm(3), cm(.16), C.M('#c9ccce',{rough:.45,metal:.6}));   // 钢带贴在这根的前面
+  }
+  const bar=(z,y,h,d,w)=>plyStrip(C, [-1,-.5,0,.5,1].map(u=>V(u*w/2,[z,y])), new T.Vector3(0,1,0), cm(h), cm(d), wood);
+  bar(71.2,26.95,5.7,1.9,56.3);                                                                    // 前横撑（两条前立段之间）
+  bar(12.3,1.12,2.1,5.6,56.3);                                                                     // 后地撑（贴地）
+  // 座面承托布：两根座杆之间，中间往下兜
+  { const pos=[],uv=[],idx=[], Z=[33,42,52,62,70,76.5], NX=12, zy=z=>{ let k=20; while(k<RAIL.length-2 && RAIL[k+1][0]<z) k++; const p=RAIL[k],q=RAIL[k+1]; return p[1]+(q[1]-p[1])*(z-p[0])/(q[0]-p[0]); };
+    for(const z of Z) for(let i=0;i<=NX;i++){ const u=-1+2*i/NX; pos.push(cm(u*22.6), cm(zy(z)+.7-2.6*(1-u*u)), cm(z-41)); uv.push(cm(u*22.6),cm(z)); }
+    for(let a=0;a<Z.length-1;a++) for(let i=0;i<NX;i++){ const p=a*(NX+1)+i, q=p+NX+1; idx.push(p,q,p+1, p+1,q,q+1); }
+    const geo=new T.BufferGeometry(); geo.setAttribute('position',new T.Float32BufferAttribute(pos,3)); geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); geo.setIndex(idx); geo.computeVertexNormals();
+    webM.side=T.DoubleSide; const mm=new T.Mesh(geo,webM); mm.castShadow=mm.receiveShadow=true; C.g.add(mm); }
+  const loop=(pts,n)=>new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(cm(p[0]-41),cm(p[1]),0)), true, 'centripetal').getSpacedPoints(n).slice(0,n).map(v=>[v.x,v.y]);
+  // 坐垫：前沿中间往下兜 1.8cm（每张实拍都有），越往后越平
+  const SEAT=[[34.9,28.7],[34,30],[33.8,31.6],[34.2,33.2],[35.3,34.5],[36.9,35.3],[40.4,36.1],[47.6,37.8],[57,40],[65.9,42.1],[71.6,43.3],[75.9,44],[78.3,44.1],[80,43.6],[81.2,42.5],[81.7,41.1],[81.5,39.8],[80.7,38.7],[79,38],[76,37.7],[66.4,35.8],[57.3,33.7],[46.6,31.2],[38,29.2]];
+  padSweep(C, loop(SEAT,72), cm(55.8), cm(1.6), cm(.3), (x,z)=>{ const u=x/cm(27.9), f=Math.max(0,Math.min(1,(z+cm(8))/cm(46))); return cm(1.9)*(1-u*u)*f; }, pad);
+  // 靠垫：前面 = 235 / 234 两段轮廓，背面贴着座背杆的前沿
+  const BACK=[[33.6,28.7],[33.1,30.8],[32.75,32.8],[32.4,35.9],[32.1,38.9],[31.1,43],[29.6,46.6],[27.2,50.5],[25.4,52.9],[22.4,56.3],[18.8,60],[15.45,63.8],[12.8,67.5],[10.6,71.7],[9.15,76.3],[8.3,79.6],[7.1,81.3],[5.5,81.9],[4,81.6],[3.1,80.4],
+    [3,78],[3.5,75.8],[4.6,72.1],[6.7,67.1],[9.2,62.5],[12.4,58.4],[15.3,55.2],[18.5,52],[21.9,48],[24.9,42],[26,35.3],[26.8,31],[28.2,29],[31,28.2]];
+  padSweep(C, loop(BACK,96), cm(55.8), cm(1.6), cm(.35), null, pad);
+  // 头枕卷：单独一卷，压在靠垫顶上
+  const HEAD=[[3,96.6],[2.75,90],[2.7,84.5],[3.4,82.5],[5.3,82.05],[7.2,82.7],[8.9,84.9],[9.75,87.5],[9.95,90.5],[9.65,93.8],[8.9,96.8],[7.8,98.8],[6.1,99.65],[4.5,99.6],[3.4,98.6]];
+  padSweep(C, loop(HEAD,48), cm(55.8), cm(2), cm(.3), null, pad);
 };
 
 /* STRANDMON 高背翼椅 82×96×101：尺寸图 v06（座高 43/座宽 50→扶手 16×2/背框内宽 54）；

@@ -1603,6 +1603,92 @@ async function run3DTest() {
         out.join(' ｜ ') + ' · -1 链接 ' + (CATALOG.find((c) => c.id === 'idasen-desk-1') || {}).url
       );
     }
+    /* S28-20：POÄNG 是悬臂椅 —— 每侧一条一体弯曲的层压木条（贴地滑橇 → 前立段 → 扶手 → 后端上翘），没有后腿。以前每侧四根方料围成闭合矩形、
+       座面水平、靠背是直板，扶手两头还有 9.3cm 宽的圆角块（整体宽 72.3）。独立量用射线与逐顶点包围盒，不读模型里的坐标 */
+    {
+      const sp = CATALOG.find((c) => c.id === 'poang');
+      const g = furn3D({ uid: -1, ref: 'poang', x: 0, y: 0, rot: 0 }, sp);
+      g.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster(),
+        F = cm2ft;
+      const hit = (o, d) => {
+        rc.set(new THREE.Vector3(F(o[0]), F(o[1]), F(o[2])), new THREE.Vector3(...d));
+        const h = rc.intersectObject(g, true)[0];
+        return h ? { x: h.point.x * 30.48, y: h.point.y * 30.48, hex: h.object.material.color.getHexString() } : null;
+      };
+      const bb = new THREE.Box3().setFromObject(g, true),
+        sz = bb.getSize(new THREE.Vector3()).multiplyScalar(30.48);
+      const fill = [sz.x / sp.w, sz.z / sp.d, sz.y / sp.h];
+      T(
+        'poang-fits-footprint',
+        fill.every((f) => f >= 0.92 && f <= 1.02) && sz.x <= 68.5 && bb.min.y * 30.48 >= -0.5,
+        '填充率 ' +
+          fill.map((f) => (f * 100).toFixed(1) + '%').join(' / ') +
+          ' · 宽 ' +
+          sz.x.toFixed(1) +
+          'cm · 最低 ' +
+          (bb.min.y * 30.48).toFixed(2) +
+          'cm'
+      );
+      /* 从侧面水平打：椅子后半截、离地 5–20cm 什么都碰不到（贴地滑橇在 2.2cm 以下）；前立段在 z≈30 */
+      const rear = [];
+      for (const z of [-38, -34, -30, -27, -24, -21, -18])
+        for (const y of [5, 9, 14, 19]) if (hit([200, y, z], [-1, 0, 0])) rear.push(z + '@' + y);
+      const skid = hit([31, 20, -28], [0, -1, 0]),
+        post = hit([200, 14, 30], [-1, 0, 0]);
+      T(
+        'poang-no-rear-legs',
+        !rear.length && !!skid && skid.y > 1 && skid.y < 3.5 && !!post && post.x > 32,
+        '后半截离地 5–20cm：' +
+          (rear.length ? '碰到 ' + rear.join(' ') : '空的') +
+          ' · 滑橇顶 ' +
+          (skid ? skid.y.toFixed(1) : '无') +
+          'cm · 前立段 ' +
+          (post ? 'x=' + post.x.toFixed(1) : '无')
+      );
+      /* 座面前高后低（13° 左右）；扶手后端上翘过 58cm；靠背是弯的：中段比头尾连线靠后凹进去 */
+      const seatB = hit([0, 60, 4], [0, -1, 0]),
+        seatF = hit([0, 60, 30], [0, -1, 0]),
+        tip = hit([31, 120, -32.5], [0, -1, 0]),
+        arm = hit([31, 120, 5], [0, -1, 0]);
+      const railZ = (y) => {
+        rc.set(new THREE.Vector3(F(25.4), F(y), F(-200)), new THREE.Vector3(0, 0, 1));
+        const h = rc.intersectObject(g, true)[0];
+        return h ? h.point.z * 30.48 : NaN;
+      };
+      const zs = [33, 60, 90].map(railZ);
+      const rise = seatF && seatB ? seatF.y - seatB.y : 0;
+      T(
+        'poang-bentwood-shape',
+        rise >= 4 &&
+          rise <= 9 &&
+          !!tip &&
+          tip.y > 58 &&
+          tip.y < 65 &&
+          !!arm &&
+          arm.y > 50 &&
+          arm.y < 54 &&
+          zs[0] - zs[1] > 10 &&
+          zs[1] - zs[2] > 4,
+        '座面前沿比后部高 ' +
+          rise.toFixed(1) +
+          'cm · 扶手 ' +
+          (arm ? arm.y.toFixed(1) : '无') +
+          ' → 后端 ' +
+          (tip ? tip.y.toFixed(1) : '无') +
+          'cm · 座背杆背面 z（离地 33 / 60 / 90）' +
+          zs.map((z) => z.toFixed(1)).join(' / ')
+      );
+      const seatHex = seatF && seatF.hex,
+        armHex = arm && arm.hex;
+      const lin = (h) => new THREE.Color(h).convertSRGBToLinear().getHexString();
+      T(
+        'poang-frame-cushion-colors',
+        !!sp.color2 && seatHex === lin(sp.color) && armHex === lin(sp.color2),
+        '坐垫 #' + seatHex + '（条目 color ' + sp.color + '）· 框架 #' + armHex + '（color2 ' + sp.color2 + '）'
+      );
+      disposeOwned(g);
+    }
     T(
       'catalog-climbers',
       CATALOG.filter((c) => c.kind === 'climber').length >= 13,
