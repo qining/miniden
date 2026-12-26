@@ -321,6 +321,15 @@ export function traceLines(gray: ArrayLike<number>, w: number, h: number, opts: 
 /* S28g（S28-23）：标定距离的解析 —— 一个框里能打 20'0" / 29′ 6″ / 20 ft 6 in / 6" / 8.99m / 899cm / 3660mm / 6米 / 610厘米；
    裸数字按 unit 解释（'m' 米 / 'cm' 厘米 / 'ftin' 英尺）；全角数字、全角小数点、全角 / 弯引号的撇号与双撇号先归一。
    返回米；认不出、≤ 0、不是有限数 → null（调用方说「填法」，不猜） */
+const VULGAR: Record<string, string> = {
+  '\u00BC': '1/4',
+  '\u00BD': '1/2',
+  '\u00BE': '3/4',
+  '\u215B': '1/8',
+  '\u215C': '3/8',
+  '\u215D': '5/8',
+  '\u215E': '7/8',
+};
 export type DistUnit = 'm' | 'cm' | 'ftin';
 export function parseDistance(raw: unknown, unit: DistUnit): number | null {
   if (typeof raw !== 'string') return null;
@@ -332,13 +341,25 @@ export function parseDistance(raw: unknown, unit: DistUnit): number | null {
     .replace(/[\uFF0E\u3002]/g, '.') // 全角句点 / 句号
     .replace(/[\u2032\u2019\uFF07\u00B4]/g, "'") // ′ ’ ＇ ´
     .replace(/[\u2033\u201D\uFF02]/g, '"') // ″ ” ＂
-    .replace(/\s+/g, ' ');
+    .replace(/[\u2010-\u2015\u2212\uFF0D]/g, '-') // 各种连字符 / 破折号 / 减号
+    .replace(/[\u00BC-\u00BE\u215B-\u215E]/g, (c) => ' ' + VULGAR[c]) // ½ ¼ ¾ ⅛ ⅜ ⅝ ⅞
+    .replace(/\s+/g, ' ')
+    .trim();
   const num = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
   const pos = (v: number): number | null => (Number.isFinite(v) && v > 0 ? v : null);
-  let m = s.match(new RegExp(`^${num} ?(?:'|ft|feet|foot|英尺|尺) ?(?:${num} ?(?:"|in|inch|inches|英寸|寸)?)?$`));
-  if (m) return pos((parseFloat(m[1]) + (m[2] ? parseFloat(m[2]) / 12 : 0)) * 0.3048);
-  m = s.match(new RegExp(`^${num} ?(?:"|in|inch|inches|英寸)$`));
-  if (m) return pos(parseFloat(m[1]) * 0.0254);
+  // 英寸：6 / 6.5 / 1/2 / 6 1/2 / 6-1/2（北美图纸的标注大多是 12'-6" 或 12'-6 1/2"）
+  const inch = '(\\d+[ -]\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?|\\.\\d+)';
+  const inches = (t: string): number =>
+    t.split(/[ -]/).reduce((a, q) => {
+      const [n, d] = q.split('/');
+      return a + (d === undefined ? parseFloat(n) : parseFloat(n) / parseFloat(d));
+    }, 0);
+  let m = s.match(
+    new RegExp(`^${num} ?(?:'|ft|feet|foot|英尺|尺) ?(?:(?:- ?)?${inch} ?(?:"|in|inch|inches|英寸|寸)?)?$`)
+  );
+  if (m) return pos((parseFloat(m[1]) + (m[2] ? inches(m[2]) / 12 : 0)) * 0.3048);
+  m = s.match(new RegExp(`^${inch} ?(?:"|in|inch|inches|英寸)$`));
+  if (m) return pos(inches(m[1]) * 0.0254);
   m = s.match(new RegExp(`^${num} ?(mm|毫米|cm|厘米|公分|m|米|meter|meters|metre|metres)$`));
   if (m) {
     const v = parseFloat(m[1]);
