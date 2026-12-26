@@ -109,6 +109,10 @@ async function runPBTest() {
     (tgt || document.body).dispatchEvent(
       new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: !!sh })
     );
+  const keyCtrl = (k) =>
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ctrlKey: true })
+    );
   const clickEl = async (sel) => {
     const el = Q(sel);
     if (el) el.click();
@@ -815,19 +819,19 @@ async function runPBTest() {
         await tick();
         await enterEdit();
         await pbReset();
-        // 方向键微调内置墙：1cm 逐厘米（墙不受门垛约束）
+        // 方向键微调内置墙：1cm 逐厘米（墙不受门垛约束）。S28g 复核第 1 轮起相连的墙不带 Ctrl 时跟着走、沿自己方向的键不动它（第 83 节）；四个方向随便挪 = 按住 Ctrl
         {
           await setTool('select');
           await tap((pbWall.x1 + pbWall.x2) / 2, (pbWall.y1 + pbWall.y2) / 2);
           const w0 = entById(wallEdit.sel.id).geom;
           const wx0 = w0.x1,
             wy0 = w0.y1;
-          key('ArrowRight');
+          keyCtrl('ArrowRight');
           await tick();
           const w1 = entById(wallEdit.sel.id).geom;
           const dx1 = w1.x1 - wx0,
             dy1 = w1.y1 - wy0;
-          key('ArrowUp');
+          keyCtrl('ArrowUp');
           await tick();
           const w2 = entById(wallEdit.sel.id).geom;
           T(
@@ -1732,12 +1736,12 @@ async function runPBTest() {
             'wMsg=' + Math.round(mr.width) + 'x' + Math.round(mr.height) + ' hint=' + getComputedStyle(hint).display
           );
         }
-        // 改这段：+2ft，起点必须不动（等价于拖终点）。S28g（S28-32）起固定哪一头可选（缺省固定离点击处远的那一头）：这里显式选「固定起点」
+        // 改这段：+0.5ft（S28g 复核第 1 轮起伸得比旁边的窗 / 隔墙能让的多会拒收 —— 示例户型这一面 +2ft 会把窗推过隔墙的 T 口），起点必须不动（等价于拖终点）。S28g（S28-32）起固定哪一头可选（缺省固定离点击处远的那一头）：这里显式选「固定起点」
         const live = selWallSeg();
         const x1b = live.x1,
           y1b = live.y1;
         Q('#wLenFixSeg button[data-fix="0"]').click();
-        const target = L0 + 2;
+        const target = L0 + 0.5;
         Q('#wLen').value = String(Math.round(target * 30.48));
         Q('#wLen').dispatchEvent(new Event('input', { bubbles: true })); // S28-05：像真实键入一样派发（失焦不提交）
         Q('#wLen').dispatchEvent(new Event('change', { bubbles: true }));
@@ -3206,7 +3210,7 @@ async function runPBTest() {
       drawWallEdit();
       const u22ring0 = undoRing.length;
       for (let i = 0; i < 5; i++) {
-        key('ArrowRight', document.body);
+        keyCtrl('ArrowRight');
         await tick();
       }
       T(
@@ -34507,6 +34511,694 @@ async function runPBTest() {
         );
       } catch (e) {
         T('pb-s28g-clean-exit', false, 'EXC ' + e.message);
+      }
+    }
+    /* ===== 第 83 节 · S28g 复核第 1 轮（独立代码审查 R1-01–07 · 真实点击 r1-01–08 · 对抗审查 ADV-01–10）=====
+       同一份空白户型，每条先把墙 / 窗 / 门 / 房间清空再搭自己的几何；坐标从占位画布派生。 */
+    {
+      const plans83 = PLAN_REG.plans.length;
+      let id83 = null,
+        X = 0,
+        Y = 0;
+      const wd83 = cmToWd(9);
+      const g83 = (id) => effWalls().find((s) => s._id === id);
+      const len83 = (s) => Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+      const m83 = (r) => roomArea(r) * 0.092903;
+      const msg83 = () => (Q('#wMsg') || {}).textContent || '';
+      let dragMsg83 = '';
+      const r2 = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+      const wipe83 = async () => {
+        if (imgMove) setImgMove(false);
+        await enterEdit();
+        wallEdit.drawPts = [];
+        await setTool('select');
+        for (const k of ['walls', 'windows', 'doors', 'rooms', 'outlets', 'solids', 'dividers'])
+          if (DOC[k]) DOC[k] = [];
+        DOC.baseImage = null;
+        wallEdit.sel = null;
+        geoChanged();
+        Q('#wThick').value = '9';
+        Q('#wThick').dispatchEvent(new Event('change'));
+        fit2DToContent();
+        drawWallEdit();
+        await tick();
+      };
+      /* 闭合矩形（四段：上 / 右 / 下 / 左，端点首尾相接）；房间由「画房间范围」的同一判据认出来 */
+      const box83 = async (w, d, wd) => {
+        const a = [
+          pushUserWall(X, Y, X + w, Y, 'w', wd || wd83),
+          pushUserWall(X + w, Y, X + w, Y + d, 'w', wd || wd83),
+          pushUserWall(X + w, Y + d, X, Y + d, 'w', wd || wd83),
+          pushUserWall(X, Y + d, X, Y, 'w', wd || wd83),
+        ];
+        geoChanged();
+        autoRoomsAfterDraw([]);
+        await tick();
+        return a.map((e) => e.id);
+      };
+      const hover83 = async (fx, fy) => {
+        const [x, y] = SPT(fx, fy);
+        fire('pointermove', x, y, { buttons: 0 });
+        await tick();
+      };
+      const drag83 = async (fx, fy, dx, dy) => {
+        wallEdit.sel = null;
+        drawWallEdit();
+        const [x, y] = SPT(fx, fy),
+          k = pxPerFtNow();
+        fire('pointerdown', x, y);
+        await tick();
+        fire('pointermove', x + dx * k, y + dy * k);
+        await tick();
+        await tick();
+        dragMsg83 = msg83();
+        fire('pointerup', x + dx * k, y + dy * k);
+        await tick();
+      };
+      const len83Set = async (id, cm, fix) => {
+        wallEdit.sel = { kind: 'w', id };
+        updateWallBarFromSel();
+        wallEdit.lenFix = fix || 0;
+        fillLenCtl();
+        Q('#wLen').value = String(cm);
+        Q('#wLenApply').click();
+        await tick();
+      };
+      const sec83 = async (name, fn) => {
+        try {
+          await wipe83();
+          await fn(name);
+        } catch (e) {
+          T(name, false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+      };
+      state.unit = 'cm';
+      await enterEdit();
+      Q('#btnPlanNew').click();
+      await tick();
+      id83 = PLAN_ID;
+      X =
+        Math.min.apply(
+          null,
+          floorPts().map((p) => p[0])
+        ) + 2;
+      Y =
+        Math.min.apply(
+          null,
+          floorPts().map((p) => p[1])
+        ) + 2;
+
+      /* 83.1 R1-01 / ADV-01：贴着带门洞、带窗的墙画房间，洞口上不许补实墙 */
+      for (const kind of ['d', 'g'])
+        await sec83('pb-s28g-r1-rect-keeps-opening-' + (kind === 'd' ? 'door' : 'window'), async (nm) => {
+          pushUserWall(X, Y, X + 9, Y, 'w', wd83);
+          pushUserWall(X + 9, Y, X + 9, Y + 3, 'w', wd83);
+          const op =
+            kind === 'g'
+              ? pushUserWindow(X + 9, Y + 3, X + 9, Y + 6, wd83)
+              : pushUserWall(X + 9, Y + 3, X + 9, Y + 6, 'd', wd83);
+          pushUserWall(X + 9, Y + 6, X + 9, Y + 11, 'w', wd83);
+          pushUserWall(X + 9, Y + 11, X, Y + 11, 'w', wd83);
+          pushUserWall(X, Y + 11, X, Y, 'w', wd83);
+          geoChanged();
+          autoRoomsAfterDraw([]);
+          await tick();
+          const w0 = effWalls().length,
+            r0 = effRooms().length;
+          await setTool('rect');
+          await tap(X + 9.15, Y + 0.15);
+          await hover83(X + 14, Y + 9);
+          await tap(X + 14, Y + 9);
+          const over = effWalls().filter(
+            (s) =>
+              s._id !== op.id &&
+              s.t === 'w' &&
+              Math.abs(s.x1 - X - 9) < 0.05 &&
+              Math.abs(s.x2 - X - 9) < 0.05 &&
+              Math.min(s.y1, s.y2) < Y + 5 &&
+              Math.max(s.y1, s.y2) > Y + 4
+          );
+          T(
+            nm,
+            effWalls().length === w0 + 3 &&
+              over.length === 0 &&
+              effRooms().length === r0 + 1 &&
+              /已有的墙/.test(msg83()),
+            '墙 ' +
+              w0 +
+              '→' +
+              effWalls().length +
+              '（要 +3）· 盖在洞口上的实墙 ' +
+              over.length +
+              ' 段 · 房间 ' +
+              r0 +
+              '→' +
+              effRooms().length +
+              ' · 「' +
+              msg83().slice(0, 60) +
+              '」'
+          );
+        });
+
+      /* 83.2 R1-02：改墙段长度 —— 邻接的窗 / 门洞整扇平移（宽度不变、门跟着），由再下一段墙吸收；吸收不了就拒收、一个坐标都不动 */
+      for (const kind of ['g', 'd'])
+        await sec83('pb-s28g-r1-len-edit-slides-' + (kind === 'g' ? 'window' : 'doorway'), async (nm) => {
+          const a = pushUserWall(X, Y + 3, X + 5, Y + 3, 'w', wd83),
+            op =
+              kind === 'g'
+                ? pushUserWindow(X + 5, Y + 3, X + 8, Y + 3, wd83)
+                : pushUserWall(X + 5, Y + 3, X + 8, Y + 3, 'd', wd83),
+            b = pushUserWall(X + 8, Y + 3, X + 14, Y + 3, 'w', wd83);
+          const door = kind === 'd' ? pushUserDoor(X + 5, Y + 3, X + 8, Y + 3) : null;
+          geoChanged();
+          await len83Set(a.id, 183);
+          const o1 = g83(op.id),
+            b1 = g83(b.id),
+            wOk =
+              kind === 'g'
+                ? Math.abs(DOC.windows[0].width - 3) < 0.011
+                : Math.abs(door.geom.x1 - o1.x1) < 0.011 && Math.abs(door.geom.x2 - o1.x2) < 0.011;
+          const slid =
+            Math.abs(len83(o1) - 3) < 0.011 &&
+            Math.abs(o1.x1 - (X + 6)) < 0.02 &&
+            Math.abs(b1.x2 - (X + 14)) < 1e-6 &&
+            Math.abs(b1.x1 - o1.x2) < 0.011;
+          const snap = JSON.stringify([DOC.walls, DOC.windows, DOC.doors]),
+            u0 = undoRing.length;
+          await len83Set(a.id, 400); // 5.8 ft 的余量不够（要 7.1）
+          const same = JSON.stringify([DOC.walls, DOC.windows, DOC.doors]) === snap && undoRing.length === u0;
+          T(
+            nm,
+            slid && wOk && same && /改不了/.test(msg83()),
+            '183cm：洞口 ' +
+              r2(o1.x1 - X) +
+              '–' +
+              r2(o1.x2 - X) +
+              '（要 6–9）· 宽 / 门跟着=' +
+              wOk +
+              ' · 后段到 ' +
+              r2(b1.x1 - X) +
+              '–' +
+              r2(b1.x2 - X) +
+              ' · 400cm 拒收且没动=' +
+              same +
+              '「' +
+              msg83().slice(0, 50) +
+              '」'
+          );
+        });
+
+      /* 83.3 R1-03 / r1-02 / ADV-07：墙一次挪 95cm / 5ft，单面墙的颜色跟着走 */
+      await sec83('pb-s28g-r1-face-survives-far-move', async (nm) => {
+        const ids = await box83(16, 10);
+        const setFace = () => {
+          const r = effRooms()[0],
+            y = Math.max.apply(
+              null,
+              r.poly.map((p) => p[1])
+            ),
+            i = r.poly.findIndex(
+              (p, k) => Math.abs(p[1] - y) < 0.05 && Math.abs(r.poly[(k + 1) % r.poly.length][1] - y) < 0.05
+            );
+          r.faces = [{ a: r.poly[i].slice(), b: r.poly[(i + 1) % r.poly.length].slice(), wall: { color: '#4f604f' } }];
+          geoChanged();
+          return y;
+        };
+        const got = () => {
+          const r = effRooms()[0],
+            y = Math.max.apply(
+              null,
+              r.poly.map((p) => p[1])
+            ),
+            i = r.poly.findIndex(
+              (p, k) => Math.abs(p[1] - y) < 0.05 && Math.abs(r.poly[(k + 1) % r.poly.length][1] - y) < 0.05
+            ),
+            f = faceOf(r, r.poly[i], r.poly[(i + 1) % r.poly.length]);
+          return { y, c: f && f.wall && f.wall.color, n: (r.faces || []).length };
+        };
+        const y0 = setFace();
+        await len83Set(ids[1], 400);
+        const a = got();
+        undoStep();
+        await tick();
+        await drag83(X + 4, Y + 10, 0, 5);
+        const b = got();
+        undoStep();
+        await tick();
+        const c = got();
+        T(
+          nm,
+          a.c === '#4f604f' &&
+            a.n === 1 &&
+            a.y - y0 > 3 &&
+            b.c === '#4f604f' &&
+            b.n === 1 &&
+            b.y - y0 > 4.5 &&
+            c.c === '#4f604f' &&
+            Math.abs(c.y - y0) < 1e-6,
+          '右墙 305→400：底边 +' +
+            r2(a.y - y0) +
+            'ft 颜色=' +
+            a.c +
+            ' · 拖 5ft：+' +
+            r2(b.y - y0) +
+            ' 颜色=' +
+            b.c +
+            ' · 撤销后=' +
+            c.c
+        );
+      });
+
+      /* 83.4 R1-04 / r1-05：移动底图里 Esc 只结束移动、不退改户型；换工具 = 结束移动，第一下点击落点；点一下没拖 = 不进撤销环 */
+      await sec83('pb-s28g-r1-imgmove-esc-and-tool-switch', async (nm) => {
+        const cv = document.createElement('canvas');
+        cv.width = 64;
+        cv.height = 48;
+        DOC.baseImage = { data: cv.toDataURL('image/png'), w: 64, h: 48, mPerPx: 0.1, ox: X, oy: Y };
+        geoChanged();
+        setImgMove(true);
+        key('ArrowRight');
+        key('Escape');
+        await tick();
+        const esc = [wallEdit.on, !!imgMove];
+        setImgMove(true);
+        const u0 = undoRing.length;
+        await tap(X + 3, Y + 3);
+        const idle = undoRing.length - u0;
+        setImgMove(true);
+        await setTool('wall');
+        const off = !imgMove;
+        await tap(X + 3, Y + 3);
+        const n = wallEdit.drawPts.length;
+        T(
+          nm,
+          esc[0] === true && esc[1] === false && idle === 0 && off && n === 1,
+          'Esc 后 [改户型, 移动底图]=' +
+            JSON.stringify(esc) +
+            ' · 点一下没拖：撤销环 +' +
+            idle +
+            ' · 换到画墙：移动结束=' +
+            off +
+            '、第一下落点 ' +
+            n
+        );
+      });
+
+      /* 83.5 R1-05 / r1-03：大房间中间套画一间不贴墙的 —— 各是各的房间，大房间的身份 / 名字不动，提示行报的是新的那间 */
+      for (const at of ['center', 'offset'])
+        await sec83('pb-s28g-r1-island-room-' + at, async (nm) => {
+          await box83(20, 14);
+          const A = effRooms()[0],
+            id0 = A.id,
+            pos = A.pos.slice(),
+            a0 = m83(A);
+          const cx = at === 'center' ? pos[0] - 2.5 : X + 2.5,
+            cy = at === 'center' ? pos[1] - 2 : Y + 2.5;
+          await setTool('rect');
+          await tap(cx, cy);
+          await hover83(cx + 5, cy + 4);
+          await tap(cx + 5, cy + 4);
+          const rs = effRooms(),
+            big = rs.find((r) => r.id === id0),
+            small = rs.find((r) => r.id !== id0);
+          const inner = small && roomForRegion(roomRegionAt(cx + 2.5, cy + 2).region) === small,
+            outer = big && roomForRegion(roomRegionAt(X + 18, Y + 12).region) === big;
+          const sel = wallEdit.sel && small && wallEdit.sel.id === small.id;
+          T(
+            nm,
+            rs.length === 2 &&
+              !!big &&
+              !!small &&
+              m83(small) < 2.2 &&
+              Math.abs(m83(big) - (a0 - ((153 + 18) * (122 + 18)) / 1e4)) < 0.15 &&
+              inner &&
+              outer &&
+              sel &&
+              big.pos[0] !== undefined &&
+              !ptInPoly(big.pos, small.poly) &&
+              /房间 2/.test(msg83()),
+            '房间 ' +
+              rs.map((r) => r.label + ' ' + m83(r).toFixed(2)).join(' / ') +
+              '（原 ' +
+              a0.toFixed(2) +
+              '）· 点里面=小间 ' +
+              inner +
+              ' 点外圈=大间 ' +
+              outer +
+              ' · 选中小间=' +
+              sel +
+              ' · 「' +
+              msg83().slice(0, 50) +
+              '」'
+          );
+        });
+
+      /* 83.6 R1-06 / ADV-09：键入长度后用鼠标点 = 朝点的方向落键入的长度、数字清掉，回车只收口；撤空链后数字不带到下一条线 */
+      await sec83('pb-s28g-r1-typed-then-click', async (nm) => {
+        await setTool('wall');
+        await tap(X + 1, Y + 1);
+        for (const k of ['4', '0', '0']) key(k);
+        await tap(X + 6, Y + 1.1);
+        const p = wallEdit.drawPts.map((q) => q.slice()),
+          L = p.length === 2 ? Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) * 30.48 : NaN,
+          typed = wallEdit.typed;
+        key('Enter');
+        await tick();
+        const closed = wallEdit.drawPts.length === 0,
+          n = effWalls().length;
+        await tap(X + 1, Y + 4);
+        for (const k of ['3', '0', '0']) key(k);
+        undoKey();
+        await tick();
+        const t2 = wallEdit.typed;
+        await tap(X + 2, Y + 5);
+        const t3 = wallEdit.typed;
+        wallEdit.drawPts = [];
+        T(
+          nm,
+          Math.abs(L - 400) < 0.5 && typed === '' && closed && n === 1 && t2 === '' && t3 === '',
+          '点下的一段 ' +
+            r2(L) +
+            ' cm · 数字「' +
+            typed +
+            '」· 回车收口=' +
+            closed +
+            ' 墙 ' +
+            n +
+            ' 段 · 撤空后「' +
+            t2 +
+            '」新起点后「' +
+            t3 +
+            '」'
+        );
+      });
+
+      /* 83.7 r1-01：外墙整面往里挪过房间标签点 —— 轮廓 / 面积按新墙位，标签回到屋里 */
+      await sec83('pb-s28g-r1-refit-past-label', async (nm) => {
+        const ids = await box83(16, 11);
+        const t = pbDrawnThick(g83(ids[0]));
+        await len83Set(ids[1], 150);
+        const r = effRooms()[0],
+          want = (16 - t) * (150 / 30.48 - t) * 0.092903,
+          a = m83(r),
+          inside = ptInPoly(r.pos, r.poly);
+        undoStep();
+        await tick();
+        await drag83(X + 4, Y + 11, 0, -7);
+        const b = m83(effRooms()[0]),
+          want2 = (16 - t) * (4 - t) * 0.092903;
+        T(
+          nm,
+          Math.abs(a - want) < 0.1 && inside && Math.abs(b - want2) < 0.15,
+          '改长 150：' +
+            a.toFixed(2) +
+            ' m²（要 ' +
+            want.toFixed(2) +
+            '）标签在屋里=' +
+            inside +
+            ' · 拖 7ft：' +
+            b.toFixed(2) +
+            '（要 ' +
+            want2.toFixed(2) +
+            '）'
+        );
+      });
+
+      /* 83.8 r1-08 / ADV-06：拖墙身拖过对面的墙 / 隔墙 —— 停在前面，不留零长度、不翻面，再拖回来还是原来的矩形；隔墙自己拖也不穿出外墙 */
+      await sec83('pb-s28g-r1-drag-stops-at-wall', async (nm) => {
+        const ids = await box83(10, 10);
+        await drag83(X + 5, Y + 10, 0, -11);
+        const y1 = g83(ids[2]).y1,
+          s1 = [1, 3].map((k) => g83(ids[k])),
+          l1 = s1.map((s) => (s ? len83(s) : 0)),
+          said = /到头了/.test(dragMsg83),
+          a1 = m83(effRooms()[0]);
+        await drag83(X + 5, y1, 0, 6);
+        const back = [1, 3].map((k) => g83(ids[k])).every((s) => s && Math.abs(len83(s) - (y1 - Y + 6)) < 0.05),
+          top = Math.abs(g83(ids[0]).y1 - Y) < 1e-6;
+        await wipe83();
+        const ids2 = await box83(16, 10),
+          part = pushUserWall(X + 8, Y, X + 8, Y + 10, 'w', wd83).id;
+        geoChanged();
+        await drag83(X + 16, Y + 5, -11, 0);
+        const rx = g83(ids2[1]).x1 - X;
+        undoStep();
+        await tick();
+        await drag83(X + 8, Y + 5, 8.6, 0);
+        const px = g83(part).x1 - X;
+        T(
+          nm,
+          l1.every((v) => v > 0.17 && v < 1) &&
+            y1 > Y &&
+            said &&
+            a1 < 1 &&
+            back &&
+            top &&
+            rx > 8 &&
+            rx < 9 &&
+            px < 16 &&
+            px > 15,
+          '底墙拖过顶墙：两侧剩 ' +
+            l1.map(r2).join(' / ') +
+            ' ft、面积 ' +
+            a1.toFixed(2) +
+            '、「到头了」=' +
+            said +
+            ' · 拖回 6ft 矩形完好=' +
+            back +
+            ' · 右墙拖过 x=8 的隔墙停在 ' +
+            r2(rx) +
+            ' · 隔墙拖过右墙停在 ' +
+            r2(px)
+        );
+      });
+
+      /* 83.9 ADV-02：邻墙的起点被带着动，挂在它上面的插座在世界坐标里不动；Esc 回滚逐位 */
+      await sec83('pb-s28g-r1-outlet-stays-put', async (nm) => {
+        const ids = await box83(16, 12); // 左墙 = 下 → 上，起点就是会动的那一头
+        DOC.outlets = [
+          { id: 'ol83', kind: 'std', host: 'wall', hostId: ids[3], at: 6, side: 1, dh: 0, h: 1, x: 0, y: 0, rot: 0 },
+        ];
+        geoChanged();
+        const p0 = outletPose(effOutlets()[0]);
+        await drag83(X + 4, Y + 12, 0, 2);
+        const o1 = effOutlets()[0],
+          p1 = outletPose(o1),
+          at1 = o1.at;
+        undoStep();
+        await tick();
+        const [x, y] = SPT(X + 4, Y + 12);
+        fire('pointerdown', x, y);
+        fire('pointermove', x, y + 2 * pxPerFtNow());
+        await tick();
+        key('Escape');
+        await tick();
+        const at2 = effOutlets()[0].at;
+        T(
+          nm,
+          Math.abs(p1.y - p0.y) < 0.02 && Math.abs(p1.x - p0.x) < 0.02 && Math.abs(at1 - 8) < 0.05 && at2 === 6,
+          '插座 (' +
+            r2(p0.x - X) +
+            ',' +
+            r2(p0.y - Y) +
+            ') → (' +
+            r2(p1.x - X) +
+            ',' +
+            r2(p1.y - Y) +
+            ') · at 6→' +
+            at1 +
+            ' · Esc 后 at=' +
+            at2
+        );
+      });
+
+      /* 83.10 ADV-03：方向键挪墙，相连的墙跟着、墙角不裂；十下 1cm = 10cm；沿自己方向的键不动它；Ctrl+方向键只动这一段 */
+      await sec83('pb-s28g-r1-arrow-nudge-carries', async (nm) => {
+        const ids = await box83(16, 12);
+        wallEdit.sel = { kind: 'w', id: ids[2] };
+        for (let i = 0; i < 10; i++) key('ArrowDown');
+        key('ArrowDown', null, true);
+        await tick();
+        const dy = (g83(ids[2]).y1 - Y - 12) * 30.48,
+          closed = Math.abs(g83(ids[1]).y2 - g83(ids[2]).y1) < 1e-6 && Math.abs(g83(ids[3]).y1 - g83(ids[2]).y2) < 1e-6;
+        const x0 = g83(ids[2]).x1;
+        key('ArrowRight');
+        const along = g83(ids[2]).x1 === x0;
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'ArrowDown',
+            bubbles: true,
+            cancelable: true,
+            ctrlKey: true,
+            shiftKey: true,
+          })
+        );
+        await tick();
+        const solo = g83(ids[2]).y1 - g83(ids[1]).y2;
+        T(
+          nm,
+          Math.abs(dy - 20) < 0.1 && closed && along && Math.abs(solo * 30.48 - 10) < 0.1,
+          '10×1cm + 1×10cm = ' +
+            dy.toFixed(2) +
+            ' cm · 墙角闭合=' +
+            closed +
+            ' · → 键不动=' +
+            along +
+            ' · Ctrl+Shift+↓ 只动这一段：拉开 ' +
+            (solo * 30.48).toFixed(1) +
+            ' cm'
+        );
+      });
+
+      /* 83.11 ADV-04：贴着 30cm 厚的墙键入 300 × 300，净尺寸就是 300 × 300 */
+      await sec83('pb-s28g-r1-rect-net-size-thick-neighbour', async (nm) => {
+        await box83(10, 12, cmToWd(30));
+        const id0 = effRooms()[0].id;
+        await setTool('rect');
+        const th = 15 / 30.48;
+        await tap(X + 10 + th, Y + 1);
+        await hover83(X + 14, Y + 5);
+        for (const k of ['3', '0', '0']) key(k);
+        key('Tab');
+        for (const k of ['3', '0', '0']) key(k);
+        key('Enter');
+        await tick();
+        const r = effRooms().find((q) => q.id !== id0),
+          xs = r ? r.poly.map((p) => p[0]) : [0],
+          w = (Math.max.apply(null, xs) - Math.min.apply(null, xs)) * 30.48;
+        T(
+          nm,
+          !!r && Math.abs(w - 300) < 1 && Math.abs(m83(r) - 9) < 0.06 && /净 300 cm × 300 cm/.test(msg83()),
+          '实际净宽 ' +
+            w.toFixed(1) +
+            ' cm · ' +
+            (r ? m83(r).toFixed(2) : '?') +
+            ' m²（要 9.00）·「' +
+            msg83().slice(0, 40) +
+            '」'
+        );
+      });
+
+      /* 83.12 ADV-05：删掉的房间，在屋外画一段不相干的墙不会让它复活；之后真把那一块隔开，新的两块照样成房间 */
+      await sec83('pb-s28g-r1-deleted-room-stays-deleted', async (nm) => {
+        await box83(16, 12);
+        await setTool('wall');
+        await tap(X + 8, Y);
+        await tap(X + 8, Y + 12);
+        key('Enter');
+        await tick();
+        const n0 = effRooms().length,
+          del = effRooms().find((r) => r.pos[0] > X + 8);
+        DOC.rooms = DOC.rooms.filter((r) => r !== del);
+        geoChanged();
+        await tap(X + 18, Y + 2);
+        await tap(X + 18, Y + 6);
+        key('Enter');
+        await tick();
+        const n1 = effRooms().length;
+        await tap(X + 8, Y + 6);
+        await tap(X + 16, Y + 6);
+        key('Enter');
+        await tick();
+        const n2 = effRooms().length;
+        T(
+          nm,
+          n0 === 2 && n1 === 1 && n2 === 3,
+          '两间 ' + n0 + ' → 删一间、屋外画墙后 ' + n1 + '（要 1）→ 把那块隔成两半后 ' + n2 + '（要 3）'
+        );
+      });
+
+      /* 83.13 ADV-08：墙端停在邻墙的墙面上（离中心线半个墙厚）也算相连 */
+      await sec83('pb-s28g-r1-face-touch-is-connected', async (nm) => {
+        const T30 = cmToWd(30),
+          h = 15 / 30.48;
+        const bot = pushUserWall(X, Y + 10, X + 14, Y + 10, 'w', T30),
+          l = pushUserWall(X + 1, Y, X + 1, Y + 10 - h, 'w', wd83),
+          r = pushUserWall(X + 12, Y + 10 - h, X + 12, Y, 'w', wd83);
+        geoChanged();
+        await drag83(X + 5, Y + 10, 0, 1);
+        const dy = g83(bot.id).y1 - Y - 10,
+          a = g83(l.id).y2 - (Y + 10 - h),
+          b = g83(r.id).y1 - (Y + 10 - h);
+        T(
+          nm,
+          dy > 0.9 && Math.abs(a - dy) < 0.02 && Math.abs(b - dy) < 0.02,
+          '底墙 +' + r2(dy) + ' ft · 左 +' + r2(a) + ' 右 +' + r2(b)
+        );
+      });
+
+      /* 83.14 侧墙一整面是窗：拖底墙时窗伸缩（没有实墙可吸收），不会把整间房一起推走；侧墙 [墙｜窗] 时窗整扇平移、墙吸收 */
+      await sec83('pb-s28g-r1-side-window-drag', async (nm) => {
+        const top = pushUserWall(X, Y, X + 12, Y, 'w', wd83),
+          win = pushUserWindow(X + 12, Y, X + 12, Y + 10, wd83),
+          bot = pushUserWall(X + 12, Y + 10, X, Y + 10, 'w', wd83),
+          up = pushUserWall(X, Y + 6, X, Y, 'w', wd83),
+          w2 = pushUserWindow(X, Y + 10, X, Y + 6, wd83);
+        geoChanged();
+        await drag83(X + 5, Y + 10, 0, 1);
+        const dy = g83(bot.id).y1 - Y - 10,
+          a = g83(win.id),
+          b = g83(w2.id),
+          c = g83(up.id);
+        T(
+          nm,
+          dy > 0.9 &&
+            Math.abs(g83(top.id).y1 - Y) < 1e-6 &&
+            Math.abs(len83(a) - 10 - dy) < 0.02 &&
+            Math.abs(len83(b) - 4) < 0.011 &&
+            Math.abs(len83(c) - 6 - dy) < 0.02,
+          '底墙 +' +
+            r2(dy) +
+            ' · 顶墙不动=' +
+            (Math.abs(g83(top.id).y1 - Y) < 1e-6) +
+            ' · 整面窗 10→' +
+            r2(len83(a)) +
+            ' · 另一侧窗宽 ' +
+            r2(len83(b)) +
+            '（要 4）墙 6→' +
+            r2(len83(c))
+        );
+      });
+
+      /* 收尾：删掉本节的户型；内置户型里「画房间」只加墙 → 提示行不许说「右边改名字」（r1-07） */
+      try {
+        await wipe83();
+        setWallEdit(false);
+        Q('#btnPlanDel').click();
+        await tick();
+        Q('#btnPlanDel').click();
+        await tick();
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        await tick();
+        await enterEdit();
+        const snap = JSON.stringify(DOC),
+          n0 = effRooms().length,
+          u0 = undoRing.length;
+        placeRectRoom([BX1 + 6, BY0], [BX1 + 12, BY0 + 6], false);
+        const m = msg83(),
+          n1 = effRooms().length;
+        while (undoRing.length > u0) undoStep();
+        await tick();
+        T(
+          'pb-s28g-r1-builtin-rect-says-how-to-make-room',
+          n1 === n0 &&
+            /房间范围/.test(m) &&
+            !/右边改名字/.test(m) &&
+            JSON.stringify(DOC.walls) === JSON.stringify(JSON.parse(snap).walls),
+          '房间 ' + n0 + '→' + n1 + ' ·「' + m.slice(0, 90) + '」'
+        );
+        T(
+          'pb-s28g-r1-clean-exit',
+          PLAN_ID === BUILTIN_PLAN_ID && PLAN_REG.plans.length === plans83 && !PLANS.planById(PLAN_REG, id83),
+          'plans ' + plans83 + '→' + PLAN_REG.plans.length
+        );
+        setWallEdit(false);
+      } catch (e) {
+        T(
+          'pb-s28g-r1-builtin-rect-says-how-to-make-room',
+          false,
+          'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]
+        );
       }
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');

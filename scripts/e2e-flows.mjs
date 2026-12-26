@@ -7370,6 +7370,27 @@ export const FLOWS = [
       );
       await t.shot('s28g-opacity-55');
 
+      await t.step(
+        '底图 ▾ 真点「移动底图…」→ 真 → 键微调、真 Esc：只结束移动、还在改户型；再开着它真点「画墙」→ 第一下就落点'
+      );
+      await t.click('#btnImgMove');
+      await t.waitFor(`!!imgMove`, 5000, '进「移动底图」');
+      await t.key('ArrowRight', 'ArrowRight', 39);
+      await t.key('Escape', 'Escape', 27);
+      const mv1 = await t.eval(`({on:wallEdit.on, area:wallEdit.area, mv:!!imgMove})`);
+      await t.click('#btnImgMove');
+      await t.waitFor(`!!imgMove`, 5000, '再进「移动底图」');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      const bp = await t.eval(`[DOC.baseImage.ox+4, DOC.baseImage.oy+4]`);
+      await t.click(await t.planPoint(bp[0], bp[1]));
+      const mv2 = await t.eval(`({mv:!!imgMove, n:wallEdit.drawPts.length})`);
+      await t.key('Escape', 'Escape', 27);
+      t.assert(
+        's28g-imgmove-esc-stays-in-build',
+        mv1.on && mv1.area === 'build' && !mv1.mv && !mv2.mv && mv2.n === 1,
+        `Esc 后 改户型=${mv1.on}（${mv1.area}）移动底图=${mv1.mv} · 换到画墙后 移动底图=${mv2.mv}、第一下落点 ${mv2.n}`
+      );
+
       await t.step('底图 ▾ 真点「画墙时吸附图上的墙线」→ #trace 只在改户型里：回摆家具就没有');
       /* 导入时「画墙时吸附图上的墙线」缺省勾着 → 特征线在导入那一步就提好并开着（showTrace=true）；只在没开着时才真点一下菜单项 */
       const trWasOn = await t.eval(`showTrace===true`);

@@ -83,6 +83,22 @@ describe('parseDistance：一个框里的各种写法 → 米', () => {
     ])
       expect(parseDistance(bad, 'm')).toBeNull();
   });
+  it('S28g 复核第 1 轮：北美图纸的写法 —— 带连字符 12\'-6"、分数英寸、½ 这类字符', () => {
+    const ft = (f: number, i: number) => (f + i / 12) * 0.3048;
+    for (const s of [`12'-6"`, `12' - 6"`, '12’–6”', `12′—6″`, `12'6"`, '12ft-6in', '１２＇－６＂', `12'-6`])
+      close(parseDistance(s, 'm'), ft(12, 6));
+    close(parseDistance(`20'-0"`, 'm'), 6.096);
+    close(parseDistance(`6'6 1/2"`, 'cm'), ft(6, 6.5));
+    close(parseDistance(`12'-6 1/2"`, 'm'), ft(12, 6.5));
+    close(parseDistance(`12'-6-1/2"`, 'm'), ft(12, 6.5));
+    close(parseDistance(`12'6½"`, 'm'), ft(12, 6.5));
+    close(parseDistance(`3'-¾"`, 'm'), ft(3, 0.75));
+    close(parseDistance('150 1/4 in', 'm'), 150.25 * 0.0254);
+  });
+  it('连字符只在英尺和英寸之间才认：负数、区间、除以 0 都不认', () => {
+    for (const s of ['-6.1', `-12'`, '3-4', `12'-`, `12'--6"`, `12'6 1/0"`, '3.6-4m'])
+      expect(parseDistance(s, 'm')).toBeNull();
+  });
 });
 
 describe('distanceSanity：整图 3–60 m 之外提「你是不是填错了单位」', () => {
