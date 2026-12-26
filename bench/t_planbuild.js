@@ -21117,10 +21117,10 @@ async function runPBTest() {
         setView('2d');
         await tick();
         const cols = new Set(rows.map((r) => r.sl));
-        /* S29d：多了「墙」一行（全高 / 矮墙 / 自动剖切，只在俯瞰显示）—— 俯瞰里 4 行 */
+        /* S29d：多了「墙」一行（全高 / 矮墙 / 自动剖切，只在俯瞰显示）—— 俯瞰里 4 行；2026-12-26：窗外下面多了「住在几楼」= 5 行 */
         T(
           'pb-s28d-r2-scene-rows-grid',
-          rows.length === 4 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
+          rows.length === 5 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
           rows.map((r) => r.n + ' 控件左缘 ' + r.sl + ' / 标签右缘 ' + r.lr + ' · ' + r.lines + ' 行').join(' · ')
         );
       } catch (e) {
@@ -21653,6 +21653,7 @@ async function runPBTest() {
           cfH: '不写文档：同上',
           cfPrice: '不写文档：同上',
           lvCeil: { pick: () => {}, vals: [100, 99999, -5] },
+          envFloor: { pick: () => {}, vals: [0, -5, 61, 99999, 'x'] }, // 住在几楼（DOC.env.floor，1–60；空 = 自动）
           pRot: '不写文档：家具（state.items）旋转，轮㉓ 有拒收断言',
           pZ: '不写文档：家具离地，S19a 有拒收断言',
           mirZ: { pick: selK('fx', mir67), vals: [0, 999, -5] },
@@ -36020,6 +36021,381 @@ async function runPBTest() {
           out.every((o) => o[1] === 4 && o[2] === 0 && o[3] === 4 && o[4] === 1 && o[5] === 1),
           '[怎么画, 墙, 双击后留下的点, 再点一下的墙, 房间, 新的起点] ' + JSON.stringify(out)
         );
+      });
+
+      /* ===== 第 87 节 · 斜墙：搭在斜墙上的隔墙平移（沿宿主墙滑、自己伸缩）；挪斜墙后每间房认得回自己；导入的图纸；固定种子随机拖动 ===== */
+      /* 每间房恰好对上一块、没有剩下的块；谁的端头都搭在别的墙上 */
+      const fit87 = () => {
+        const R = roomRegionsAll().filter((q) => q.area > 1),
+          used = new Set();
+        const bad = effRooms().filter((r) => {
+          const i = R.findIndex(
+            (q, k) => !used.has(k) && samePoly(q.poly, r.poly) && Math.abs(q.area - roomArea(r)) < 0.02 * q.area + 0.1
+          );
+          if (i >= 0) used.add(i);
+          return i < 0;
+        });
+        return { ok: !bad.length && used.size === R.length, n: R.length };
+      };
+      const loose87 = () => {
+        const A = wnetSegs(),
+          out = [];
+        for (const a of A)
+          for (const k of [0, 1]) {
+            const P = wnetEnd(a, k);
+            if (
+              !A.some((b) => {
+                const z = wnetAt(P, b),
+                  h = wnetHalf(b) + 0.1;
+                return b !== a && z.off <= h && z.t > -h - 0.2 && z.t < z.L + h + 0.2;
+              })
+            )
+              out.push(a.id + '/' + k);
+          }
+        return out;
+      };
+      /* 导入的图里没画到头的隔墙接到前面那面墙上：多围出几间 */
+      const close87 = () => {
+        for (const q of loose87()) {
+          if (!loose87().includes(q)) continue; // 前一段已经接上它了
+          const [id, k] = q.split('/'),
+            w = g83(id),
+            P = wnetEnd(w, +k),
+            u = wnetUnit(w),
+            sg = +k ? 1 : -1;
+          let best = 1e9;
+          for (const b of wnetSegs()) {
+            if (b.id === id) continue;
+            const v = [b.x2 - b.x1, b.y2 - b.y1],
+              c = u[0] * v[1] - u[1] * v[0];
+            if (Math.abs(c) < 0.02) {
+              for (const B of [wnetEnd(b, 0), wnetEnd(b, 1)]) {
+                const t = ((B[0] - P[0]) * u[0] + (B[1] - P[1]) * u[1]) * sg;
+                if (t > 0.1 && Math.hypot(B[0] - P[0] - u[0] * t * sg, B[1] - P[1] - u[1] * t * sg) < 0.1)
+                  best = Math.min(best, t);
+              }
+              continue;
+            }
+            const a = [b.x1 - P[0], b.y1 - P[1]],
+              t = ((a[0] * v[1] - a[1] * v[0]) / c) * sg,
+              m = (a[0] * u[1] - a[1] * u[0]) / c;
+            if (t > 0.1 && m > 0 && m < 1) best = Math.min(best, t);
+          }
+          if (best > 50) continue;
+          const e = entById(id).geom;
+          e['x' + (+k + 1)] += u[0] * best * sg;
+          e['y' + (+k + 1)] += u[1] * best * sg;
+        }
+        geoChanged();
+      };
+      const snap87 = () => JSON.stringify([DOC.walls, DOC.windows, DOC.doors, DOC.rooms, DOC.hidden]);
+      const segs87 = (L, t) => {
+        for (const [a, b, c, d, w, ty] of L) pushUserWall(X + a, Y + b, X + c, Y + d, ty || 'w', cmToWd(w || t || 12));
+        geoChanged();
+        autoRoomsAfterDraw([]);
+        fit2DToContent();
+        drawWallEdit();
+      };
+
+      await sec83('pb-slant-partition-slides', async (nm) => {
+        const out = [];
+        for (const top of [-3, 3])
+          for (const d of [2, 3, -2, -3]) {
+            await wipe83();
+            segs87([
+              [0, 0, 16 + top, 0],
+              [16 + top, 0, 16, 12],
+              [16, 12, 0, 12],
+              [0, 12, 0, 0],
+              [0, 6, 16 + top / 2, 6],
+            ]);
+            const s0 = snap87(),
+              id = effWalls()[4]._id;
+            undoRing.length = 0;
+            await drag83(X + 4, Y + 6, 0, d);
+            const f = fit87(),
+              w = g83(id),
+              moved = Math.abs(w.y1 - Y - 6 - d) < 0.03 && Math.abs(w.y2 - w.y1) < 1e-6,
+              right = Math.abs(Math.max(w.x1, w.x2) - X - (16 + top - (top * (6 + d)) / 12)) < 0.03,
+              du = undoRing.length,
+              s1 = snap87();
+            undoStep();
+            await tick();
+            const back = snap87() === s0;
+            redoStep();
+            await tick();
+            out.push([
+              top + '/' + d,
+              f.ok && f.n === 2 && effRooms().length === 2 && moved && right && !loose87().length,
+              du === 1 && back && snap87() === s1,
+              st84().join('+'),
+            ]);
+          }
+        T(nm, out.length === 8 && out.every((o) => o[1] && o[2]), JSON.stringify(out));
+      });
+
+      /* 斜外墙中间一扇窗（墙｜窗｜墙），再往下是拐角：隔墙一路滑过窗和拐角，搭到下一面墙上；尖角里停住 */
+      await sec83('pb-slant-partition-past-corner', async (nm) => {
+        segs87([
+          [0, 0, 12, 0],
+          [12, 0, 13, 2],
+          [13, 2, 14, 4, 12, 'g'],
+          [14, 4, 15, 6],
+          [15, 6, 12, 12],
+          [12, 12, 0, 12],
+          [0, 12, 0, 0],
+          [0, 3, 13.5, 3],
+        ]);
+        const id = effWalls().find((s) => Math.abs(s.y1 - Y - 3) < 0.01 && Math.abs(s.y2 - Y - 3) < 0.01)._id,
+          out = [];
+        for (const [d, want] of [
+          [2, 14.5],
+          [4, 13.5],
+          [-6, 13.5],
+        ]) {
+          const y = g83(id).y1;
+          await drag83(X + 4, y, 0, d);
+          const w = g83(id),
+            f = fit87();
+          out.push([
+            r2(w.y1 - Y),
+            r2(w.x2 - X),
+            Math.abs(w.x2 - X - want) < 0.05 && f.ok && f.n === 2 && !loose87().length,
+          ]);
+        }
+        /* 三角形户型：往尖里推，停在还围得住两间的地方 */
+        await wipe83();
+        segs87([
+          [0, 12, 8, 0],
+          [8, 0, 16, 12],
+          [16, 12, 0, 12],
+          [2, 9, 14, 9],
+        ]);
+        await drag83(X + 6, Y + 9, 0, -9);
+        const f = fit87();
+        out.push(['尖角', st84().join('+'), f.ok && f.n === 2 && effRooms().length === 2 && !loose87().length]);
+        T(nm, out.length === 4 && out.every((o) => o[2]), JSON.stringify(out));
+      });
+
+      /* 审查者的原样：L 形户型，推斜墙 w04 (−1.54, +4.06)，小三角间从 1.49 变成 0.58 m² —— 还是它自己，不新建、名字 / 地面都在 */
+      await sec83('pb-slant-room-finds-itself', async (nm) => {
+        const seg = [
+          [0, 0, 16, 0],
+          [16, 0, 16, 6],
+          [16, 6, 5, 2.29],
+          [5, 2.29, 9, 12],
+          [9, 12, 0, 12],
+          [0, 12, 0, 0],
+          [5, 0, 5, 12],
+        ];
+        segs87(seg);
+        const a0 = st84(),
+          small = effRooms().reduce((a, b) => (m83(b) < m83(a) ? b : a));
+        small.label = '储藏';
+        small.floor = { mat: 'oakHerring' };
+        const s0 = snap87();
+        undoRing.length = 0;
+        /* 端点一拖一停之间不重叠：在墙身三分之二处按下，和审查者一样平移 */
+        await drag83(X + 7.68, Y + 8.79, -1.54, 4.06);
+        const f = fit87(),
+          a1 = st84(),
+          n = effRooms().length,
+          me = effRooms().find((r) => r.label === '储藏'),
+          said = msg83(),
+          back = (undoStep(), snap87() === s0);
+        await tick();
+        /* 只动这几个端点（以前拖出来就是这样）：旧轮廓和新块两个方向都盖不到一半，围着它的墙面还是那几面 */
+        const had = roomRegionsHad();
+        pushUndo('t87', true);
+        const [w3, w4, w5] = effWalls()
+          .slice(2, 5)
+          .map((w) => entById(w._id).geom);
+        w3.x2 = w4.x1 = X + 2.25;
+        w3.y2 = w4.y1 = Y + 3.42;
+        w4.x2 = w5.x1 = X + 6.25;
+        w4.y2 = w5.y1 = Y + 13.13;
+        geoChanged();
+        const made = autoRoomsAfterDraw(had, true).length,
+          me2 = effRooms().find((r) => r.label === '储藏'),
+          raw = effRooms().length === 3 && fit87().ok && made === 0 && !!me2 && m83(me2) < 0.8;
+        const a2 = st84();
+        undoStep();
+        await tick();
+        T(
+          nm,
+          raw &&
+            back &&
+            a0.length === 3 &&
+            n === 3 &&
+            f.ok &&
+            !!me &&
+            (me.floor || {}).mat === 'oakHerring' &&
+            m83(me) < 1.2 &&
+            !/围出了/.test(said) &&
+            snap87() === s0,
+          a0.join('/') +
+            ' → ' +
+            a1.join('/') +
+            ' · 直接改端点 ' +
+            a2.join('/') +
+            '（新建 ' +
+            made +
+            '）' +
+            ' · 储藏 ' +
+            (me ? r2(m83(me)) : '没了') +
+            ' ·「' +
+            said.slice(0, 40) +
+            '」'
+        );
+      });
+
+      /* 两间真的连成一块（隔墙被用户拆了）：再挪外墙，两间都留旧轮廓，不许一间占整块 */
+      await sec83('pb-merged-rooms-never-double', async (nm) => {
+        const ids = await box83(16, 12);
+        await chain84([
+          [0, 5],
+          [16, 5],
+        ]);
+        const cut = effWalls().find((s) => Math.abs(s.y1 - Y - 5) < 0.05 && Math.abs(s.y2 - Y - 5) < 0.05)._id;
+        DOC.walls = DOC.walls.filter((w) => w.id !== cut);
+        geoChanged();
+        const a = st84();
+        await drag83(X + 5, Y + 12, 0, 1);
+        const whole = 16 * 13 * 0.092903,
+          b = st84();
+        T(
+          nm,
+          !!ids && a.length === 2 && b.length === 2 && b[0] + b[1] < whole * 1.02,
+          '拆了隔墙 ' + a.join('+') + ' → 底墙往下 1 ft ' + b.join('+') + '（整块约 ' + r2(whole) + '）'
+        );
+      });
+
+      /* 导入的 DXF（墙厚不一、墙角各自伸到对方外皮），整张剪切成斜的：加一道隔墙，平移它、推外墙 */
+      await sec83('pb-slant-imported-dxf', async (nm) => {
+        const id0 = PLAN_ID,
+          txt = await (await fetch('../tests/fixtures/apartment-mm.dxf')).text(),
+          imp = window.MINIDEN_GEO.importDxf(new window.DxfParser().parseSync(txt), { name: 'pb-slant' });
+        applyImportedDoc(imp.doc, imp.info);
+        await tick();
+        const g = (e) => [e.geom, e.gapGeom].filter(Boolean);
+        for (const e of [...DOC.walls, ...DOC.windows, ...DOC.doors])
+          for (const q of g(e)) {
+            q.x1 += q.y1 * 0.15;
+            q.x2 += q.y2 * 0.15;
+          }
+        await enterEdit();
+        geoChanged();
+        close87();
+        DOC.rooms = [];
+        autoRoomsAfterDraw([]);
+        fit2DToContent();
+        await setTool('select');
+        const n0 = fit87().n,
+          out = [];
+        for (const s of effWalls()
+          .filter((w) => w.t === 'w')
+          .map((w) => w._id)) {
+          const w = g83(s),
+            m = [w.x1 + (w.x2 - w.x1) * 0.4, w.y1 + (w.y2 - w.y1) * 0.4],
+            L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1),
+            nv = [-(w.y2 - w.y1) / L, (w.x2 - w.x1) / L];
+          for (const k of [1.2, -1.2, 3, -3]) {
+            const s0 = snap87(),
+              l0 = loose87().length;
+            await drag83(m[0], m[1], nv[0] * k, nv[1] * k);
+            const f = fit87();
+            if (snap87() !== s0) {
+              out.push([s, k, f.ok && f.n >= n0 && loose87().length <= l0]);
+              undoStep();
+              await tick();
+              if (snap87() !== s0) out.push([s, k, false, 'undo']);
+            }
+          }
+        }
+        const bad = out.filter((o) => !o[2]);
+        if (PLAN_ID !== id0) {
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+          if (PLAN_ID !== id0) switchPlan(id0, true);
+          await enterEdit();
+        }
+        T(
+          nm,
+          n0 >= 2 && out.length >= 6 && !bad.length,
+          '挪了 ' + out.length + ' 次、' + n0 + ' 块 · 不对的 ' + JSON.stringify(bad)
+        );
+      });
+
+      /* 固定种子的随机拖动（完整的几千步在 scripts/wall-fuzz.mjs）：正交 + 斜着，拖墙身 / 拖墙角；每步查房间 = 区域、端头没脱开、撤销重做逐字节 */
+      await sec83('pb-slant-random-drags', async (nm) => {
+        const LAY = {
+          slant: [
+            [0, 0, 13, 0],
+            [13, 0, 16, 12],
+            [16, 12, 0, 12],
+            [0, 12, 0, 0],
+            [0, 6, 14.5, 6],
+          ],
+          roof: [
+            [3, 0, 13, 0],
+            [13, 0, 16, 12],
+            [16, 12, 0, 12],
+            [0, 12, 3, 0],
+            [1.5, 6, 14.5, 6],
+            [8, 6, 8, 12],
+          ],
+          over: [
+            [-0.4, 0, 14.4, 0, 24],
+            [13.9, -0.39, 17.1, 12.39, 24],
+            [17.4, 12, -0.4, 12, 24],
+            [0, 12.4, 0, -0.4, 24],
+            [0.4, 6, 15.1, 6, 10],
+            [7, 6.16, 7, 11.6, 10],
+          ],
+        };
+        let s = 20261226,
+          n = 0;
+        const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff,
+          bad = [];
+        for (const [name, L] of Object.entries(LAY)) {
+          for (let k = 0; k < 14; k++) {
+            if (k % 5 === 0) {
+              await wipe83();
+              segs87(L);
+            }
+            const W = effWalls(),
+              w = W[(rnd() * W.length) | 0],
+              len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1),
+              a = (rnd() - 0.5) * 7,
+              orth = rnd() < 0.5,
+              d = orth ? [(-(w.y2 - w.y1) / len) * a, ((w.x2 - w.x1) / len) * a] : [a, (rnd() - 0.5) * 7],
+              e = rnd() < 0.5 ? 0 : 1,
+              P = wnetEnd(w, e),
+              shared = W.some(
+                (q) =>
+                  q !== w && [0, 1].some((j) => Math.hypot(wnetEnd(q, j)[0] - P[0], wnetEnd(q, j)[1] - P[1]) < 0.03)
+              ),
+              s0 = snap87(),
+              f0 = fit87();
+            undoRing.length = 0;
+            if (rnd() < 0.35 && shared) await corner85(w._id, e, d[0], d[1]);
+            else await drag83(w.x1 + (w.x2 - w.x1) * 0.37, w.y1 + (w.y2 - w.y1) * 0.37, d[0], d[1]);
+            const s1 = snap87();
+            if (s1 === s0) continue;
+            n++;
+            const f = fit87(),
+              lo = loose87();
+            undoStep();
+            const u = snap87() === s0;
+            redoStep();
+            const r = snap87() === s1;
+            if (!f.ok || f.n < f0.n || lo.length || !u || !r)
+              bad.push([name, k, w._id, d.map(r2), f0.n + '→' + f.n, f.ok, lo, u, r]);
+          }
+        }
+        T(nm, n >= 20 && !bad.length, '真的挪了 ' + n + ' 步 · 不对的 ' + JSON.stringify(bad));
       });
 
       /* 收尾：删掉本节的户型；内置户型里「画房间」只加墙 → 提示行不许说「右边改名字」（r1-07） */

@@ -437,11 +437,33 @@ const BASEIMG_RULE: Rule = {
   msg: '底图透明度必须是 0.05–1 的数',
   fix: fixBaseImage,
 };
+/* 住在几楼（env.floor，1–60 的整数）：写坏了只修这个字段 —— 数就取整、夹进范围，不是数就丢掉（= 自动）；preset / mode 归 validate */
+export const ENV_FLOOR = [1, 60] as const;
+const envFloorOk = (v: unknown) =>
+  v === undefined || (Number.isInteger(v) && (v as number) >= ENV_FLOOR[0] && (v as number) <= ENV_FLOOR[1]);
+const ENV_RULE: Rule = {
+  key: 'env',
+  ok: (v) => !isObj(v) || envFloorOk(v.floor),
+  msg: '住在几楼必须是 1–60 的整数',
+  fix: (v, at, drop) => {
+    const o: Rec = { ...(v as Rec) };
+    if (typeof o.floor === 'number' && Number.isFinite(o.floor)) {
+      const c = Math.min(ENV_FLOOR[1], Math.max(ENV_FLOOR[0], Math.round(o.floor)));
+      drop(`${at}.floor`, `住在几楼 ${o.floor} 不是 ${ENV_FLOOR[0]}–${ENV_FLOOR[1]} 的整数，已按 ${c}`);
+      o.floor = c;
+    } else {
+      drop(`${at}.floor`, '住在几楼必须是整数，已去掉（按自动）');
+      delete o.floor;
+    }
+    return o;
+  },
+};
 /** S29-02 / S28g：非当前层的外壳里能放的文档级字段只有 floorMat 与这一层的 baseImage（LEVEL_KEYS）；kitchenLook 只在顶层 */
 const LEVEL_DOC_RULES: Rule[] = [FLOORMAT_RULE, BASEIMG_RULE];
 const DOC_RULES: Rule[] = [
   FLOORMAT_RULE,
   BASEIMG_RULE,
+  ENV_RULE,
   {
     key: 'kitchenLook',
     ok: (v) => isObj(v) && issuesOf(v, KITCHEN_RULES).length === 0,

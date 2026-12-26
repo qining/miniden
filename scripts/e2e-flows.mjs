@@ -4463,6 +4463,90 @@ export const FLOWS = [
   },
 
   {
+    name: 'env-floor',
+    title:
+      '住在几楼（真实键鼠）：室内视角 → 真点「场景 ▾」→ 真打 25 回车 = 窗外换成 25 楼看下去的城市（真截图窗口里的画面变了）→ 真点 − / ＋ → 真 ⌘Z 退回去 → 夜晚 → 真刷新还在 → 换一份户型是自动、换回来是 25',
+    run: async (t) => {
+      await t.step('进室内视角，打开「场景 ▾」');
+      await t.key('3', 'Digit3', 51);
+      await t.waitFor(`state.view==='fp' && !!three && !!three.panorama && three.camMode==='fp'`, 60000, '室内视角');
+      await t.waitFor(`document.querySelector('#loading3d').style.display==='none'`, 30000, '场景好了');
+      const st = `({f:DOC.env.floor||0, box:document.querySelector('#envFloor').value, key:panoramaKey(three.preset,!!three.night), live:three.panorama===panorama(three.preset,!!three.night) && three.scene.background===three.panorama, u:undoRing.length, auto:document.querySelector('#envFloorAuto').classList.contains('on')})`;
+      const a = await t.eval(st);
+      await t.click('#btnScene');
+      await t.waitFor(`document.querySelector('#scenePanel').style.display!=='none'`, 4000, '场景面板');
+      const row = await t.eval(
+        `(()=>{const q=(s)=>document.querySelector(s).getBoundingClientRect(), r=q('#envFloorRow'), e=q('#envSeg'), p=q('#scenePanel'), b=q('#envFloorSeg');return {below:r.top>=e.bottom-1, in:b.right<=p.right, h:r.height};})()`
+      );
+      t.assert(
+        'env-floor-default-auto',
+        a.f === 0 && a.box === '' && a.auto && a.live && !/F\d/.test(a.key) && row.below && row.in && row.h < 46,
+        `缺省「自动」· ${a.key} · 就在「窗外」下面 ${JSON.stringify(row)}`
+      );
+
+      await t.step('真打 25 回车：窗外按 25 楼的高度画');
+      await t.type('#envFloor', '25');
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`DOC.env.floor===25`, 5000, '25 楼');
+      const b = await t.eval(st);
+      await t.shot('env-floor-25');
+      await t.click('#envFloorUp');
+      const c = await t.eval(st);
+      await t.click('#envFloorDn');
+      const d = await t.eval(st);
+      t.assert(
+        'env-floor-typed',
+        /dF25$/.test(b.key) && b.live && b.box === '25' && b.u === a.u + 1 && c.f === 26 && c.live && d.f === 25,
+        `${a.key} → ${b.key} · ＋ ${c.f} · − ${d.f} · 撤销环 +${b.u - a.u}`
+      );
+
+      await t.step('夜晚也跟着；真 ⌘Z 退回自动、⌘⇧Z 回来（昼夜不受影响）');
+      await t.click('#dnNight');
+      await t.waitFor(`three.night===true`, 5000, '夜');
+      const n = await t.eval(st);
+      await t.shot('env-floor-25-night');
+      for (let i = 0; i < 4 && (await t.eval(`DOC.env.floor||0`)); i++) await t.key('z', 'KeyZ', 90, 4);
+      const u = await t.eval(st);
+      await t.key('Z', 'KeyZ', 90, 12);
+      for (let i = 0; i < 3 && (await t.eval(`DOC.env.floor||0`)) !== 25; i++) await t.key('Z', 'KeyZ', 90, 12);
+      const r = await t.eval(st);
+      t.assert(
+        'env-floor-undo-redo-night',
+        /nF25$/.test(n.key) &&
+          n.live &&
+          u.f === 0 &&
+          u.box === '' &&
+          u.key === 'seattle-cityn' &&
+          u.live &&
+          r.f === 25 &&
+          r.live,
+        `夜 ${n.key} · ⌘Z → ${u.key} · ⌘⇧Z → ${r.key}`
+      );
+
+      await t.step('真刷新还在；新户型是自动，换回来还是 25');
+      await t.click('#dnDay');
+      await t.reload();
+      await t.waitFor(`!!DOC && DOC.env.floor===25`, 15000, '刷新后');
+      const id = await t.eval(`PLAN_ID`);
+      await t.eval(`(()=>{createBlankPlan();})()`);
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const x = await t.eval(`({f:DOC.env.floor||0, box:document.querySelector('#envFloor').value})`);
+      await t.eval(`switchPlan(${JSON.stringify(id)}, true)`);
+      await t.key('3', 'Digit3', 51);
+      await t.waitFor(
+        `state.view==='fp' && !!three && three.camMode==='fp' && /F25$/.test(panoramaKey(three.preset,!!three.night))`,
+        60000,
+        '换回来'
+      );
+      const y = await t.eval(st);
+      t.assert(
+        'env-floor-per-plan-and-reload',
+        x.f === 0 && y.f === 25 && y.box === '25' && y.live,
+        `新户型 ${x.f || '自动'} · 换回来 ${y.f}（${y.key}）`
+      );
+    },
+  },
+  {
     name: 'photo-freeze',
     title: '光追进行中那份场景被冻结（切视角 / 走动 / 删家具 / 撤销被拒并给出提示）· 3D 里点住家具手抖不挪',
     async run(t) {
@@ -7299,6 +7383,100 @@ export const FLOWS = [
           Math.abs(after2[0] - moved2[0]) < 1e-6 &&
           Math.abs(after2[1] - moved2[1]) < 1e-6,
         `↓ ×2 + Esc 挪到 ${JSON.stringify(moved2.slice(0, 2))} ft（已退出=${moved2[2]}）→ 50ms 内真刷新后 ${JSON.stringify(after2.slice(0, 2))}`
+      );
+    },
+  },
+  {
+    name: 'slant-partition',
+    title:
+      '斜外墙 + 隔墙（真实键鼠）：空白户型真鼠标画 16×12 ft 一圈和一道横隔墙 → 真拖右上圆点把右墙拉斜 → 真拖隔墙往下 / 往上：端头沿斜墙滑，两间面积都对、加起来 = 整层；真 ⌘Z 逐字节回去、真刷新还对',
+    run: async (t) => {
+      await t.step('空白户型：真鼠标画一圈 16×12 ft，再画一道横隔墙');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '切到空白户型');
+      await t.eval(`(()=>{ state.unit='cm'; })()`);
+      const cv = await t.eval(
+        `(()=>{const P=floorPts();let x1=1e9,y1=1e9;for(const q of P){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);}return {x1,y1};})()`
+      );
+      const X = cv.x1 + 2,
+        Y = cv.y1 + 2;
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进入编辑');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      const chain = async (pts, n) => {
+        for (const [a, b] of pts) await t.click(await t.planPoint(X + a, Y + b));
+        if (pts.length === 2) await t.key('Enter', 'Enter', 13);
+        await t.waitFor(`wallEdit.drawPts.length===0 && effWalls().length===${n}`, 6000, n + ' 段墙');
+      };
+      await chain(
+        [
+          [0, 0],
+          [16, 0],
+          [16, 12],
+          [0, 12],
+          [0, 0],
+        ],
+        4
+      );
+      await chain(
+        [
+          [0, 6],
+          [16, 6],
+        ],
+        5
+      );
+      await t.click('#wtoolSeg button[data-t="select"]');
+      const st = `(()=>{const K=0.092903, A=wnetSegs(), p=effWalls()[4], w=effWalls()[1], f=(p.y1-w.y1)/(w.y2-w.y1);
+        return {rooms:effRooms().map(r=>+(roomArea(r)*K).toFixed(2)).sort((a,b)=>a-b), regs:roomRegionsAll().map(q=>+(q.area*K).toFixed(2)).sort((a,b)=>a-b),
+          y:+(p.y1-${Y}).toFixed(2), gap:Math.abs(Math.max(p.x1,p.x2)-(w.x1+(w.x2-w.x1)*f))*30.48, u:undoRing.length, g:JSON.stringify([DOC.walls,DOC.rooms])};})()`;
+
+      await t.step('选中右墙，真拖右上圆点往左 3 ft = 右墙变斜');
+      await t.click(await t.planPoint(X + 16, Y + 3));
+      await t.waitFor(`!!document.querySelector('.wEnd')`, 4000, '端点圆点');
+      await t.drag(await t.planPoint(X + 16, Y), await t.planPoint(X + 13, Y), { steps: 8 });
+      const a = await t.eval(st);
+      const total = a.rooms.reduce((p, q) => p + q, 0);
+      const same = (q) =>
+        q.rooms.length === 2 && q.regs.length === 2 && q.rooms.every((v, i) => Math.abs(v - q.regs[i]) < 0.03);
+      t.assert(
+        'slant-setup',
+        same(a) && a.gap < 1,
+        `两间 ${a.rooms.join(' + ')} m² · 隔墙端头离斜墙 ${a.gap.toFixed(1)} cm`
+      );
+      const out = [];
+      for (const d of [2, 3, -2, -3]) {
+        await t.step(`真拖隔墙墙身 ${d > 0 ? '往下' : '往上'} ${Math.abs(d)} ft，再真 ⌘Z`);
+        await t.drag(await t.planPoint(X + 4, Y + 6), await t.planPoint(X + 4, Y + 6 + d), { steps: 10 });
+        const b = await t.eval(st);
+        if (d === 3) await t.shot('slant-partition-down3');
+        await t.key('z', 'KeyZ', 90, 4);
+        const c = await t.eval(st);
+        out.push([
+          d,
+          b.y,
+          b.rooms.join('+'),
+          b.gap,
+          same(b),
+          Math.abs(b.rooms[0] + b.rooms[1] - total) < 0.15,
+          c.g === a.g,
+        ]);
+      }
+      t.assert(
+        'slant-partition-slides-both-ways',
+        out.every((o) => Math.abs(o[1] - 6 - o[0]) < 0.05 && o[3] < 1 && o[4] && o[5] && o[6]),
+        out.map((o) => `${o[0]} ft → ${o[2]} m²（端头差 ${o[3].toFixed(1)} cm，撤销一致=${o[6]}）`).join(' · ')
+      );
+
+      await t.step('再往下拖 2 ft，真刷新：两间还在、面积还对');
+      await t.drag(await t.planPoint(X + 4, Y + 6), await t.planPoint(X + 4, Y + 8), { steps: 10 });
+      const e = await t.eval(st);
+      await t.reload();
+      const f = await t.evalRetry(st, 15000, '刷新后的户型');
+      t.assert(
+        'slant-partition-survives-reload',
+        same(e) && f.g === e.g && same(f),
+        `刷新前 ${e.rooms.join(' + ')} · 刷新后 ${f.rooms.join(' + ')} m²`
       );
     },
   },

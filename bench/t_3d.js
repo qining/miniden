@@ -2255,6 +2255,242 @@ async function run3DTest() {
           '草地起点在眼睛以下：公寓 ' + road(hi).toFixed(1) + '° · 多层独栋 ' + road(lo).toFixed(1) + '°'
         );
       }
+      /* ===== 住在几楼（DOC.env.floor）：窗外按那一层的真实眼高投影；不填 = 原来的画面 ===== */
+      {
+        const E = (id) => document.querySelector(id);
+        const try0 = async (nm, fn) => {
+          try {
+            await fn(nm);
+          } catch (e) {
+            T(nm, false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+          }
+        };
+        const pano = (p, night, f) => {
+          const e0 = DOC.env;
+          DOC.env = f ? { ...e0, floor: f } : (({ floor: _f, ...r }) => r)(e0);
+          const t = panorama(p, night);
+          DOC.env = e0;
+          return t;
+        };
+        const strip = (t, x, e0, e1) => {
+          const H = t.image.height,
+            y0 = Math.round(H * (0.5 - e1 / 180));
+          return t.image.getContext('2d').getImageData(x, y0, 1, Math.max(1, Math.round((H * (e1 - e0)) / 180))).data;
+        };
+        /* 人行道的内沿离房子 82 ft（正方形环，颜色 #c9c7c0）：从最底下往上找第一个是它的像素，用俯角反算距离；取中位数（有的方位被树挡着） */
+        const walk = (t, h) => {
+          const W = t.image.width,
+            H = t.image.height,
+            out = [];
+          for (let x = 7; x < W; x += 31) {
+            const d = t.image.getContext('2d').getImageData(x, H / 2, 1, H / 2).data;
+            let y = H / 2 - 1;
+            const is = (q) =>
+              Math.abs(d[q * 4] - 201) < 9 && Math.abs(d[q * 4 + 1] - 199) < 9 && Math.abs(d[q * 4 + 2] - 192) < 9;
+            while (y > 0 && !(is(y) && is(y - 1))) y--;
+            const az = (x / W - 0.5) * 2 * Math.PI,
+              m = Math.max(Math.abs(Math.cos(az)), Math.abs(Math.sin(az)));
+            if (y > 0) out.push((h / Math.tan((y / H) * Math.PI)) * m);
+          }
+          return out.sort((p, q) => p - q)[out.length >> 1] || 0;
+        };
+        await try0('env-floor-true-eye-height', async (nm) => {
+          const r = [4, 12, 25, 40].map((f) => [f, walk(pano('seattle-city', false, f), 5.5 + (f - 1) * 11)]);
+          T(
+            nm,
+            r.every((q) => Math.abs(q[1] - 82) < 6),
+            '人行道内沿（真值 82 ft）按俯角反算：' + r.map((q) => q[0] + ' 楼 ' + q[1].toFixed(1)).join(' · ')
+          );
+        });
+        await try0('env-floor-high-sees-roofs-and-skyline', async (nm) => {
+          /* 天际线以上 6–14° 是不是空的（蓝天）；以下 4–20° 有多少道明暗分界（一栋栋楼顶、街道） */
+          const look = (t) => {
+            const W = t.image.width;
+            let sky = 0,
+              n = 0,
+              edges = 0;
+            for (let x = 5; x < W; x += 24) {
+              n++;
+              const a = strip(t, x, 6, 14);
+              let b = 0;
+              for (let i = 0; i < a.length; i += 4) if (a[i + 2] > a[i] + 25 && a[i + 2] > 150) b++;
+              if (b > (a.length / 4) * 0.95) sky++;
+              const g = strip(t, x, -20, -4);
+              for (let i = 4; i < g.length; i += 4)
+                if (Math.abs(g[i] - g[i - 4]) + Math.abs(g[i + 1] - g[i - 3]) + Math.abs(g[i + 2] - g[i - 2]) > 60)
+                  edges++;
+            }
+            return { sky: sky / n, edges: edges / n };
+          };
+          const lo = look(pano('seattle-city', false, 1)),
+            hi = look(pano('seattle-city', false, 35));
+          T(
+            nm,
+            lo.sky < 0.7 && hi.sky > 0.9 && hi.edges > 6 && hi.edges > lo.edges * 2.5,
+            '1 楼：6–14° 是空的 ' +
+              lo.sky.toFixed(2) +
+              '、眼睛以下明暗分界 ' +
+              lo.edges.toFixed(1) +
+              ' 道 · 35 楼：' +
+              hi.sky.toFixed(2) +
+              ' / ' +
+              hi.edges.toFixed(1)
+          );
+        });
+        await try0('env-floor-keys-and-default', async (nm) => {
+          const lv0 = DOC.levels,
+            e0 = DOC.env;
+          const k = (f, lv) => {
+            DOC.levels = lv ? [{ id: 'L1' }, { id: 'L2' }] : undefined;
+            DOC.env = f === undefined ? { preset: 'seattle-city', mode: 'day' } : { ...e0, floor: f };
+            return ['seattle-city', 'suburban', 'seaview', 'forest', 'courtyard']
+              .map((p) => panoramaKey(p, false))
+              .join();
+          };
+          const a = k(undefined, false),
+            b = k(undefined, true),
+            c = k(9, true),
+            bad = [0, 61, 2.5, '7', null].map((v) => k(v, false));
+          DOC.levels = lv0;
+          DOC.env = e0;
+          T(
+            nm,
+            a === 'seattle-cityd,suburband,seaviewd,forestd,courtyardd' &&
+              b === 'seattle-citydL,suburband,seaviewd,forestd,courtyardd' &&
+              c.split(',').every((q) => /dF9$/.test(q)) &&
+              bad.every((q) => q === a),
+            a + ' ｜ 多层 ' + b.split(',')[0] + ' ｜ 9 楼 ' + c.split(',')[0]
+          );
+        });
+        await try0('env-floor-all-presets-all-heights', async (nm) => {
+          const out = [],
+            px = (t) => {
+              const g = t.image.getContext('2d'),
+                o = [];
+              for (let x = 60; x < t.image.width; x += 240)
+                for (const y of [800, 850, 950]) o.push([...g.getImageData(x, y, 1, 1).data].join());
+              return o;
+            };
+          for (const p of ['seattle-city', 'suburban', 'seaview', 'forest', 'courtyard'])
+            for (const [n, f] of [
+              [false, 20],
+              [true, 20],
+            ]) {
+              const t = pano(p, n, f),
+                a = px(t),
+                s = stat4(t),
+                key = p + (n ? 'n' : 'd') + 'F' + f;
+              delete _skyCache[key];
+              const same = px(pano(p, n, f)).join('/') === a.join('/'),
+                auto = px(pano(p, n, 0)),
+                diff = auto.filter((q, i) => q !== a[i]).length / a.length;
+              out.push([
+                key,
+                Math.round(s.mean),
+                Math.round(s.max),
+                '与自动不同 ' + diff.toFixed(2),
+                same && diff > 0.4 && s.mean >= 22 && s.max >= 150,
+              ]);
+              for (const q in _skyCache) if (/F\d/.test(q)) delete _skyCache[q];
+            }
+          T(nm, out.length === 10 && out.every((o) => o[4]), out.map((o) => o.slice(0, 4).join(' ')).join(' · '));
+        });
+        await try0('env-floor-ui-undo-persist', async (nm) => {
+          const d0 = JSON.stringify(DOC),
+            cm = three.camMode;
+          setCamMode('fp');
+          setPreset('seattle-city');
+          setEnvFloor(null);
+          undoRing.length = 0;
+          const type = (v) => {
+            const e = E('#envFloor');
+            e.value = String(v);
+            e.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          const cur = () => [
+            DOC.env.floor || 0,
+            E('#envFloor').value,
+            three.panorama === panorama('seattle-city', false),
+          ];
+          const base = three.panorama;
+          type(25);
+          const a = cur(),
+            bg = three.scene.background === three.panorama && three.panorama !== base,
+            ls = JSON.parse(localStorage.getItem(DOC_KEY)).env.floor,
+            u1 = undoRing.length;
+          setDayNight(true); // 昼夜不进撤销环：撤销几楼时它留着
+          undoStep();
+          const b = [
+            DOC.env.floor,
+            E('#envFloor').value,
+            DOC.env.mode,
+            three.night,
+            /^seattle-cityn$/.test(panoramaKey('seattle-city', true)),
+            three.panorama === panorama('seattle-city', true),
+          ];
+          redoStep();
+          const c = [DOC.env.floor, DOC.env.mode];
+          setDayNight(false);
+          E('#envFloorUp').click();
+          const up = DOC.env.floor;
+          E('#envFloorDn').click();
+          E('#envFloorDn').click();
+          const dn = DOC.env.floor;
+          type(99);
+          const rej = [DOC.env.floor, E('#envFloor').value];
+          E('#envFloorAuto').click();
+          const au = [DOC.env.floor, E('#envFloor').value, E('#envFloorAuto').classList.contains('on')];
+          undoRing.length = 0;
+          redoRing.length = 0;
+          const m0 = mirrorCtxSig();
+          setEnvFloor(8);
+          const m1 = mirrorCtxSig(),
+            r = importDocFromJSON(exportDocJSON());
+          setEnvFloor(null);
+          setCamMode(cm);
+          T(
+            nm,
+            a.join() === '25,25,true' &&
+              bg &&
+              ls === 25 &&
+              u1 === 1 &&
+              b.join() === ',,night,true,true,true' &&
+              c.join() === '25,night' &&
+              up === 26 &&
+              dn === 24 &&
+              rej.join() === '24,24' &&
+              au.join() === ',,true' &&
+              m0 !== m1 &&
+              r.doc.env.floor === 8 &&
+              !r.errs.length &&
+              JSON.stringify(DOC) === d0,
+            JSON.stringify({
+              a,
+              bg,
+              ls,
+              u1,
+              b,
+              c,
+              up,
+              dn,
+              rej,
+              au,
+              mir: m0 !== m1,
+              exp: r.doc && r.doc.env,
+              back: JSON.stringify(DOC) === d0,
+            })
+          );
+        });
+        await try0('env-floor-frozen-while-photo', async (nm) => {
+          const ph = three.photo,
+            pn = three.panorama;
+          three.photo = ph || { bench: 1 };
+          const ok = setEnvFloor(30),
+            f = DOC.env.floor;
+          three.photo = ph;
+          T(nm, ok === false && f === undefined && three.panorama === pn, '返回 ' + ok + ' · floor ' + f);
+        });
+      }
       /* 木地板（实拍对照）：不偏橙、缝细而柔、色差不成规律、贴图四边接得上；2D 底纹 / 清单色块（tint）与贴图同一个颜色，出图页的淡色不变 */
       {
         const rd = {};
