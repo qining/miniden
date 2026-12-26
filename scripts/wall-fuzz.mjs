@@ -364,9 +364,9 @@ for (let seed0 = s0; seed0 <= (s1 || s0); seed0++) {
       const f = 0.25 + rnd() * 0.5;
       const esc = rnd() < 0.08;
       const e = rnd() < 0.5 ? 0 : 1;
-      let op = '';
+      let op;
       let why = '';
-      let hitOk = true;
+      let hitOk;
       if (r < 0.5) {
         op = `拖墙身 ${w[0]} @${f.toFixed(2)} (${d.map((v) => v.toFixed(2))})${esc ? ' Esc' : ''}`;
         const m = [w[1] + (w[3] - w[1]) * f, w[2] + (w[4] - w[2]) * f];
