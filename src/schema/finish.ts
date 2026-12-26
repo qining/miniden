@@ -26,7 +26,9 @@ export const HW_IDS = ['chrome', 'nickel', 'black', 'brass', 'bronze'] as const;
 /** S26b：墙砖高度 */
 export const TILE_HEIGHTS = ['full', 'h120', 'splash', 'shower'] as const;
 /** S26e：门板 / 门把手（S27c）/ 窗格 / 橱柜门板 / 台面 */
-export const DOOR_PANELS = ['flat', 'lines', 'vgroove', 'shaker', 'six'] as const;
+export const DOOR_PANELS = ['flat', 'lines', 'vgroove', 'shaker', 'six', 'glass', 'glassGrid'] as const;
+/** 门扇高（ft）：缺省 6.7（6'8"）；渲染时再压到天花下 */
+export const DOOR_H_FT = [5, 12] as const;
 export const DOOR_HANDLES = ['lever', 'knob', 'flush'] as const;
 export const MUNTINS = ['none', 'cross', 'prairie', 'colonial'] as const;
 export const RUN_PANELS = ['flat', 'shaker', 'handleless'] as const;
@@ -288,6 +290,7 @@ export const ROOM_RULES: Rule[] = [
 export const DOOR_RULES: Rule[] = [
   { key: 'color', ok: (v) => v === '' || woodOrHex(v), msg: '门的颜色必须是 #hex 或 wood:<木种>', fresh: true },
   { key: 'panel', ok: inList(DOOR_PANELS), msg: '门板必须是 ' + DOOR_PANELS.join(' / '), fresh: true },
+  { key: 'h', ok: (v) => isNum(v) && v >= DOOR_H_FT[0] && v <= DOOR_H_FT[1], msg: '门高必须在 5–12 ft', fresh: true },
   { key: 'handle', ok: inList(DOOR_HANDLES), msg: '门把手必须是 ' + DOOR_HANDLES.join(' / '), fresh: true },
   HW,
   /* S28-41 (b)：「加门」在实墙上开出来的那截门洞（墙段 id）；删门时一起封上。只是关联记录：指向不存在的墙段不算错（删门时自己核对） */
@@ -358,6 +361,7 @@ const KITCHEN_RULES: Rule[] = [
 /* 台面 = 户型自带厨房的外观字段 + 自己的几何数值（depth / topH / h：validate 本来就报，不标 fresh，免得重复报） */
 export const RUN_RULES: Rule[] = [
   ...KITCHEN_RULES,
+  { key: 'side', ok: (v) => v === 1 || v === -1, msg: '台面朝向必须是 1 / -1', fresh: true },
   { key: 'depth', msg: '台面深度超出范围', ...runNum(4, RUN_DEPTH_CM, 60) },
   { key: 'topH', msg: '台面高超出范围', ...runNum(8, RUN_TOPH_CM, 90) },
   { key: 'h', ok: (v) => isNum(v) && v > 0, msg: '柜体高必须是正数（ft）' },
@@ -1065,6 +1069,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
     door: {
       color: { anyOf: [{ const: '' }, S_WOOD_OR_HEX] },
       panel: { enum: DOOR_PANELS.slice() },
+      h: { type: 'number', minimum: DOOR_H_FT[0], maximum: DOOR_H_FT[1] },
       handle: { enum: DOOR_HANDLES.slice() },
       hw: S_HW,
       hole: { type: 'string', minLength: 1, maxLength: 64 },
@@ -1085,7 +1090,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
       mz: { type: 'number', minimum: 40, maximum: 200 },
       hw: S_HW,
     },
-    run: S_RUN_LOOK,
+    run: { ...S_RUN_LOOK, side: { enum: [1, -1] } },
     kitchenLook: { type: 'object', properties: S_RUN_LOOK },
   };
 }

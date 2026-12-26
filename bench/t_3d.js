@@ -10716,11 +10716,107 @@ async function run3DTest() {
             : '没给出站位'
         );
       }
+      /* 台面贴着内墙、两侧都是室内：要背对那面墙（以前按户型中心猜，这一段会整个翻进隔壁）；点「换到另一侧」听用户的 */
+      {
+        const d = DOC;
+        d.runs = [
+          {
+            id: 'k01',
+            path: [
+              [30, 15.2],
+              [38, 15.2],
+            ],
+            depth: 2,
+            topH: 3,
+            src: 'user',
+          },
+          {
+            id: 'k02',
+            path: [
+              [30, 14.8],
+              [38, 14.8],
+            ],
+            depth: 2,
+            topH: 3,
+            src: 'user',
+          },
+        ];
+        geoChanged();
+        const n = d.runs.map((r) => runPointAt(r, 4).n[1]);
+        wallEdit.sel = { kind: 'run', id: 'k01' };
+        document.querySelector('#runFlip').click();
+        const flipped = runPointAt(d.runs[0], 4).n[1],
+          side = d.runs[0].side;
+        document.querySelector('#runFlip').click();
+        const back = runPointAt(d.runs[0], 4).n[1];
+        wallEdit.sel = null;
+        T(
+          'scene-run-faces-away-from-wall',
+          n[0] > 0.9 && n[1] < -0.9 && flipped < -0.9 && back > 0.9 && SCHEMA.Project.validate(d).length === 0,
+          '墙下侧那段朝 ' +
+            n[0] +
+            '（要 1）· 墙上侧那段朝 ' +
+            n[1] +
+            '（要 -1）· 换到另一侧 ' +
+            flipped +
+            '（side=' +
+            side +
+            '）· 再换回 ' +
+            back
+        );
+      }
       DOC = keepDoc;
       state.items = keepItems;
       geoChanged();
     } catch (e) {
       T('scene-fp-home', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
+    }
+
+    /* 门高 8' + 玻璃门：门洞上沿跟着抬、门扇中间是玻璃（只碰得到透明材质）；去掉以后回到原样 */
+    try {
+      const e = DOC.doors.find((x) => x.kind === 'swing' && x.geom.t === 'seg' && !x.dark) || DOC.doors[0],
+        keep = JSON.stringify(e),
+        keepCeil = CEIL_H;
+      CEIL_H = 9.5;
+      const s0 = effDoors().find((q) => q._id === e.id),
+        g = doorGeom(s0),
+        w = [(g.T[0] - g.H[0]) / g.L, (g.T[1] - g.H[1]) / g.L],
+        c45 = Math.SQRT1_2,
+        dir = [(w[0] + g.n[0]) * c45, (w[1] + g.n[1]) * c45],
+        len = g.L - 0.08,
+        mid = [g.H[0] + (dir[0] * len) / 2, g.H[1] + (dir[1] * len) / 2],
+        pn = [dir[1], -dir[0]];
+      const probe = (y) => {
+        three.scene.updateMatrixWorld(true);
+        const h = new THREE.Raycaster(
+          new THREE.Vector3(mid[0] + pn[0] * 0.5, y, mid[1] + pn[1] * 0.5),
+          new THREE.Vector3(-pn[0], 0, -pn[1]),
+          0,
+          1
+        ).intersectObject(three.staticGroup, true);
+        return h.length ? (h.every((x) => x.object.material.transparent) ? 'glass' : 'solid') : 'none';
+      };
+      buildStatic3D();
+      await wait(80);
+      const a0 = [probe(4), probe(7.4)];
+      e.h = 8;
+      e.panel = 'glass';
+      buildStatic3D();
+      await wait(80);
+      const a1 = [probe(4), probe(7.85), probe(0.2)];
+      const head = openHeadOf(Object.assign({}, s0, { _id: null }));
+      for (const k of Object.keys(e)) delete e[k];
+      Object.assign(e, JSON.parse(keep));
+      CEIL_H = keepCeil;
+      buildStatic3D();
+      await wait(80);
+      T(
+        'scene-door-height-and-glass',
+        a0.join() === 'solid,none' && a1.join() === 'glass,solid,solid' && Math.abs(head - 8.1) < 1e-6,
+        '缺省门（4ft / 7.4ft 高处）' + a0 + ' · 8ft 玻璃门（4 / 7.85 / 0.2ft）' + a1 + ' · 洞口上沿 ' + head
+      );
+    } catch (e) {
+      T('scene-door-height-and-glass', false, 'EXC ' + e.message);
     }
 
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');

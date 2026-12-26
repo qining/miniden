@@ -340,7 +340,17 @@ describe('projectSchema 补齐（S28-25 ⑥）', () => {
     const rp = s.definitions.room.properties;
     for (const k of ['base', 'ceil', 'wains', 'faces', 'tile', 'wallPaper', 'hw']) expect(rp[k]).toBeTruthy();
     expect(rp.floor.properties.lay.enum).toEqual(['s', 'b2', 'b3']);
-    expect(s.definitions.door.properties.panel.enum.length).toBe(5);
+    expect(s.definitions.door.properties.panel.enum).toEqual([
+      'flat',
+      'lines',
+      'vgroove',
+      'shaker',
+      'six',
+      'glass',
+      'glassGrid',
+    ]);
+    expect(s.definitions.door.properties.h).toEqual({ type: 'number', minimum: 5, maximum: 12 });
+    expect(s.definitions.run.properties.side.enum).toEqual([1, -1]);
     expect(s.definitions.window.properties.muntin).toBeTruthy();
     expect(s.definitions.fixture.properties.form.enum).toContain('pedestal');
     expect(s.definitions.run.properties.upper.required).toEqual(['h']);
