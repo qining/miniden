@@ -517,7 +517,10 @@ export interface Level {
 export interface EnvState {
   preset: string; // 环境预设（R3：seattle-city / …）
   mode: 'day' | 'night';
+  /** 住在几楼（1–ENV_FLOOR_MAX 的整数）：窗外景按这一层的眼高投影。不写 = 自动（旧档的画面一个像素不变；多层户型贴着地面） */
+  floor?: number;
 }
+export const ENV_FLOOR_MAX = 60;
 
 /* S7：用户底图（扫描件/照片/扫描 PDF 页）——描摹通道的参考层。
    data = JPEG dataURL（降采样 ≤2048px、体积 ≤2MB，localStorage 可容）；
@@ -907,6 +910,11 @@ export function validate(doc: unknown): ValidationError[] {
   else {
     if (!isStr(env.preset)) fail('env.preset', '必须是字符串');
     if (env.mode !== 'day' && env.mode !== 'night') fail('env.mode', '必须是 day|night');
+    if (
+      env.floor !== undefined &&
+      !(Number.isInteger(env.floor) && (env.floor as number) >= 1 && (env.floor as number) <= ENV_FLOOR_MAX)
+    )
+      fail('env.floor', `住在几楼必须是 1–${ENV_FLOOR_MAX} 的整数`);
   }
 
   // S7：用户底图（可选）
@@ -1347,6 +1355,7 @@ export function projectSchema(): object {
         properties: {
           preset: { type: 'string' },
           mode: { enum: ['day', 'night'] },
+          floor: { type: 'integer', minimum: 1, maximum: ENV_FLOOR_MAX },
         },
       },
       floorOutline: {
