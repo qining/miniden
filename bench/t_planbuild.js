@@ -36055,6 +36055,7 @@ async function runPBTest() {
       /* 导入的图里没画到头的隔墙接到前面那面墙上：多围出几间 */
       const close87 = () => {
         for (const q of loose87()) {
+          if (!loose87().includes(q)) continue; // 前一段已经接上它了
           const [id, k] = q.split('/'),
             w = g83(id),
             P = wnetEnd(w, +k),
@@ -36296,7 +36297,7 @@ async function runPBTest() {
             m = [w.x1 + (w.x2 - w.x1) * 0.4, w.y1 + (w.y2 - w.y1) * 0.4],
             L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1),
             nv = [-(w.y2 - w.y1) / L, (w.x2 - w.x1) / L];
-          for (const k of [1.2, -1.2]) {
+          for (const k of [1.2, -1.2, 3, -3]) {
             const s0 = snap87(),
               l0 = loose87().length;
             await drag83(m[0], m[1], nv[0] * k, nv[1] * k);
