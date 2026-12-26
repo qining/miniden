@@ -29325,14 +29325,15 @@ async function runPBTest() {
         }
 
         try {
-          /* 77.4 S28-07：搜「台灯」—— 目录里只有落地灯，直说并指向自定义件 */
-          const n = cards77('台灯').length;
-          const txt = (Q('#catEmpty') || {}).textContent || '';
+          /* 77.4 S28-07：搜「台灯」—— 目录里有真的台灯了（以前直说只有落地灯）：三款都出来，不掺落地灯；英文「table lamp」同样 */
+          const a77 = cards77('台灯').length,
+            b77 = cards77('table lamp').length,
+            want77 = catalogAll().filter((c) => c.kind === 'tableLamp').length;
           buildCatalog('');
           T(
             'pb-s28-07-table-lamp-hint',
-            n === 0 && /落地灯/.test(txt) && /自定义/.test(txt),
-            '结果 ' + n + ' · 文案「' + txt.slice(0, 80) + '」'
+            want77 >= 3 && a77 === want77 && b77 === want77,
+            '台灯 ' + a77 + ' · table lamp ' + b77 + ' · 目录里 ' + want77
           );
         } catch (e) {
           T('pb-s28-07-table-lamp-hint', false, 'EXC ' + e.message);
@@ -35656,6 +35657,230 @@ async function runPBTest() {
         setWallEdit(false);
       } catch (e) {
         T('pb-kit-clean-exit', false, 'EXC ' + e.message);
+      }
+    }
+    /* ===== 第 85 节 · 壁炉 / 台灯 / 新增目录件：贴墙、电视自动挂到壁炉上、台灯自动放上台面并跟着家具走 ===== */
+    {
+      const sec85 = async (name, fn) => {
+        try {
+          await fn(name);
+        } catch (e) {
+          T(name, false, 'EXC ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+        }
+      };
+      const r2 = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+      const plans85 = PLAN_REG.plans.length;
+      await enterEdit();
+      Q('#btnPlanNew').click();
+      await tick();
+      const id85 = PLAN_ID,
+        X = Math.min(...floorPts().map((p) => p[0])) + 1,
+        Y = Math.min(...floorPts().map((p) => p[1])) + 1,
+        wd85 = cmToWd(12),
+        yW = Y + 0.197; // 上墙内皮
+      for (const k of ['walls', 'windows', 'doors', 'rooms', 'solids']) DOC[k] = [];
+      pushUserWall(X, Y, X + 28, Y, 'w', wd85);
+      pushUserWall(X + 28, Y, X + 28, Y + 16, 'w', wd85);
+      pushUserWall(X + 28, Y + 16, X, Y + 16, 'w', wd85);
+      pushUserWall(X, Y + 16, X, Y, 'w', wd85);
+      geoChanged();
+      setWallEdit(false);
+      fit2DToContent();
+      await tick();
+      const add = async (ref, x, y) => {
+        addItem(ref, { x, y, rot: 0 });
+        await tick();
+        return state.items[state.items.length - 1];
+      };
+      const dragTo = async (it, x, y) => {
+        const a = SPT(it.x, it.y),
+          k = pxPerFtNow();
+        await dragBy(a[0], a[1], (x - it.x) * k, (y - it.y) * k);
+        await tick();
+      };
+      const top = (it) => (it.z || 0) + itemSpec(it).h / 30.48;
+      const red = (it) => (furnWhy.get(it.uid) || []).join('+');
+      let mantel = null;
+
+      await sec85('pb-fp-snaps-to-wall', async (nm) => {
+        const f = await add('fp-ashley', X + 6, Y + 4);
+        mantel = f;
+        await dragTo(f, X + 6, yW + itemSpec(f).d / 60.96 + 0.2);
+        const back = f.y - itemSpec(f).d / 60.96;
+        T(nm, Math.abs(back - yW) < 0.02 && !red(f), '背边离墙皮 ' + r2(back - yW) + 'ft · 红「' + red(f) + '」');
+      });
+
+      await sec85('pb-tv-lands-above-mantel', async (nm) => {
+        const tv = await add('tv-55', X + 14, Y + 8),
+          z0 = tv.z,
+          u0 = undoRing.length;
+        await dragTo(tv, mantel.x, yW + itemSpec(tv).d / 60.96 + 0.15);
+        const ok = tv.z > top(mantel) + 0.1 && tv.z + itemSpec(tv).h / 30.48 < CEIL_H && !red(tv) && !red(mantel),
+          z1 = tv.z,
+          steps = undoRing.length - u0;
+        undoStep();
+        await tick();
+        const back = state.items.find((i) => i.uid === tv.uid);
+        T(
+          nm,
+          ok && steps === 1 && back.z === z0,
+          '离地 ' +
+            r2(z0) +
+            ' → ' +
+            r2(z1) +
+            'ft（壁炉顶 ' +
+            r2(top(mantel)) +
+            '）· ' +
+            steps +
+            ' 步 · 撤销回 ' +
+            r2(back.z)
+        );
+      });
+
+      await sec85('pb-tv-hangs-on-fireplace-wall', async (nm) => {
+        const w = await add('fp-wall-183', X + 18, yW + 46 / 60.96),
+          tv = await add('tv-65', X + 23, Y + 9),
+          front = w.y + 46 / 60.96;
+        await dragTo(tv, w.x, front + itemSpec(tv).d / 60.96 + 0.25);
+        const gap = tv.y - itemSpec(tv).d / 60.96 - front;
+        T(
+          nm,
+          Math.abs(gap) < 0.02 && tv.z > 3.5 && !red(tv) && !red(w),
+          '背面离壁炉墙正面 ' + r2(gap) + 'ft · 离地 ' + r2(tv.z) + 'ft · 红「' + red(tv) + '」'
+        );
+      });
+
+      await sec85('pb-lamp-sits-on-nightstand', async (nm) => {
+        const n = await add('nordli_ns', X + 4, Y + 12),
+          l = await add('halgatt-0', X + 9, Y + 12),
+          z0 = l.z || 0;
+        await dragTo(l, n.x, n.y);
+        const on = Math.abs(l.z - top(n)) < 0.01 && !red(l) && !red(n);
+        const o = [l.x - n.x, l.y - n.y];
+        selOnly(null);
+        drawFurniture();
+        /* 抓床头柜露出来的角：台灯跟着走，高度不变 */
+        const c = SPT(n.x - itemSpec(n).w / 60.96 + 0.08, n.y + itemSpec(n).d / 60.96 - 0.08),
+          k = pxPerFtNow();
+        await dragBy(c[0], c[1], 3 * k, -1 * k);
+        const rode = Math.abs(l.x - n.x - o[0]) < 0.02 && Math.abs(l.y - n.y - o[1]) < 0.02 && n.x > X + 5;
+        await dragTo(l, X + 12, Y + 12);
+        T(nm, z0 === 0 && on && rode && !l.z, '放上去离地=台面 ' + on + ' · 跟着走 ' + rode + ' · 挪开回地上 ' + !l.z);
+      });
+
+      await sec85('pb-lamp-glows-3d', async (nm) => {
+        const n = await add('blidvader-0', X + 14, Y + 13),
+          c = await add('branch-6', X + 20, Y + 11);
+        setView('3d');
+        await wait3D(60);
+        sync3D();
+        const P = [],
+          fire = [];
+        three.furnGroup.updateMatrixWorld(true);
+        three.furnGroup.traverse((o) => {
+          if (o.isPointLight) {
+            const v = o.getWorldPosition(new THREE.Vector3());
+            P.push([v.x, v.y, v.z, o.userData.baseI]);
+          }
+          if (o.isMesh && o.material && o.material.userData && o.material.userData.fire) fire.push(o);
+        });
+        const near = (it) => P.filter((q) => Math.hypot(q[0] - it.x, q[2] - it.y) < 0.6 && q[3] > 0);
+        const a = near(n),
+          b = near(c);
+        T(
+          nm,
+          a.length === 1 &&
+            a[0][1] > 1.2 &&
+            a[0][1] < 2 &&
+            b.length >= 1 &&
+            b[0][1] > CEIL_H - 3.6 &&
+            b[0][1] < CEIL_H &&
+            fire.length >= 2,
+          '台灯光源高 ' +
+            a.map((q) => r2(q[1])) +
+            ' · 吊灯光源高 ' +
+            b.map((q) => r2(q[1])) +
+            '（层高 ' +
+            r2(CEIL_H) +
+            '）· 炉火 ' +
+            fire.length
+        );
+        setView('2d');
+        await tick();
+      });
+
+      /* L 形沙发的占地是 L：茶几摆在拐角里不红，压到坐垫上才红；换过颜色 3D 里跟着变 */
+      await sec85('pb-l-sofa-true-footprint', async (nm) => {
+        const s = await add('kivik-l', X + 22, Y + 10),
+          t = await add('gladom', X + 22 - 2.4, Y + 10 + 2.4);
+        const inside = red(t),
+          a = red(s);
+        t.x = s.x + 297 / 60.96 - 1.5;
+        drawFurniture();
+        const on = red(t);
+        s.color = '#335577';
+        let hex = '';
+        furn3D(s, itemSpec(s)).traverse((o) => {
+          if (o.isMesh && !hex && o.material.color.b > o.material.color.r * 1.5) hex = o.material.color.getHexString();
+        });
+        const pts = pbSvg.querySelector('.furn[data-uid="' + s.uid + '"] polygon');
+        const n = pts ? pts.getAttribute('points').split(' ').length : 0;
+        state.items = state.items.filter((i) => i !== s && i !== t);
+        drawFurniture();
+        T(
+          nm,
+          !inside && !a && /overlap/.test(on) && !!hex && n === 6,
+          '拐角里「' + inside + '」· 压到坐垫「' + on + '」· 换蓝后主材质 #' + hex + ' · 图例 ' + n + ' 个角'
+        );
+      });
+
+      await sec85('pb-new-catalog-priced-and-listed', async (nm) => {
+        const ids = [
+          'kivik-l',
+          'vimle-l',
+          'ekholma-l',
+          'karskar300',
+          'skogsta235',
+          'inndyr-0',
+          'halgatt-0',
+          'blidvader-0',
+          'arstid-t0',
+          'ekenaset-0',
+          'morabo1-0',
+          'hemnes8',
+          'fagel6',
+          'onsevig',
+          'tatarlonn',
+          'fp-sideline50',
+          'fp-ashley',
+        ];
+        const miss = ids.filter(
+          (i) => !(itemSpec({ ref: i }) || {}).price || !/^https:/.test(itemSpec({ ref: i }).url)
+        );
+        const n0 = shoppingListNow().buy;
+        await add('kivik-l', X + 8, Y + 8);
+        const L = shoppingListNow();
+        T(
+          nm,
+          !miss.length && L.buy === n0 + 1 && L.rows.some((r) => /KIVIK 五座/.test(r.name) && r.unit === 1889.99),
+          '没价 / 没链接：' + miss.join() + ' · 件数 ' + n0 + '→' + L.buy
+        );
+      });
+
+      try {
+        if (PLAN_ID === id85) {
+          await enterEdit();
+          Q('#btnPlanDel').click();
+          await tick();
+          Q('#btnPlanDel').click();
+          await tick();
+        }
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID, true);
+        setWallEdit(false);
+        await tick();
+        T('pb-fp-clean-exit', PLAN_REG.plans.length === plans85, 'plans ' + plans85 + '→' + PLAN_REG.plans.length);
+      } catch (e) {
+        T('pb-fp-clean-exit', false, 'EXC ' + e.message);
       }
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');

@@ -2390,6 +2390,24 @@ async function run3DTest() {
         else s19info.push(sp.id + ' ' + r.f.map((v) => (v * 100).toFixed(0)).join('/'));
       }
       T('s19b-models-fit', s19bad.length === 0, s19bad.length ? s19bad.join(' | ') : s19info.join(' · '));
+      /* 真实户型对照补的 30 件（壁炉 / L 形沙发 / 长桌 / 床尾凳 / 台灯 / 吊灯 / 皮椅 / 深色柜 / 挂画 / 大地毯）：同一套判据；没走通用回退 */
+      const B3 = CATALOG.filter((c) =>
+        /^(fp-|kivik-l|vimle-l|ekholma-l|ekenaset|morabo1|karskar|skogsta235|inndyr|hemnes8|fagel6|halgatt|blidvader|arstid-t|simrishamn-p|ring-2t|branch-6|art-|onsevig|tatarlonn|rug-drift)/.test(
+          c.id
+        )
+      );
+      const b3bad = [];
+      for (const sp of B3) {
+        const r = fitOf(sp),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (r.f.some((v) => v < 0.92 || v > 1.025)) e.push('填充率 ' + r.f.map((v) => (v * 100).toFixed(0)).join('/'));
+        if (Math.abs(r.ct.x) > 0.03 || Math.abs(r.ct.z) > 0.03) e.push('重心偏');
+        if (r.minY < -0.02) e.push('沉地板 ' + r.minY.toFixed(3));
+        if (r.tri < 300) e.push('面数 ' + Math.round(r.tri));
+        if (e.length) b3bad.push(sp.id + ':' + e.join('/'));
+      }
+      T('b3-models-fit', B3.length === 30 && !b3bad.length, B3.length + ' 件 · ' + (b3bad.join(' | ') || '都合格'));
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);
@@ -11319,6 +11337,7 @@ async function run3DTest() {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
   }
   log.push('ERRS: ' + JSON.stringify(window.__E3));
+  log.push('INFO t3d-virtual-time | ' + Math.round(performance.now()) + 'ms');
   const pre = document.createElement('pre');
   pre.id = 't3d';
   pre.textContent = log.join('\n');

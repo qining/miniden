@@ -1460,7 +1460,7 @@
 /* VENDORED —— 由 scripts/build-catalog.mjs 从 src/catalog/ 编译生成，勿手改。
    src/ 是唯一事实来源（单测 + tsc strict）；改 src/catalog/ 后跑 `npm run catalog:build`。
    build.mjs 校验本块与最新编译输出逐字节一致。 */
-"use strict";(()=>{var re=Object.defineProperty;var x=(e,r)=>{for(var i in r)re(e,i,{get:r[i],enumerable:!0})};var O={};x(O,{BUILTIN_LIGHT_KINDS:()=>V,ENTRY_MAX_CM:()=>se,ENTRY_MAX_PRICE:()=>ie,ENTRY_MIN_CM:()=>oe,ENTRY_SCHEMA:()=>te,KNOWN_KINDS:()=>H,KNOWN_WOODS:()=>X,duplicateIds:()=>N,validateEntry:()=>_});var te=1,oe=1,se=1200,ie=1e5,H=["accentConsole","armchair","art","balanceBike","ballPit","bed","bedMetal","bookcase","cart","ceilingLight","chair","climber","clothesRail","coatRack","coffeeTable","crib","desk","deskSitStand","downlight","dresser","dryer","easel","fridge","goal","lamp","magTiles","mirror","nightstand","officeChair","pendant","pikler","plant","playCouch","playKitchen","playMat","playset","recliner","rideOn","rocking","rug","sandTable","scooter","shelf","shoeCab","sideTable","sofa","sofaL","sportsZone","stool","swivelChair","tableDrawer","tableFold","tableRect","tableRound","trampoline","tubChair","tv","tvBench","vanityLight","wagon","walker","wardrobe","washer","wobble","xylophone"],X=["pine","beech","birch","oak","walnut"],V=["downlight","ceilingLight","vanityLight","pendant"],q=new Set(["id","cat","name","w","d","h","kind","model","price","priceCA","caNA","caVar","color","color2","seatH","z","wood","dimmable","url","note","cct","lum","glassShelf","spShelves","noCal","sourcePack","noPrice","seat","col2"]),Y=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,ae=/^[a-z][A-Za-z0-9]{0,31}$/,ce=/^#[0-9a-fA-F]{3,8}$/,k=e=>typeof e=="string",w=e=>typeof e=="number"&&Number.isFinite(e);function _(e,r){let i=[];if(!e||typeof e!="object"||Array.isArray(e))return{issues:[{level:"error",where:r||"?",field:"",message:"\u6761\u76EE\u5FC5\u987B\u662F\u5BF9\u8C61"}],ok:!1};let n=Object.assign({},e),t=k(n.id)&&n.id?n.id:r||"?",c=(u,o,p)=>i.push({level:u,where:t,field:o,message:p});n.col2!==void 0&&(n.color2===void 0?(n.color2=n.col2,c("warning","col2","col2 \u662F\u65E7\u522B\u540D\uFF08\u5185\u7F6E\u76EE\u5F55\u66FE\u8BEF\u7528\u8FC7\uFF09\uFF0C\u5DF2\u6309 color2 \u5904\u7406 \u2014\u2014 \u8BF7\u6539\u5199 color2")):c("warning","col2","\u540C\u65F6\u7ED9\u4E86 col2 \u4E0E color2\uFF1A\u6309 color2 \u5904\u7406"),delete n.col2),!k(n.id)||!n.id?c("error","id","\u7F3A\u5C11 id"):Y.test(n.id)||c("error","id",`id \u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26\uFF08\u5F53\u524D "${n.id}"\uFF09`),!k(n.cat)||!n.cat.trim()?c("error","cat","\u7F3A\u5C11\u5206\u7C7B\uFF08cat\uFF09"):n.cat.length>60&&c("error","cat","\u5206\u7C7B\u540D\u8FC7\u957F\uFF08>60 \u5B57\u7B26\uFF09"),!k(n.name)||!n.name.trim()?c("error","name","\u7F3A\u5C11\u540D\u79F0\uFF08name\uFF09"):n.name.length>140&&c("error","name","\u540D\u79F0\u8FC7\u957F\uFF08>140 \u5B57\u7B26\uFF09");let d=["w","d","h"];for(let u of d){let o=n[u];w(o)?(o<1||o>1200)&&c("error",u,`${u}=${o}cm \u8D85\u51FA 1\u20131200cm \u7684\u5408\u7406\u8303\u56F4`):c("error",u,`${u} \u5FC5\u987B\u662F\u6570\u5B57\uFF08cm\uFF09`)}!k(n.kind)||!n.kind?c("error","kind","\u7F3A\u5C11 kind\uFF08\u51B3\u5B9A 2D \u56FE\u4F8B / \u6750\u8D28 / \u901A\u7528\u56DE\u9000\u5EFA\u6A21\uFF09"):ae.test(n.kind)?H.includes(n.kind)||c("warning","kind",`\u964C\u751F\u7684 kind "${n.kind}"\uFF1A\u80FD\u653E\u80FD\u641C\uFF0C\u4F46\u5EFA\u6A21\u4F1A\u8D70\u901A\u7528\u56DE\u9000\u30012D \u56FE\u4F8B\u662F\u901A\u7528\u77E9\u5F62`):c("error","kind",`kind \u53EA\u80FD\u7528\u5B57\u6BCD\u5F00\u5934\u7684 [A-Za-z0-9]\uFF08\u5F53\u524D "${n.kind}"\uFF09`),n.model!==void 0&&(!k(n.model)||!Y.test(n.model))&&c("error","model","model \u5FC5\u987B\u662F\u5408\u6CD5\u7684\u6A21\u578B\u540D");for(let u of["price","priceCA"]){let o=n[u];o!==void 0&&(!w(o)||o<0||o>1e5)&&c("error",u,`${u} \u5FC5\u987B\u662F 0\u2013100000 \u7684\u6570\u5B57`)}n.caNA!==void 0&&typeof n.caNA!="boolean"&&c("error","caNA","caNA \u5FC5\u987B\u662F\u5E03\u5C14"),n.caVar!==void 0&&typeof n.caVar!="boolean"&&!(k(n.caVar)&&n.caVar.length<=240)&&c("error","caVar","caVar \u5FC5\u987B\u662F\u5E03\u5C14\uFF0C\u6216 \u2264240 \u5B57\u7B26\u7684\u8BF4\u660E\u6587\u672C"),n.noPrice!==void 0&&n.noPrice!==!0&&c("error","noPrice","noPrice \u53EA\u7528\u6765\u663E\u5F0F\u58F0\u660E\u300C\u6CA1\u6709\u72EC\u7ACB\u552E\u4EF7\u300D\uFF0C\u5199 true \u6216\u4E0D\u5199"),n.price===void 0&&n.priceCA===void 0&&n.caNA!==!0&&n.noPrice!==!0&&!V.includes(String(n.kind))&&c("warning","price","\u6CA1\u6709\u4EFB\u4F55\u4EF7\u683C\uFF1A\u754C\u9762\u4F1A\u663E\u793A\u4E3A\u7A7A\uFF08\u56FA\u5B9A\u706F\u5177\u672C\u6765\u5C31\u8BE5\u6CA1\u6709\u4EF7\u683C\uFF0C\u5176\u5B83\u6761\u76EE\u901A\u5E38\u662F\u6F0F\u91C7\u4E86\uFF09");for(let u of["color","color2"]){let o=n[u];o!==void 0&&(!k(o)||!ce.test(o))&&c("error",u,`${u} \u5FC5\u987B\u662F #hex\uFF08\u5982 "#D4C4A8"\uFF09`)}n.wood!==void 0&&!X.includes(String(n.wood))&&c("warning","wood",`\u964C\u751F\u7684 wood "${String(n.wood)}"\uFF1A\u4F1A\u9000\u56DE\u9ED8\u8BA4\u6728\u7EB9`),n.seatH!==void 0&&(!w(n.seatH)||n.seatH<1||n.seatH>120)&&c("error","seatH","seatH \u5FC5\u987B\u5728 1\u2013120cm"),n.z!==void 0&&(!w(n.z)||n.z<0||n.z>300)&&c("error","z","z\uFF08\u7F3A\u7701\u79BB\u5730\u9AD8\uFF09\u5FC5\u987B\u5728 0\u2013300cm"),n.dimmable!==void 0&&typeof n.dimmable!="boolean"&&c("error","dimmable","dimmable \u5FC5\u987B\u662F\u5E03\u5C14"),n.url!==void 0&&(!k(n.url)||n.url.length>300?c("error","url","url \u5FC5\u987B\u662F \u2264300 \u5B57\u7B26\u7684\u6587\u672C"):/^https?:\/\//.test(n.url)||c("error","url","url \u5FC5\u987B\u4EE5 http:// \u6216 https:// \u5F00\u5934")),n.note!==void 0&&(!k(n.note)||n.note.length>400)&&c("error","note","note \u5FC5\u987B\u662F \u2264400 \u5B57\u7B26\u7684\u6587\u672C");for(let u of Object.keys(n))!q.has(u)&&u!=="sourcePack"&&c("warning",u,`\u672A\u77E5\u5B57\u6BB5 "${u}"\uFF08\u4F1A\u88AB\u4FDD\u7559\u4F46\u4E0D\u6D88\u8D39\uFF09`);if(i.some(u=>u.level==="error"))return{issues:i,ok:!1};let g={id:String(n.id),cat:String(n.cat).trim(),name:String(n.name).trim(),w:Number(n.w),d:Number(n.d),h:Number(n.h),kind:String(n.kind)};for(let u of["model","price","priceCA","caNA","caVar","color","color2","seatH","z","wood","dimmable","url","note","cct","lum","glassShelf","spShelves","noCal","noPrice","seat"])n[u]!==void 0&&(g[u]=n[u]);for(let u of Object.keys(n))q.has(u)||(g[u]=n[u]);return{entry:g,issues:i,ok:!0}}function N(e){let r=new Set,i=new Set;for(let n of e)r.has(n.id)&&i.add(n.id),r.add(n.id);return Array.from(i)}var j={};x(j,{DIGEST_RE:()=>J,MAX_MODEL_SRC:()=>E,MAX_PACKS:()=>I,MAX_PACK_ENTRIES:()=>A,MAX_PACK_MODELS:()=>$,MAX_PACK_MODELS_BYTES:()=>R,PACKS_KEY:()=>le,PACK_SCHEMA:()=>b,canonicalJson:()=>M,compileModel:()=>C,contentDigest:()=>G,mergeCatalog:()=>me,normalizeRegistry:()=>ke,packDigest:()=>T,packKeyFor:()=>ue,packMetaFor:()=>xe,packUpdateDecision:()=>ge,removePackMeta:()=>ve,serializeRegistry:()=>ye,upsertPackMeta:()=>be,validatePack:()=>pe});var b=2,le="planner_packs_v1",ue=e=>"planner_pack:"+e,A=2e3,$=500,E=6e4,R=4e5,I=32,B=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,de=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,h=e=>typeof e=="string",S=e=>typeof e=="number"&&Number.isFinite(e);function pe(e){let r=[],i=[],n=(a,l)=>r.push({level:"error",where:"?",field:a,message:l});if(!e||typeof e!="object"||Array.isArray(e))return n("","\u76EE\u5F55\u5305\u5FC5\u987B\u662F\u4E00\u4E2A JSON \u5BF9\u8C61"),{issues:r,entryIssues:i,ok:!1};let t=e,c=h(t.pack)&&t.pack?t.pack:"?",d=(a,l,m)=>r.push({level:a,where:c,field:l,message:m});!h(t.pack)||!t.pack?n("pack","\u7F3A\u5C11\u5305 id\uFF08pack\uFF09"):B.test(t.pack)?t.pack==="builtin"&&n("pack",'\u5305 id \u4E0D\u80FD\u53EB "builtin"\uFF08\u90A3\u662F\u5185\u7F6E\u76EE\u5F55\u7684\u547D\u540D\u7A7A\u95F4\uFF09'):n("pack",`\u5305 id \u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26\uFF08\u5F53\u524D "${t.pack}"\uFF09`);let g=1;t.version!==void 0&&(!S(t.version)||!Number.isInteger(t.version)||t.version<1?n("version","version \u5FC5\u987B\u662F \u22651 \u7684\u6574\u6570"):g=t.version);let u=h(t.pack)?t.pack:"\u672A\u547D\u540D\u76EE\u5F55\u5305";t.name!==void 0&&(!h(t.name)||!t.name.trim()||t.name.length>80?n("name","name \u5FC5\u987B\u662F 1\u201380 \u5B57\u7B26\u7684\u6587\u672C"):u=t.name.trim()),Array.isArray(t.entries)?t.entries.length===0?n("entries","entries \u662F\u7A7A\u7684\uFF1A\u8FD9\u4E2A\u5305\u6CA1\u6709\u4EFB\u4F55\u6761\u76EE"):t.entries.length>A&&n("entries",`entries \u8D85\u8FC7 ${A} \u6761\u4E0A\u9650\uFF08\u5F53\u524D ${t.entries.length}\uFF09`):n("entries","\u7F3A\u5C11 entries\uFF08\u6761\u76EE\u6570\u7EC4\uFF09");let o={};if(t.models!==void 0)if(!t.models||typeof t.models!="object"||Array.isArray(t.models))n("models","models \u5FC5\u987B\u662F {\u540D\u5B57: \u51FD\u6570\u6E90\u7801\u5B57\u7B26\u4E32} \u5BF9\u8C61");else{let a=Object.keys(t.models);a.length>$&&n("models",`models \u8D85\u8FC7 ${$} \u4E2A\u4E0A\u9650\uFF08\u5F53\u524D ${a.length}\uFF09`);let l=0;for(let m of a){let f=t.models[m];if(!de.test(m)){d("error",`models.${m}`,"\u6A21\u578B\u540D\u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26");continue}if(!h(f)){d("error",`models.${m}`,'\u6A21\u578B\u5FC5\u987B\u662F\u51FD\u6570\u6E90\u7801\u5B57\u7B26\u4E32\uFF08\u5982 "(C)=>{ \u2026 }"\uFF09');continue}if(f.length>E){d("error",`models.${m}`,`\u5355\u4E2A\u6A21\u578B\u6E90\u7801\u8D85\u8FC7 ${E} \u5B57\u7B26`);continue}l+=f.length,o[m]=f}l>R&&n("models",`\u6574\u5305\u6A21\u578B\u6E90\u7801\u8D85\u8FC7 ${R} \u5B57\u7B26\u4E0A\u9650\uFF08\u5F53\u524D ${l}\uFF09`)}for(let a of Object.keys(t))a!=="pack"&&a!=="name"&&a!=="version"&&a!=="entries"&&a!=="models"&&a!=="homepage"&&a!=="note"&&d("warning",a,`\u672A\u77E5\u5B57\u6BB5 "${a}"\uFF08\u4F1A\u88AB\u5FFD\u7565\uFF09`);t.homepage!==void 0&&(!h(t.homepage)||!/^https?:\/\//.test(t.homepage)||t.homepage.length>300)&&d("error","homepage","homepage \u5FC5\u987B\u662F http(s) \u94FE\u63A5\uFF08\u2264300 \u5B57\u7B26\uFF09"),t.note!==void 0&&(!h(t.note)||t.note.length>600)&&d("error","note","note \u5FC5\u987B\u662F \u2264600 \u5B57\u7B26\u7684\u6587\u672C");let p=[];if(Array.isArray(t.entries)){for(let m of t.entries){let f=_(m);i.push(...f.issues),f.ok&&f.entry&&p.push({...f.entry,sourcePack:c})}for(let m of N(p))r.push({level:"error",where:c,field:"entries",message:`\u5305\u5185 id \u91CD\u590D\uFF1A"${m}"\uFF08\u540E\u4E00\u6761\u88AB\u4E22\u5F03\uFF09`});let a=new Set,l=p.filter(m=>a.has(m.id)?!1:(a.add(m.id),!0));p.length=0,p.push(...l)}if(r.some(a=>a.level==="error"))return{issues:r,entryIssues:i,ok:!1};if(p.length===0)return{issues:r,entryIssues:i,ok:!1};let s={pack:String(t.pack),name:u,version:g,entries:p,models:o};return h(t.homepage)&&(s.homepage=t.homepage),h(t.note)&&(s.note=t.note),{pack:s,issues:r,entryIssues:i,ok:!0}}function C(e){try{let r=new Function('"use strict";return ('+e+");")();return typeof r!="function"?{error:"\u6E90\u7801\u6C42\u503C\u7ED3\u679C\u4E0D\u662F\u51FD\u6570"}:{fn:r}}catch(r){return{error:(r instanceof Error?r.message:"")||"\u7F16\u8BD1\u5931\u8D25"}}}function me(e,r){let i=[],n=[],t=new Set;for(let c of e)t.has(c.id)||(t.add(c.id),i.push(c));for(let c of r)for(let d of c.entries){if(t.has(d.id)){n.push({id:d.id,pack:c.pack,reason:"\u4E0E\u5DF2\u52A0\u8F7D\u7684\u6761\u76EE\u540C id\uFF08\u5185\u7F6E\u76EE\u5F55 / \u5148\u52A0\u8F7D\u7684\u5305\u8D62\uFF09"});continue}t.add(d.id),i.push({...d,sourcePack:c.pack})}return{entries:i,conflicts:n}}function M(e){if(e==null)return"null";let r=typeof e;if(r==="number")return Number.isFinite(e)?JSON.stringify(e):"null";if(r==="string"||r==="boolean")return JSON.stringify(e);if(Array.isArray(e))return"["+e.map(M).join(",")+"]";if(r==="object"){let i=e;return"{"+Object.keys(i).sort().map(t=>JSON.stringify(t)+":"+(i[t]===void 0?"null":M(i[t]))).join(",")+"}"}return"null"}var fe=16777619;function Z(e,r){let i=r>>>0;for(let n=0;n<e.length;n++)i^=e.charCodeAt(n),i=Math.imul(i,fe)>>>0;return i>>>0}function G(e){let r=M(e),i=Z(r,2166136261),n=Z(r+"",(16777619^r.length)>>>0);return i.toString(16).padStart(8,"0")+n.toString(16).padStart(8,"0")}var J=/^[0-9a-f]{16}$/,T=e=>G({pack:e.pack,version:e.version,name:e.name,entries:e.entries,models:e.models});function ge(e,r){return e?r.version>e.version?{action:"update",reason:`\u7248\u672C ${e.version} \u2192 ${r.version}`}:r.version<e.version?{action:"reject",reason:`\u5DF2\u52A0\u8F7D\u7684\u662F\u7248\u672C ${e.version}\uFF0C\u8FD9\u4EFD\u662F\u7248\u672C ${r.version}\uFF1A\u8981\u6362\u65E7\u7248\u8BF7\u5148\u79FB\u9664\u5F53\u524D\u8FD9\u4EFD`}:e.digest?e.digest===T(r)?{action:"same",reason:`\u5185\u5BB9\u4E0E\u5DF2\u52A0\u8F7D\u7684\u8FD9\u4EFD\u5B8C\u5168\u76F8\u540C\uFF08\u7248\u672C ${e.version}\uFF09`}:{action:"reject",reason:`\u540C\u540D\u540C\u7248\u672C\uFF08\u7248\u672C ${e.version}\uFF09\u4F46\u5185\u5BB9\u4E0D\u540C\uFF1A\u6539\u5185\u5BB9\u8BF7\u628A version \u63D0\u9AD8\u5230 ${e.version+1} \u4EE5\u4E0A\u518D\u5BFC\u5165`}:{action:"update",reason:`\u540C\u7248\u672C\uFF08${e.version}\uFF09\uFF1A\u65E7\u8BB0\u5F55\u6CA1\u6709\u5185\u5BB9\u6307\u7EB9\uFF08\u6307\u7EB9\u529F\u80FD\u4E4B\u524D\u5BFC\u5165\u7684\uFF09\uFF0C\u6309\u65B0\u6587\u4EF6\u66FF\u6362\u5E76\u8865\u4E0A\u6307\u7EB9`}:{action:"add",reason:""}}function he(e){if(!e||typeof e!="object"||Array.isArray(e))return null;let r=e;if(!h(r.pack)||!B.test(r.pack))return null;let i=h(r.name)&&r.name&&r.name.length<=80?r.name:r.pack,n=(t,c)=>S(t)&&t>=0?Math.min(Math.floor(t),c):0;return{pack:r.pack,name:i,version:S(r.version)&&r.version>=1?Math.floor(r.version):1,entries:n(r.entries,A),models:n(r.models,$),addedAt:S(r.addedAt)&&r.addedAt>=0?Math.floor(r.addedAt):0,digest:h(r.digest)&&J.test(r.digest)?r.digest:null}}function ke(e){let r=[];if(e&&typeof e=="object"&&!Array.isArray(e)){let i=e;if(Array.isArray(i.packs)){let n=new Map;for(let t of i.packs){let c=he(t);c&&n.set(c.pack,c)}r.push(...Array.from(n.values()))}}return{v:b,packs:r.slice(0,I)}}var ye=e=>JSON.stringify({v:b,packs:e.packs});function be(e,r,i){let n={...r,addedAt:r.addedAt||i},c=e.packs.some(d=>d.pack===n.pack)?e.packs.map(d=>d.pack===n.pack?n:d):[...e.packs,n];return{v:b,packs:c.slice(0,I)}}function ve(e,r){return{v:b,packs:e.packs.filter(i=>i.pack!==r)}}var xe=e=>({pack:e.pack,name:e.name,version:e.version,entries:e.entries.length,models:Object.keys(e.models).length,addedAt:0,digest:T(e)});var L={};x(L,{MAX_RESIDENT_MODELS:()=>W,buildModelIndex:()=>we,createModelCache:()=>Se,precompilePack:()=>Ae});var W=400;function we(e){let r=new Map;for(let i of e)for(let[n,t]of Object.entries(i.models))r.has(n)||r.set(n,{pack:i.pack,src:t});return r}function Se(e,r){let i=Math.max(1,r?.limit??W),n=e,t=new Map,c=new Map,d=new Map,g=0,u=0,o=0,p=(s,a,l)=>{for(t.delete(s),t.set(s,a),l!==void 0&&c.set(s,l);t.size>i;){let m=t.keys().next().value;if(m===void 0||m===s)break;t.delete(m),c.delete(m),o++}};return{get(s){let a=t.get(s);if(a!==void 0)return p(s,a),u++,a;if(d.has(s))return null;let l=n.get(s);if(!l)return null;let m=C(l.src);return m.error||!m.fn?(d.set(s,m.error||"\u7F16\u8BD1\u5931\u8D25"),null):(g++,p(s,m.fn,l.src),m.fn)},has:s=>t.has(s),setIndex(s){n=s;for(let a of Array.from(t.keys()))n.get(a)?.src!==c.get(a)&&(t.delete(a),c.delete(a));for(let a of Array.from(d.keys()))n.has(a)||d.delete(a)},dropPack(s){let a=0;for(let l of Array.from(t.keys()))n.get(l)?.pack===s&&(t.delete(l),c.delete(l),a++);for(let l of Array.from(d.keys()))n.get(l)?.pack===s&&(d.delete(l),a++);return a},seed(s,a,l){return n.get(s)?.src!==l?!1:(d.delete(s),p(s,a,l),!0)},stats:()=>({resident:t.size,compiled:g,reused:u,evicted:o,failed:d.size}),failuresFor(s){let a=[];for(let[l,m]of d)n.get(l)?.pack===s&&a.push({model:l,error:m});return a},residentFor(s){let a=0;for(let l of t.keys())n.get(l)?.pack===s&&a++;return a}}}function Ae(e,r){let i=[],n=0;for(let[t,c]of Object.entries(e.models)){let d=C(c);if(d.error||!d.fn){i.push({model:t,error:d.error||"\u7F16\u8BD1\u5931\u8D25"});continue}n++,r.seed(t,d.fn,c)}return{ok:n,errors:i}}var z={};x(z,{DECO_USAGE_TITLE:()=>ne,ROOM_NONE:()=>U,SHOP_STATUS_LABEL:()=>Q,buildShoppingList:()=>Ce,csvCell:()=>y,shoppingCSV:()=>Pe,shoppingMaybeLine:()=>ee,shoppingTail:()=>F,shoppingText:()=>_e});var U="\u672A\u5206\u623F\u95F4",Q={buy:"\u8981\u4E70",own:"\u5DF2\u6709",maybe:"\u5019\u9009"},$e={buy:0,maybe:1,own:2},D=e=>+e.toFixed(1),Me=e=>e?`${D(e.w)}\xD7${D(e.d)}\xD7${D(e.h)}`:"";function Ce(e){let r={rows:[],total:0,buy:0,approx:0,variant:0,na:0,unknown:0,builtin:0,ghost:0,levels:0,own:0,maybe:0,maybeTotal:0,maybeApprox:0,rooms:[]},i=new Map,n=new Set,t=new Map,d=e.some(o=>o.kind==="buy"&&o.room!==void 0&&o.room!==U)?e:e.map(o=>o.room===void 0?o:{...o,room:void 0,roomOrder:void 0});for(let o of d){if(o.kind==="builtin"){r.builtin++;continue}n.add(o.levelOrder);let p=o.kind==="buy"&&(o.status==="own"||o.status==="maybe")?o.status:"buy",s=o.kind==="buy"&&!!o.price&&Number.isFinite(o.price.v);if(o.kind==="ghost")r.ghost++;else if(p==="own")r.own++;else if(p==="maybe")r.maybe++,s&&o.price&&(r.maybeTotal+=o.price.v,o.price.exact||r.maybeApprox++);else if(r.buy++,s&&o.price?(r.total+=o.price.v,o.price.exact||r.approx++,o.price.variant&&r.variant++):o.caNA?r.na++:r.unknown++,o.room!==void 0){let m=[o.levelOrder,o.level,o.room].join("\0"),f=t.get(m);f||(f={level:o.level,levelOrder:o.levelOrder,room:o.room,qty:0,total:0,approx:!1,lo:o.levelOrder,ro:o.roomOrder??0},t.set(m,f)),f.qty++,s&&o.price&&(f.total+=o.price.v,o.price.exact||(f.approx=!0))}let a=[o.kind,p,o.levelOrder,o.level,o.roomOrder??0,o.room??"",o.key].join("\0"),l=i.get(a);l?l.qty++:i.set(a,{inp:o,qty:1,st:p})}r.levels=n.size,r.rooms=[...t.values()].sort((o,p)=>o.lo-p.lo||o.ro-p.ro||o.room.localeCompare(p.room)).map(({level:o,levelOrder:p,room:s,qty:a,total:l,approx:m})=>({level:o,levelOrder:p,room:s,qty:a,total:l,approx:m}));let g=o=>o.inp.kind==="ghost"?3:$e[o.st],u=[...i.values()];u.sort((o,p)=>o.inp.levelOrder-p.inp.levelOrder||g(o)-g(p)||(o.inp.roomOrder??0)-(p.inp.roomOrder??0)||(o.inp.room??"").localeCompare(p.inp.room??"")||o.inp.catOrder-p.inp.catOrder||o.inp.cat.localeCompare(p.inp.cat)||o.inp.name.localeCompare(p.inp.name));for(let{inp:o,qty:p,st:s}of u){let a=o.kind==="ghost",l=!a&&s!=="own"&&o.price&&Number.isFinite(o.price.v)?o.price:null;r.rows.push({level:o.level,levelOrder:o.levelOrder,cat:o.cat,name:o.name,qty:p,unit:l?l.v:null,subtotal:l?l.v*p:null,approx:!!l&&!l.exact,variant:!!l&&!!l.variant,dims:Me(o.dims),url:o.url||"",why:a?"\u76EE\u5F55\u91CC\u6CA1\u6709\u8FD9\u4EF6\uFF08\u4E0D\u8BA1\u4EF7\uFF09":s==="own"?"\u5DF2\u6709\uFF0C\u4E0D\u8BA1\u4EF7":l?"":o.caNA?"\u52A0\u62FF\u5927\u65E0\u552E":o.noPriceWhy||"\u65E0\u4EF7",extra:o.note||"",ghost:a,status:s,room:o.room??""})}return r}function F(e){let r=[];return e.approx&&r.push(`${e.approx} \u4EF6\u6309\u6C47\u7387\u6298\u7B97`),e.variant&&r.push(`${e.variant} \u4EF6\u5E26 * = \u52A0\u62FF\u5927\u5728\u552E\u7684\u662F\u53E6\u4E00\u914D\u7F6E`),e.na&&r.push(`${e.na} \u4EF6\u52A0\u62FF\u5927\u65E0\u552E`),e.unknown&&r.push(`${e.unknown} \u4EF6\u65E0\u4EF7`),e.builtin&&r.push(`${e.builtin} \u4EF6\u623F\u5B50\u81EA\u5E26\u7684\u706F\u4E0D\u8BA1\u4EF7`),e.ghost&&r.push(`${e.ghost} \u4EF6\u76EE\u5F55\u91CC\u6CA1\u6709\uFF08\u4E0D\u8BA1\u4EF7\uFF09`),e.own&&r.push(`${e.own} \u4EF6\u5DF2\u6709\u4E0D\u8BA1\u4EF7`),e.maybe&&r.push(`${e.maybe} \u4EF6\u5019\u9009\u4E0D\u8BA1\u5165\u5408\u8BA1`),r}function ee(e,r){return e.maybe?`\u5019\u9009 ${e.maybe} \u4EF6 \xB7 \u5982\u679C\u90FD\u4E70 +${e.maybeApprox?"\u2248":""}${r(e.maybeTotal)}`:""}function y(e){let r=e==null?"":typeof e=="number"?Number.isFinite(e)?String(+e.toFixed(2)):"":String(e);return/^[=+\-@\t\r]/.test(r)&&(r="'"+r),'"'+r.replace(/"/g,'""')+'"'}var ne="\u88C5\u4FEE\u7528\u91CF\uFF08\u4F30\u7B97\uFF0C\u4E0D\u542B\u635F\u8017\u3001\u4E0D\u8BA1\u4EF7\uFF09";function Pe(e,r){let n=[["\u697C\u5C42","\u623F\u95F4","\u72B6\u6001","\u5206\u7C7B","\u540D\u79F0","\u6570\u91CF","\u5355\u4F4D",`\u5355\u4EF7\uFF08${r.currency}\uFF09`,`\u5C0F\u8BA1\uFF08${r.currency}\uFF09`,"\u5C3A\u5BF8\uFF08cm\uFF0C\u5BBD\xD7\u6DF1\xD7\u9AD8\uFF09","\u94FE\u63A5","\u5907\u6CE8"].map(y).join(",")];for(let t of e.rows){let c=[t.status==="maybe"?"\u5019\u9009\uFF1A\u4E0D\u8BA1\u5165\u5408\u8BA1":"",t.approx?"\u2248 \u6309\u6C47\u7387\u6298\u7B97":"",t.variant?"* \u52A0\u62FF\u5927\u5728\u552E\u7684\u662F\u53E6\u4E00\u914D\u7F6E":"",t.why,t.extra].filter(Boolean).join("\uFF1B");n.push([t.level,t.room,t.ghost?"":Q[t.status],t.cat,t.name,t.qty,"\u4EF6",t.unit,t.subtotal,t.dims,t.url,c].map(y).join(","))}for(let t of r.floors||[])n.push([t.level||"","","","\u5730\u677F",t.name,t.area,t.unit,"","","","",`\u6309\u623F\u95F4\u9762\u79EF\uFF08${t.unit}\uFF09\uFF0C\u4E0D\u542B\u635F\u8017\uFF1B\u7528\u5728\uFF1A${t.rooms.join("\u3001")}`].map(y).join(","));for(let t of r.deco||[])n.push([t.level||"","","",t.cat,t.name,t.qty,t.unit,"","","","",`${t.approx?"\u7EA6 ":""}${t.qty} ${t.unit}\uFF1B${t.basis}\uFF1B\u4E0D\u542B\u635F\u8017\u3001\u4E0D\u8BA1\u4EF7\uFF1B\u7528\u5728\uFF1A${t.where}`].map(y).join(","));for(let t of e.rooms)n.push([t.level,t.room,"\u5C0F\u8BA1","","\u623F\u95F4\u5C0F\u8BA1",t.qty,"\u4EF6","",t.total,"","",`\u53EA\u7B97\u8981\u4E70\u7684${t.approx?"\uFF1B\u542B\u6309\u6C47\u7387\u6298\u7B97\u7684\u4EF6":""}`].map(y).join(","));return n.push(["","","","","\u5408\u8BA1",e.buy,"\u4EF6","",e.total,"","",F(e).join("\uFF1B")].map(y).join(",")),e.maybe&&n.push(["","","\u5019\u9009","","\u5982\u679C\u5019\u9009\u90FD\u4E70",e.maybe,"\u4EF6","",e.maybeTotal,"","",`\u4E0D\u8BA1\u5165\u5408\u8BA1${e.maybeApprox?"\uFF1B\u542B\u6309\u6C47\u7387\u6298\u7B97\u7684\u4EF6":""}`].map(y).join(",")),"\uFEFF"+n.join(`\r
+"use strict";(()=>{var re=Object.defineProperty;var x=(e,r)=>{for(var i in r)re(e,i,{get:r[i],enumerable:!0})};var O={};x(O,{BUILTIN_LIGHT_KINDS:()=>V,ENTRY_MAX_CM:()=>se,ENTRY_MAX_PRICE:()=>ie,ENTRY_MIN_CM:()=>oe,ENTRY_SCHEMA:()=>te,KNOWN_KINDS:()=>H,KNOWN_WOODS:()=>X,duplicateIds:()=>N,validateEntry:()=>_});var te=1,oe=1,se=1200,ie=1e5,H=["accentConsole","armchair","art","balanceBike","ballPit","bed","bedMetal","bench","bookcase","cart","ceilingLight","chair","climber","clothesRail","coatRack","coffeeTable","crib","desk","deskSitStand","downlight","dresser","dryer","easel","fireplace","fridge","goal","lamp","magTiles","mirror","nightstand","officeChair","pendant","pikler","plant","playCouch","playKitchen","playMat","playset","recliner","rideOn","rocking","rug","sandTable","scooter","shelf","shoeCab","sideTable","sofa","sofaL","sportsZone","stool","swivelChair","tableDrawer","tableFold","tableLamp","tableRect","tableRound","trampoline","tubChair","tv","tvBench","vanityLight","wagon","walker","wardrobe","washer","wobble","xylophone"],X=["pine","beech","birch","oak","walnut"],V=["downlight","ceilingLight","vanityLight","pendant"],q=new Set(["id","cat","name","w","d","h","kind","model","price","priceCA","caNA","caVar","color","color2","seatH","z","wood","dimmable","url","note","cct","lum","glassShelf","spShelves","noCal","sourcePack","noPrice","seat","col2"]),Y=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,ae=/^[a-z][A-Za-z0-9]{0,31}$/,ce=/^#[0-9a-fA-F]{3,8}$/,k=e=>typeof e=="string",w=e=>typeof e=="number"&&Number.isFinite(e);function _(e,r){let i=[];if(!e||typeof e!="object"||Array.isArray(e))return{issues:[{level:"error",where:r||"?",field:"",message:"\u6761\u76EE\u5FC5\u987B\u662F\u5BF9\u8C61"}],ok:!1};let n=Object.assign({},e),t=k(n.id)&&n.id?n.id:r||"?",c=(u,o,p)=>i.push({level:u,where:t,field:o,message:p});n.col2!==void 0&&(n.color2===void 0?(n.color2=n.col2,c("warning","col2","col2 \u662F\u65E7\u522B\u540D\uFF08\u5185\u7F6E\u76EE\u5F55\u66FE\u8BEF\u7528\u8FC7\uFF09\uFF0C\u5DF2\u6309 color2 \u5904\u7406 \u2014\u2014 \u8BF7\u6539\u5199 color2")):c("warning","col2","\u540C\u65F6\u7ED9\u4E86 col2 \u4E0E color2\uFF1A\u6309 color2 \u5904\u7406"),delete n.col2),!k(n.id)||!n.id?c("error","id","\u7F3A\u5C11 id"):Y.test(n.id)||c("error","id",`id \u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26\uFF08\u5F53\u524D "${n.id}"\uFF09`),!k(n.cat)||!n.cat.trim()?c("error","cat","\u7F3A\u5C11\u5206\u7C7B\uFF08cat\uFF09"):n.cat.length>60&&c("error","cat","\u5206\u7C7B\u540D\u8FC7\u957F\uFF08>60 \u5B57\u7B26\uFF09"),!k(n.name)||!n.name.trim()?c("error","name","\u7F3A\u5C11\u540D\u79F0\uFF08name\uFF09"):n.name.length>140&&c("error","name","\u540D\u79F0\u8FC7\u957F\uFF08>140 \u5B57\u7B26\uFF09");let d=["w","d","h"];for(let u of d){let o=n[u];w(o)?(o<1||o>1200)&&c("error",u,`${u}=${o}cm \u8D85\u51FA 1\u20131200cm \u7684\u5408\u7406\u8303\u56F4`):c("error",u,`${u} \u5FC5\u987B\u662F\u6570\u5B57\uFF08cm\uFF09`)}!k(n.kind)||!n.kind?c("error","kind","\u7F3A\u5C11 kind\uFF08\u51B3\u5B9A 2D \u56FE\u4F8B / \u6750\u8D28 / \u901A\u7528\u56DE\u9000\u5EFA\u6A21\uFF09"):ae.test(n.kind)?H.includes(n.kind)||c("warning","kind",`\u964C\u751F\u7684 kind "${n.kind}"\uFF1A\u80FD\u653E\u80FD\u641C\uFF0C\u4F46\u5EFA\u6A21\u4F1A\u8D70\u901A\u7528\u56DE\u9000\u30012D \u56FE\u4F8B\u662F\u901A\u7528\u77E9\u5F62`):c("error","kind",`kind \u53EA\u80FD\u7528\u5B57\u6BCD\u5F00\u5934\u7684 [A-Za-z0-9]\uFF08\u5F53\u524D "${n.kind}"\uFF09`),n.model!==void 0&&(!k(n.model)||!Y.test(n.model))&&c("error","model","model \u5FC5\u987B\u662F\u5408\u6CD5\u7684\u6A21\u578B\u540D");for(let u of["price","priceCA"]){let o=n[u];o!==void 0&&(!w(o)||o<0||o>1e5)&&c("error",u,`${u} \u5FC5\u987B\u662F 0\u2013100000 \u7684\u6570\u5B57`)}n.caNA!==void 0&&typeof n.caNA!="boolean"&&c("error","caNA","caNA \u5FC5\u987B\u662F\u5E03\u5C14"),n.caVar!==void 0&&typeof n.caVar!="boolean"&&!(k(n.caVar)&&n.caVar.length<=240)&&c("error","caVar","caVar \u5FC5\u987B\u662F\u5E03\u5C14\uFF0C\u6216 \u2264240 \u5B57\u7B26\u7684\u8BF4\u660E\u6587\u672C"),n.noPrice!==void 0&&n.noPrice!==!0&&c("error","noPrice","noPrice \u53EA\u7528\u6765\u663E\u5F0F\u58F0\u660E\u300C\u6CA1\u6709\u72EC\u7ACB\u552E\u4EF7\u300D\uFF0C\u5199 true \u6216\u4E0D\u5199"),n.price===void 0&&n.priceCA===void 0&&n.caNA!==!0&&n.noPrice!==!0&&!V.includes(String(n.kind))&&c("warning","price","\u6CA1\u6709\u4EFB\u4F55\u4EF7\u683C\uFF1A\u754C\u9762\u4F1A\u663E\u793A\u4E3A\u7A7A\uFF08\u56FA\u5B9A\u706F\u5177\u672C\u6765\u5C31\u8BE5\u6CA1\u6709\u4EF7\u683C\uFF0C\u5176\u5B83\u6761\u76EE\u901A\u5E38\u662F\u6F0F\u91C7\u4E86\uFF09");for(let u of["color","color2"]){let o=n[u];o!==void 0&&(!k(o)||!ce.test(o))&&c("error",u,`${u} \u5FC5\u987B\u662F #hex\uFF08\u5982 "#D4C4A8"\uFF09`)}n.wood!==void 0&&!X.includes(String(n.wood))&&c("warning","wood",`\u964C\u751F\u7684 wood "${String(n.wood)}"\uFF1A\u4F1A\u9000\u56DE\u9ED8\u8BA4\u6728\u7EB9`),n.seatH!==void 0&&(!w(n.seatH)||n.seatH<1||n.seatH>120)&&c("error","seatH","seatH \u5FC5\u987B\u5728 1\u2013120cm"),n.z!==void 0&&(!w(n.z)||n.z<0||n.z>300)&&c("error","z","z\uFF08\u7F3A\u7701\u79BB\u5730\u9AD8\uFF09\u5FC5\u987B\u5728 0\u2013300cm"),n.dimmable!==void 0&&typeof n.dimmable!="boolean"&&c("error","dimmable","dimmable \u5FC5\u987B\u662F\u5E03\u5C14"),n.url!==void 0&&(!k(n.url)||n.url.length>300?c("error","url","url \u5FC5\u987B\u662F \u2264300 \u5B57\u7B26\u7684\u6587\u672C"):/^https?:\/\//.test(n.url)||c("error","url","url \u5FC5\u987B\u4EE5 http:// \u6216 https:// \u5F00\u5934")),n.note!==void 0&&(!k(n.note)||n.note.length>400)&&c("error","note","note \u5FC5\u987B\u662F \u2264400 \u5B57\u7B26\u7684\u6587\u672C");for(let u of Object.keys(n))!q.has(u)&&u!=="sourcePack"&&c("warning",u,`\u672A\u77E5\u5B57\u6BB5 "${u}"\uFF08\u4F1A\u88AB\u4FDD\u7559\u4F46\u4E0D\u6D88\u8D39\uFF09`);if(i.some(u=>u.level==="error"))return{issues:i,ok:!1};let g={id:String(n.id),cat:String(n.cat).trim(),name:String(n.name).trim(),w:Number(n.w),d:Number(n.d),h:Number(n.h),kind:String(n.kind)};for(let u of["model","price","priceCA","caNA","caVar","color","color2","seatH","z","wood","dimmable","url","note","cct","lum","glassShelf","spShelves","noCal","noPrice","seat"])n[u]!==void 0&&(g[u]=n[u]);for(let u of Object.keys(n))q.has(u)||(g[u]=n[u]);return{entry:g,issues:i,ok:!0}}function N(e){let r=new Set,i=new Set;for(let n of e)r.has(n.id)&&i.add(n.id),r.add(n.id);return Array.from(i)}var j={};x(j,{DIGEST_RE:()=>J,MAX_MODEL_SRC:()=>E,MAX_PACKS:()=>I,MAX_PACK_ENTRIES:()=>A,MAX_PACK_MODELS:()=>$,MAX_PACK_MODELS_BYTES:()=>R,PACKS_KEY:()=>le,PACK_SCHEMA:()=>b,canonicalJson:()=>M,compileModel:()=>C,contentDigest:()=>G,mergeCatalog:()=>me,normalizeRegistry:()=>ke,packDigest:()=>T,packKeyFor:()=>ue,packMetaFor:()=>xe,packUpdateDecision:()=>ge,removePackMeta:()=>ve,serializeRegistry:()=>ye,upsertPackMeta:()=>be,validatePack:()=>pe});var b=2,le="planner_packs_v1",ue=e=>"planner_pack:"+e,A=2e3,$=500,E=6e4,R=4e5,I=32,B=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,de=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,h=e=>typeof e=="string",S=e=>typeof e=="number"&&Number.isFinite(e);function pe(e){let r=[],i=[],n=(a,l)=>r.push({level:"error",where:"?",field:a,message:l});if(!e||typeof e!="object"||Array.isArray(e))return n("","\u76EE\u5F55\u5305\u5FC5\u987B\u662F\u4E00\u4E2A JSON \u5BF9\u8C61"),{issues:r,entryIssues:i,ok:!1};let t=e,c=h(t.pack)&&t.pack?t.pack:"?",d=(a,l,m)=>r.push({level:a,where:c,field:l,message:m});!h(t.pack)||!t.pack?n("pack","\u7F3A\u5C11\u5305 id\uFF08pack\uFF09"):B.test(t.pack)?t.pack==="builtin"&&n("pack",'\u5305 id \u4E0D\u80FD\u53EB "builtin"\uFF08\u90A3\u662F\u5185\u7F6E\u76EE\u5F55\u7684\u547D\u540D\u7A7A\u95F4\uFF09'):n("pack",`\u5305 id \u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26\uFF08\u5F53\u524D "${t.pack}"\uFF09`);let g=1;t.version!==void 0&&(!S(t.version)||!Number.isInteger(t.version)||t.version<1?n("version","version \u5FC5\u987B\u662F \u22651 \u7684\u6574\u6570"):g=t.version);let u=h(t.pack)?t.pack:"\u672A\u547D\u540D\u76EE\u5F55\u5305";t.name!==void 0&&(!h(t.name)||!t.name.trim()||t.name.length>80?n("name","name \u5FC5\u987B\u662F 1\u201380 \u5B57\u7B26\u7684\u6587\u672C"):u=t.name.trim()),Array.isArray(t.entries)?t.entries.length===0?n("entries","entries \u662F\u7A7A\u7684\uFF1A\u8FD9\u4E2A\u5305\u6CA1\u6709\u4EFB\u4F55\u6761\u76EE"):t.entries.length>A&&n("entries",`entries \u8D85\u8FC7 ${A} \u6761\u4E0A\u9650\uFF08\u5F53\u524D ${t.entries.length}\uFF09`):n("entries","\u7F3A\u5C11 entries\uFF08\u6761\u76EE\u6570\u7EC4\uFF09");let o={};if(t.models!==void 0)if(!t.models||typeof t.models!="object"||Array.isArray(t.models))n("models","models \u5FC5\u987B\u662F {\u540D\u5B57: \u51FD\u6570\u6E90\u7801\u5B57\u7B26\u4E32} \u5BF9\u8C61");else{let a=Object.keys(t.models);a.length>$&&n("models",`models \u8D85\u8FC7 ${$} \u4E2A\u4E0A\u9650\uFF08\u5F53\u524D ${a.length}\uFF09`);let l=0;for(let m of a){let f=t.models[m];if(!de.test(m)){d("error",`models.${m}`,"\u6A21\u578B\u540D\u53EA\u80FD\u7528\u5B57\u6BCD/\u6570\u5B57/._-\uFF0C\u4E14\u4E0D\u8D85\u8FC7 64 \u5B57\u7B26");continue}if(!h(f)){d("error",`models.${m}`,'\u6A21\u578B\u5FC5\u987B\u662F\u51FD\u6570\u6E90\u7801\u5B57\u7B26\u4E32\uFF08\u5982 "(C)=>{ \u2026 }"\uFF09');continue}if(f.length>E){d("error",`models.${m}`,`\u5355\u4E2A\u6A21\u578B\u6E90\u7801\u8D85\u8FC7 ${E} \u5B57\u7B26`);continue}l+=f.length,o[m]=f}l>R&&n("models",`\u6574\u5305\u6A21\u578B\u6E90\u7801\u8D85\u8FC7 ${R} \u5B57\u7B26\u4E0A\u9650\uFF08\u5F53\u524D ${l}\uFF09`)}for(let a of Object.keys(t))a!=="pack"&&a!=="name"&&a!=="version"&&a!=="entries"&&a!=="models"&&a!=="homepage"&&a!=="note"&&d("warning",a,`\u672A\u77E5\u5B57\u6BB5 "${a}"\uFF08\u4F1A\u88AB\u5FFD\u7565\uFF09`);t.homepage!==void 0&&(!h(t.homepage)||!/^https?:\/\//.test(t.homepage)||t.homepage.length>300)&&d("error","homepage","homepage \u5FC5\u987B\u662F http(s) \u94FE\u63A5\uFF08\u2264300 \u5B57\u7B26\uFF09"),t.note!==void 0&&(!h(t.note)||t.note.length>600)&&d("error","note","note \u5FC5\u987B\u662F \u2264600 \u5B57\u7B26\u7684\u6587\u672C");let p=[];if(Array.isArray(t.entries)){for(let m of t.entries){let f=_(m);i.push(...f.issues),f.ok&&f.entry&&p.push({...f.entry,sourcePack:c})}for(let m of N(p))r.push({level:"error",where:c,field:"entries",message:`\u5305\u5185 id \u91CD\u590D\uFF1A"${m}"\uFF08\u540E\u4E00\u6761\u88AB\u4E22\u5F03\uFF09`});let a=new Set,l=p.filter(m=>a.has(m.id)?!1:(a.add(m.id),!0));p.length=0,p.push(...l)}if(r.some(a=>a.level==="error"))return{issues:r,entryIssues:i,ok:!1};if(p.length===0)return{issues:r,entryIssues:i,ok:!1};let s={pack:String(t.pack),name:u,version:g,entries:p,models:o};return h(t.homepage)&&(s.homepage=t.homepage),h(t.note)&&(s.note=t.note),{pack:s,issues:r,entryIssues:i,ok:!0}}function C(e){try{let r=new Function('"use strict";return ('+e+");")();return typeof r!="function"?{error:"\u6E90\u7801\u6C42\u503C\u7ED3\u679C\u4E0D\u662F\u51FD\u6570"}:{fn:r}}catch(r){return{error:(r instanceof Error?r.message:"")||"\u7F16\u8BD1\u5931\u8D25"}}}function me(e,r){let i=[],n=[],t=new Set;for(let c of e)t.has(c.id)||(t.add(c.id),i.push(c));for(let c of r)for(let d of c.entries){if(t.has(d.id)){n.push({id:d.id,pack:c.pack,reason:"\u4E0E\u5DF2\u52A0\u8F7D\u7684\u6761\u76EE\u540C id\uFF08\u5185\u7F6E\u76EE\u5F55 / \u5148\u52A0\u8F7D\u7684\u5305\u8D62\uFF09"});continue}t.add(d.id),i.push({...d,sourcePack:c.pack})}return{entries:i,conflicts:n}}function M(e){if(e==null)return"null";let r=typeof e;if(r==="number")return Number.isFinite(e)?JSON.stringify(e):"null";if(r==="string"||r==="boolean")return JSON.stringify(e);if(Array.isArray(e))return"["+e.map(M).join(",")+"]";if(r==="object"){let i=e;return"{"+Object.keys(i).sort().map(t=>JSON.stringify(t)+":"+(i[t]===void 0?"null":M(i[t]))).join(",")+"}"}return"null"}var fe=16777619;function Z(e,r){let i=r>>>0;for(let n=0;n<e.length;n++)i^=e.charCodeAt(n),i=Math.imul(i,fe)>>>0;return i>>>0}function G(e){let r=M(e),i=Z(r,2166136261),n=Z(r+"",(16777619^r.length)>>>0);return i.toString(16).padStart(8,"0")+n.toString(16).padStart(8,"0")}var J=/^[0-9a-f]{16}$/,T=e=>G({pack:e.pack,version:e.version,name:e.name,entries:e.entries,models:e.models});function ge(e,r){return e?r.version>e.version?{action:"update",reason:`\u7248\u672C ${e.version} \u2192 ${r.version}`}:r.version<e.version?{action:"reject",reason:`\u5DF2\u52A0\u8F7D\u7684\u662F\u7248\u672C ${e.version}\uFF0C\u8FD9\u4EFD\u662F\u7248\u672C ${r.version}\uFF1A\u8981\u6362\u65E7\u7248\u8BF7\u5148\u79FB\u9664\u5F53\u524D\u8FD9\u4EFD`}:e.digest?e.digest===T(r)?{action:"same",reason:`\u5185\u5BB9\u4E0E\u5DF2\u52A0\u8F7D\u7684\u8FD9\u4EFD\u5B8C\u5168\u76F8\u540C\uFF08\u7248\u672C ${e.version}\uFF09`}:{action:"reject",reason:`\u540C\u540D\u540C\u7248\u672C\uFF08\u7248\u672C ${e.version}\uFF09\u4F46\u5185\u5BB9\u4E0D\u540C\uFF1A\u6539\u5185\u5BB9\u8BF7\u628A version \u63D0\u9AD8\u5230 ${e.version+1} \u4EE5\u4E0A\u518D\u5BFC\u5165`}:{action:"update",reason:`\u540C\u7248\u672C\uFF08${e.version}\uFF09\uFF1A\u65E7\u8BB0\u5F55\u6CA1\u6709\u5185\u5BB9\u6307\u7EB9\uFF08\u6307\u7EB9\u529F\u80FD\u4E4B\u524D\u5BFC\u5165\u7684\uFF09\uFF0C\u6309\u65B0\u6587\u4EF6\u66FF\u6362\u5E76\u8865\u4E0A\u6307\u7EB9`}:{action:"add",reason:""}}function he(e){if(!e||typeof e!="object"||Array.isArray(e))return null;let r=e;if(!h(r.pack)||!B.test(r.pack))return null;let i=h(r.name)&&r.name&&r.name.length<=80?r.name:r.pack,n=(t,c)=>S(t)&&t>=0?Math.min(Math.floor(t),c):0;return{pack:r.pack,name:i,version:S(r.version)&&r.version>=1?Math.floor(r.version):1,entries:n(r.entries,A),models:n(r.models,$),addedAt:S(r.addedAt)&&r.addedAt>=0?Math.floor(r.addedAt):0,digest:h(r.digest)&&J.test(r.digest)?r.digest:null}}function ke(e){let r=[];if(e&&typeof e=="object"&&!Array.isArray(e)){let i=e;if(Array.isArray(i.packs)){let n=new Map;for(let t of i.packs){let c=he(t);c&&n.set(c.pack,c)}r.push(...Array.from(n.values()))}}return{v:b,packs:r.slice(0,I)}}var ye=e=>JSON.stringify({v:b,packs:e.packs});function be(e,r,i){let n={...r,addedAt:r.addedAt||i},c=e.packs.some(d=>d.pack===n.pack)?e.packs.map(d=>d.pack===n.pack?n:d):[...e.packs,n];return{v:b,packs:c.slice(0,I)}}function ve(e,r){return{v:b,packs:e.packs.filter(i=>i.pack!==r)}}var xe=e=>({pack:e.pack,name:e.name,version:e.version,entries:e.entries.length,models:Object.keys(e.models).length,addedAt:0,digest:T(e)});var L={};x(L,{MAX_RESIDENT_MODELS:()=>W,buildModelIndex:()=>we,createModelCache:()=>Se,precompilePack:()=>Ae});var W=400;function we(e){let r=new Map;for(let i of e)for(let[n,t]of Object.entries(i.models))r.has(n)||r.set(n,{pack:i.pack,src:t});return r}function Se(e,r){let i=Math.max(1,r?.limit??W),n=e,t=new Map,c=new Map,d=new Map,g=0,u=0,o=0,p=(s,a,l)=>{for(t.delete(s),t.set(s,a),l!==void 0&&c.set(s,l);t.size>i;){let m=t.keys().next().value;if(m===void 0||m===s)break;t.delete(m),c.delete(m),o++}};return{get(s){let a=t.get(s);if(a!==void 0)return p(s,a),u++,a;if(d.has(s))return null;let l=n.get(s);if(!l)return null;let m=C(l.src);return m.error||!m.fn?(d.set(s,m.error||"\u7F16\u8BD1\u5931\u8D25"),null):(g++,p(s,m.fn,l.src),m.fn)},has:s=>t.has(s),setIndex(s){n=s;for(let a of Array.from(t.keys()))n.get(a)?.src!==c.get(a)&&(t.delete(a),c.delete(a));for(let a of Array.from(d.keys()))n.has(a)||d.delete(a)},dropPack(s){let a=0;for(let l of Array.from(t.keys()))n.get(l)?.pack===s&&(t.delete(l),c.delete(l),a++);for(let l of Array.from(d.keys()))n.get(l)?.pack===s&&(d.delete(l),a++);return a},seed(s,a,l){return n.get(s)?.src!==l?!1:(d.delete(s),p(s,a,l),!0)},stats:()=>({resident:t.size,compiled:g,reused:u,evicted:o,failed:d.size}),failuresFor(s){let a=[];for(let[l,m]of d)n.get(l)?.pack===s&&a.push({model:l,error:m});return a},residentFor(s){let a=0;for(let l of t.keys())n.get(l)?.pack===s&&a++;return a}}}function Ae(e,r){let i=[],n=0;for(let[t,c]of Object.entries(e.models)){let d=C(c);if(d.error||!d.fn){i.push({model:t,error:d.error||"\u7F16\u8BD1\u5931\u8D25"});continue}n++,r.seed(t,d.fn,c)}return{ok:n,errors:i}}var z={};x(z,{DECO_USAGE_TITLE:()=>ne,ROOM_NONE:()=>U,SHOP_STATUS_LABEL:()=>Q,buildShoppingList:()=>Ce,csvCell:()=>y,shoppingCSV:()=>Pe,shoppingMaybeLine:()=>ee,shoppingTail:()=>F,shoppingText:()=>_e});var U="\u672A\u5206\u623F\u95F4",Q={buy:"\u8981\u4E70",own:"\u5DF2\u6709",maybe:"\u5019\u9009"},$e={buy:0,maybe:1,own:2},D=e=>+e.toFixed(1),Me=e=>e?`${D(e.w)}\xD7${D(e.d)}\xD7${D(e.h)}`:"";function Ce(e){let r={rows:[],total:0,buy:0,approx:0,variant:0,na:0,unknown:0,builtin:0,ghost:0,levels:0,own:0,maybe:0,maybeTotal:0,maybeApprox:0,rooms:[]},i=new Map,n=new Set,t=new Map,d=e.some(o=>o.kind==="buy"&&o.room!==void 0&&o.room!==U)?e:e.map(o=>o.room===void 0?o:{...o,room:void 0,roomOrder:void 0});for(let o of d){if(o.kind==="builtin"){r.builtin++;continue}n.add(o.levelOrder);let p=o.kind==="buy"&&(o.status==="own"||o.status==="maybe")?o.status:"buy",s=o.kind==="buy"&&!!o.price&&Number.isFinite(o.price.v);if(o.kind==="ghost")r.ghost++;else if(p==="own")r.own++;else if(p==="maybe")r.maybe++,s&&o.price&&(r.maybeTotal+=o.price.v,o.price.exact||r.maybeApprox++);else if(r.buy++,s&&o.price?(r.total+=o.price.v,o.price.exact||r.approx++,o.price.variant&&r.variant++):o.caNA?r.na++:r.unknown++,o.room!==void 0){let m=[o.levelOrder,o.level,o.room].join("\0"),f=t.get(m);f||(f={level:o.level,levelOrder:o.levelOrder,room:o.room,qty:0,total:0,approx:!1,lo:o.levelOrder,ro:o.roomOrder??0},t.set(m,f)),f.qty++,s&&o.price&&(f.total+=o.price.v,o.price.exact||(f.approx=!0))}let a=[o.kind,p,o.levelOrder,o.level,o.roomOrder??0,o.room??"",o.key].join("\0"),l=i.get(a);l?l.qty++:i.set(a,{inp:o,qty:1,st:p})}r.levels=n.size,r.rooms=[...t.values()].sort((o,p)=>o.lo-p.lo||o.ro-p.ro||o.room.localeCompare(p.room)).map(({level:o,levelOrder:p,room:s,qty:a,total:l,approx:m})=>({level:o,levelOrder:p,room:s,qty:a,total:l,approx:m}));let g=o=>o.inp.kind==="ghost"?3:$e[o.st],u=[...i.values()];u.sort((o,p)=>o.inp.levelOrder-p.inp.levelOrder||g(o)-g(p)||(o.inp.roomOrder??0)-(p.inp.roomOrder??0)||(o.inp.room??"").localeCompare(p.inp.room??"")||o.inp.catOrder-p.inp.catOrder||o.inp.cat.localeCompare(p.inp.cat)||o.inp.name.localeCompare(p.inp.name));for(let{inp:o,qty:p,st:s}of u){let a=o.kind==="ghost",l=!a&&s!=="own"&&o.price&&Number.isFinite(o.price.v)?o.price:null;r.rows.push({level:o.level,levelOrder:o.levelOrder,cat:o.cat,name:o.name,qty:p,unit:l?l.v:null,subtotal:l?l.v*p:null,approx:!!l&&!l.exact,variant:!!l&&!!l.variant,dims:Me(o.dims),url:o.url||"",why:a?"\u76EE\u5F55\u91CC\u6CA1\u6709\u8FD9\u4EF6\uFF08\u4E0D\u8BA1\u4EF7\uFF09":s==="own"?"\u5DF2\u6709\uFF0C\u4E0D\u8BA1\u4EF7":l?"":o.caNA?"\u52A0\u62FF\u5927\u65E0\u552E":o.noPriceWhy||"\u65E0\u4EF7",extra:o.note||"",ghost:a,status:s,room:o.room??""})}return r}function F(e){let r=[];return e.approx&&r.push(`${e.approx} \u4EF6\u6309\u6C47\u7387\u6298\u7B97`),e.variant&&r.push(`${e.variant} \u4EF6\u5E26 * = \u52A0\u62FF\u5927\u5728\u552E\u7684\u662F\u53E6\u4E00\u914D\u7F6E`),e.na&&r.push(`${e.na} \u4EF6\u52A0\u62FF\u5927\u65E0\u552E`),e.unknown&&r.push(`${e.unknown} \u4EF6\u65E0\u4EF7`),e.builtin&&r.push(`${e.builtin} \u4EF6\u623F\u5B50\u81EA\u5E26\u7684\u706F\u4E0D\u8BA1\u4EF7`),e.ghost&&r.push(`${e.ghost} \u4EF6\u76EE\u5F55\u91CC\u6CA1\u6709\uFF08\u4E0D\u8BA1\u4EF7\uFF09`),e.own&&r.push(`${e.own} \u4EF6\u5DF2\u6709\u4E0D\u8BA1\u4EF7`),e.maybe&&r.push(`${e.maybe} \u4EF6\u5019\u9009\u4E0D\u8BA1\u5165\u5408\u8BA1`),r}function ee(e,r){return e.maybe?`\u5019\u9009 ${e.maybe} \u4EF6 \xB7 \u5982\u679C\u90FD\u4E70 +${e.maybeApprox?"\u2248":""}${r(e.maybeTotal)}`:""}function y(e){let r=e==null?"":typeof e=="number"?Number.isFinite(e)?String(+e.toFixed(2)):"":String(e);return/^[=+\-@\t\r]/.test(r)&&(r="'"+r),'"'+r.replace(/"/g,'""')+'"'}var ne="\u88C5\u4FEE\u7528\u91CF\uFF08\u4F30\u7B97\uFF0C\u4E0D\u542B\u635F\u8017\u3001\u4E0D\u8BA1\u4EF7\uFF09";function Pe(e,r){let n=[["\u697C\u5C42","\u623F\u95F4","\u72B6\u6001","\u5206\u7C7B","\u540D\u79F0","\u6570\u91CF","\u5355\u4F4D",`\u5355\u4EF7\uFF08${r.currency}\uFF09`,`\u5C0F\u8BA1\uFF08${r.currency}\uFF09`,"\u5C3A\u5BF8\uFF08cm\uFF0C\u5BBD\xD7\u6DF1\xD7\u9AD8\uFF09","\u94FE\u63A5","\u5907\u6CE8"].map(y).join(",")];for(let t of e.rows){let c=[t.status==="maybe"?"\u5019\u9009\uFF1A\u4E0D\u8BA1\u5165\u5408\u8BA1":"",t.approx?"\u2248 \u6309\u6C47\u7387\u6298\u7B97":"",t.variant?"* \u52A0\u62FF\u5927\u5728\u552E\u7684\u662F\u53E6\u4E00\u914D\u7F6E":"",t.why,t.extra].filter(Boolean).join("\uFF1B");n.push([t.level,t.room,t.ghost?"":Q[t.status],t.cat,t.name,t.qty,"\u4EF6",t.unit,t.subtotal,t.dims,t.url,c].map(y).join(","))}for(let t of r.floors||[])n.push([t.level||"","","","\u5730\u677F",t.name,t.area,t.unit,"","","","",`\u6309\u623F\u95F4\u9762\u79EF\uFF08${t.unit}\uFF09\uFF0C\u4E0D\u542B\u635F\u8017\uFF1B\u7528\u5728\uFF1A${t.rooms.join("\u3001")}`].map(y).join(","));for(let t of r.deco||[])n.push([t.level||"","","",t.cat,t.name,t.qty,t.unit,"","","","",`${t.approx?"\u7EA6 ":""}${t.qty} ${t.unit}\uFF1B${t.basis}\uFF1B\u4E0D\u542B\u635F\u8017\u3001\u4E0D\u8BA1\u4EF7\uFF1B\u7528\u5728\uFF1A${t.where}`].map(y).join(","));for(let t of e.rooms)n.push([t.level,t.room,"\u5C0F\u8BA1","","\u623F\u95F4\u5C0F\u8BA1",t.qty,"\u4EF6","",t.total,"","",`\u53EA\u7B97\u8981\u4E70\u7684${t.approx?"\uFF1B\u542B\u6309\u6C47\u7387\u6298\u7B97\u7684\u4EF6":""}`].map(y).join(","));return n.push(["","","","","\u5408\u8BA1",e.buy,"\u4EF6","",e.total,"","",F(e).join("\uFF1B")].map(y).join(",")),e.maybe&&n.push(["","","\u5019\u9009","","\u5982\u679C\u5019\u9009\u90FD\u4E70",e.maybe,"\u4EF6","",e.maybeTotal,"","",`\u4E0D\u8BA1\u5165\u5408\u8BA1${e.maybeApprox?"\uFF1B\u542B\u6309\u6C47\u7387\u6298\u7B97\u7684\u4EF6":""}`].map(y).join(",")),"\uFEFF"+n.join(`\r
 `)+`\r
 `}function _e(e,r){let i=[r.title],n=e.rows.some(s=>s.level),t=null,c=e.rooms.length>1,d=s=>s.levelOrder+"\0"+s.level+"\0"+s.room,g=new Map(e.rooms.map(s=>[d(s),s])),u=null;for(let s of e.rows){let a=s.levelOrder+"\0"+s.level;n&&a!==t&&(i.push("",`\u3010${s.level||"\u672A\u5206\u5C42"}\u3011`),t=a,u=null);let l=s.ghost?"ghost":s.status==="buy"?"buy\0"+s.room:s.status;if(l!==u){if(s.status==="buy"&&!s.ghost&&c){let v=g.get(d(s));i.push(`\u3014${s.room}${v?` \xB7 ${v.qty} \u4EF6 \xB7 \u5C0F\u8BA1 ${v.approx?"\u2248":""}${r.money(v.total)}`:""}\u3015`)}else!s.ghost&&s.status==="maybe"?i.push("\u3014\u5019\u9009 \xB7 \u4E0D\u8BA1\u5165\u5408\u8BA1\u3015"):!s.ghost&&s.status==="own"&&i.push("\u3014\u5DF2\u6709 \xB7 \u4E0D\u8BA1\u4EF7\u3015");u=l}let m=s.approx?"\u2248":"",f=s.variant?"*":"",P="";s.unit!=null&&s.subtotal!=null?P=" \u2014 "+m+r.money(s.unit)+f+(s.qty>1?` \xD7 ${s.qty} = ${m}${r.money(s.subtotal)}`:""):s.qty>1&&(P=` \xD7 ${s.qty}`);let K=[s.status!=="buy"&&s.room&&!s.ghost?s.room:"",s.status==="own"?"":s.why,s.extra].filter(Boolean).join("\uFF1B");i.push(`\xB7 ${s.name}${P}${K?`\uFF08${K}\uFF09`:""}${s.url?" "+s.url:""}`)}let o=F(e),p=ee(e,r.money);if(i.push("",`\u91C7\u8D2D ${e.buy} \u4EF6 \xB7 \u5408\u8BA1${e.approx?" \u2248":"\u7EA6 "}${r.money(e.total)}`+(o.length?`\uFF08${o.join("\u3001")}\uFF09`:"")+(p?" \xB7 "+p:"")),r.floors&&r.floors.length){i.push("","\u5730\u9762\u7528\u91CF\uFF08\u6309\u623F\u95F4\u9762\u79EF\uFF0C\u4E0D\u542B\u635F\u8017\uFF09");for(let s of r.floors)i.push(`\xB7 ${s.level?`\u3010${s.level}\u3011`:""}${s.name} \u2014 ${s.areaText}\uFF08${s.rooms.join("\u3001")}\uFF09`)}if(r.deco&&r.deco.length){i.push("",ne);let s=r.deco.some(l=>l.level),a=null;for(let l of r.deco)s&&(l.level||"")!==a&&(a=l.level||"",i.push(`\u3010${a||"\u672A\u5206\u5C42"}\u3011`)),i.push(`\xB7 ${l.cat} \xB7 ${l.name} \u2014 ${l.approx?"\u7EA6 ":""}${l.qty} ${l.unit}\uFF08${l.basis}\uFF1B${l.where}\uFF09`)}return i.join(`
 `)}var Ne=globalThis;Ne.MINIDEN_CATALOG={...O,...j,...L,...z};})();
@@ -3914,13 +3914,44 @@ const CATALOG = [
  {id:'pjaetteryd-forest', cat:'绿植 / 装饰', name:'PJÄTTERYD 画布画 50×70 · 森林童话', w:50.2, d:2.5, h:69.9, price:29.99, priceCA:24.99, color:'#ead2cf', kind:'art', model:'canvasArt', z:110, url:'https://www.ikea.com/us/en/p/pjaetteryd-picture-forest-fairy-tale-30614130/', note:'官网 19¾×27½″；无框画布，厚度按包装厚 1″ 取上限；离地缺省 = 画心约 145cm（常规挂画高度）'},
  {id:'blodflaeder-seine', cat:'绿植 / 装饰', name:'BLODFLÄDER 装框画 118×78 · 吉维尼的塞纳河', w:118.1, d:3.2, h:78.1, price:99.99, priceCA:89, color:'#5a5434', kind:'art', model:'framedArt', z:105, url:'https://www.ikea.com/us/en/p/blodflaeder-picture-the-seine-at-giverny-20601915/', note:'官网 46½×30¾″、框深 1¼″；挂在沙发上方时画底离沙发背 20–25cm'},
  {id:'knapper', cat:'绿植 / 装饰', name:'KNAPPER 立式穿衣镜 · 白色', w:47.9, d:53, h:160, price:129.99, priceCA:74.99, color:'#f2f2f0', kind:'mirror', model:'knapper', url:'https://www.ikea.com/us/en/p/knapper-floor-mirror-white-00396242/', note:'官网 18⅞×20⅞×63″，镜面宽 15⅜″；背后管架顶横杆可挂衣、镜板背面 5 个挂钩'},
+ // ===== scene-b3（2026-12-25）：真实户型对照补的款。IKEA 件的尺寸 / 价格取官网当日页（英寸换算成 cm），通用尺寸件 note 里写明取自哪款
+ {id:'fp-sideline50', cat:'壁炉', name:'Touchstone Sideline 50″ 线性电壁炉（墙装 / 嵌墙）', w:128, d:14, h:54.6, price:549, caNA:true, color:'#1a1a1c', kind:'fireplace', model:'fpLinear', z:40, url:'https://www.touchstonehomeproducts.com/products/the-sideline-50-touchstones-recessed-electric-fireplace-with-heat-in-black', note:'官网 50⅜×21½×5½″，火焰区 45×12″，1500W 可只开火焰不加热；按挂在墙面上建（凸出 14 cm），嵌进墙里要留 47⅛×20½×5¾″ 的洞'},
+ {id:'fp-ashley', cat:'壁炉', name:'Real Flame Ashley 48″ 电壁炉 + 白色壁炉架', w:122, d:35, h:104.8, price:1199, caNA:true, color:'#f1efea', kind:'fireplace', model:'fpAshley', url:'https://www.electricfireplaces.com/products/real-flame-ashley-electric-fireplace-mantel-7100e-w', note:'7100E-W，零售商标注 48.03×13.78×41.25″；落地、插电即用，台面板可以摆东西'},
+ {id:'fp-gas36', cat:'壁炉', name:'燃气壁炉 36″ + 实木壁炉台（通用尺寸）', w:152, d:23, h:137, noPrice:true, color:'#8d6f55', kind:'fireplace', model:'fpGas', url:'https://www.napoleon.com/en/us/fireplaces/products/fireplace-products/gas-fireplaces/ascent-36-b36ntre-1', note:'嵌墙直排式：炉芯按 Napoleon Ascent 36（可视 30.7×23.7″，墙里要留 35.5×35×16″）、只画露出墙面的面框；木梁 60″ 长、顶面离地 137 cm。要接燃气和排烟'},
+ {id:'fp-wall-183', cat:'壁炉', name:'通高壁炉墙 183（通用尺寸 · 水泥饰面）', w:183, d:46, h:240, noPrice:true, color:'#8f8d88', kind:'fireplace', model:'fpWall', note:'凸出墙面的一整截到顶壁炉墙：宽 6 ft、深 18″，嵌 50″ 线性炉；高按 8 ft 层高给，更高的房间用「做一件我家的同款」把高改大。电视能直接贴在正面'},
+ {id:'kivik-l', cat:'沙发 / 单椅', name:'KIVIK 五座转角沙发 · Somneryd 浅米棕', w:297, d:257, h:83, price:1889.99, caNA:true, color:'#a89f8c', kind:'sofaL', model:'kivikL', url:'https://www.ikea.com/us/en/p/kivik-sectional-5-seat-corner-somneryd-light-brown-beige-s49641440/', note:'官网右 116⅞″ × 左 101⅛″、单段深 37⅜″、高 32⅝″；拐角在右后，转 90° 换边'},
+ {id:'vimle-l', cat:'沙发 / 单椅', name:'VIMLE 四座转角沙发 · Gunnared 中灰', w:249, d:249, h:83, price:2099, priceCA:2000, color:'#55555c', kind:'sofaL', model:'vimleL', url:'https://www.ikea.com/us/en/p/vimle-sectional-4-seat-corner-gunnared-medium-gray-s39656446/', note:'官网两边都是 98″、单段深 38⅝″、扶手高 26¾″'},
+ {id:'ekholma-l', cat:'沙发 / 单椅', name:'EKHOLMA 转角沙发（一头敞开）· Hemmesta 灰绿', w:236, d:195, h:94, price:1299, priceCA:999, caVar:'加拿大在售的是 Kilanda 棕红面料', color:'#5f7a6c', kind:'sofaL', model:'ekholmaL', url:'https://www.ikea.com/us/en/p/ekholma-corner-sofa-4-seat-with-open-end-hemmesta-gray-green-s29660359/', note:'官网 92⅞×76¾×37″，敞开的那一头没有扶手；木腿离地 15 cm'},
+ {id:'ekenaset-0', cat:'沙发 / 单椅', name:'EKENÄSET 皮面扶手椅 · Grann 金棕 / 橡木色', w:65, d:74, h:75, price:429, priceCA:499, color:'#9c6d4a', color2:'#c2a077', seatH:44, kind:'armchair', model:'ekenaset', url:'https://www.ikea.com/us/en/p/ekenaeset-armchair-oak-effect-grann-bomstad-golden-brown-20624337/', note:'官网 25⅝×29⅛×29½″，坐高 17⅜″'},
+ {id:'morabo1-0', cat:'沙发 / 单椅', name:'MORABO 皮面单人沙发 · Grann 金棕', w:91, d:92, h:81, price:549, priceCA:990, caVar:'加拿大在售的是金属腿的配置', color:'#96664a', seatH:47, kind:'armchair', model:'moraboA', url:'https://www.ikea.com/us/en/p/morabo-armchair-grann-bomstad-golden-brown-wood-s19317476/', note:'官网 35⅞×36¼×31⅞″，坐高 18½″'},
+ {id:'karskar240', cat:'餐桌', name:'KARSKÄR 伸缩餐桌 240×100（收起 · 8 人）', w:240, d:100, h:75, price:799.99, priceCA:699, color:'#c99a6c', kind:'tableRect', model:'karskar', url:'https://www.ikea.com/us/en/p/karskaer-extendable-table-rubberwood-00611265/', note:'橡胶木，94½ → 118⅛″；拉开的样子见另一条'},
+ {id:'karskar300', cat:'餐桌', name:'KARSKÄR 伸缩餐桌 300×100（拉开 · 10 人）', w:300, d:100, h:75, price:799.99, priceCA:699, color:'#c99a6c', kind:'tableRect', model:'karskar', url:'https://www.ikea.com/us/en/p/karskaer-extendable-table-rubberwood-00611265/', note:'同一张桌子拉开之后：118⅛×39⅜×29½″'},
+ {id:'skogsta235', cat:'餐桌', name:'SKOGSTA 餐桌 235×100 · 相思木 / 黑（8–10 人）', w:235, d:100, h:74, price:649.99, priceCA:599, color:'#b57f49', color2:'#1f1f22', kind:'tableRect', model:'skogstaT', url:'https://www.ikea.com/us/en/p/skogsta-dining-table-acacia-black-70419264/', note:'官网 92½×39⅜×29⅛″'},
+ {id:'inndyr-0', cat:'收纳 / 搁架', name:'INNDYR 床尾凳 / 储物凳 122 · 米色', w:122, d:51, h:47, price:299.99, caNA:true, color:'#c9bda8', kind:'bench', model:'inndyr', url:'https://www.ikea.com/us/en/p/inndyr-storage-bench-nordvalla-beige-black-60461215/', note:'官网 48×20⅛×18½″，翻盖里能放被子'},
+ {id:'inndyr-1', cat:'收纳 / 搁架', name:'INNDYR 床尾凳 / 储物凳 122 · 深灰', w:122, d:51, h:47, price:299.99, caNA:true, color:'#4b4d50', kind:'bench', model:'inndyr', url:'https://www.ikea.com/us/en/p/inndyr-storage-bench-nordvalla-dark-gray-black-90461214/'},
+ {id:'hemnes8', cat:'收纳 / 搁架', name:'HEMNES 八屉柜 160 · 黑褐', w:160, d:50, h:96, price:449.99, caNA:true, color:'#2f2723', kind:'dresser', model:'hemnes8', url:'https://www.ikea.com/us/en/p/hemnes-8-drawer-dresser-black-brown-30576190/', note:'官网 63×19⅝×37¾″'},
+ {id:'fagel6', cat:'收纳 / 搁架', name:'FÅGELFJÄLLET 六屉柜 160 · 黑橡木纹', w:160, d:51, h:78, price:349.99, caNA:true, color:'#242426', kind:'dresser', model:'fagel6', url:'https://www.ikea.com/us/en/p/fagelfjaellet-6-drawer-dresser-black-oak-effect-80611643/', note:'官网 63×20⅛×30¾″，黄铜色扣手'},
+ {id:'halgatt-0', cat:'台灯', name:'HALGATT 台灯 · 棕釉陶瓷 / 米色罩', w:32, d:32, h:48, price:59.99, priceCA:69.99, color:'#3a1f18', color2:'#d8ccb6', kind:'tableLamp', model:'halgatt', dimmable:true, cct:2700, lum:1000, url:'https://www.ikea.com/us/en/p/halgatt-table-lamp-dimmable-beige-brown-ceramic-70601258/', note:'官网高 19″、罩 Ø12⅝″；拖到床头柜 / 边几 / 抽屉柜上会自动放上台面'},
+ {id:'blidvader-0', cat:'台灯', name:'BLIDVÄDER 台灯 · 米白陶罐 / 米色罩', w:30.5, d:30.5, h:51, price:99.99, priceCA:89, color:'#ded5c8', color2:'#e3d9c8', kind:'tableLamp', model:'blidvader', dimmable:true, cct:2700, lum:1000, url:'https://www.ikea.com/us/en/p/blidvaeder-table-lamp-off-white-ceramic-beige-80514171/', note:'官网高 20″、罩 Ø12″'},
+ {id:'arstid-t0', cat:'台灯', name:'ÅRSTID 台灯 · 黄铜 / 白色百褶罩', w:23, d:23, h:56, price:39.99, priceCA:29.99, color:'#a9853f', color2:'#f4efe4', kind:'tableLamp', model:'arstidT', dimmable:true, cct:2700, lum:800, url:'https://www.ikea.com/us/en/p/arstid-table-lamp-brass-white-80321380/', note:'官网高 22″、罩 Ø9″'},
+ {id:'simrishamn-p', cat:'固定灯具', name:'SIMRISHAMN 三臂吊灯 · 铬 / 乳白玻璃', w:50.5, d:45.5, h:110, color:'#c9ccd0', kind:'pendant', model:'simriP', cct:2700, lum:1400, url:'https://www.ikea.com/us/en/p/simrishamn-pendant-lamp-3-armed-chrome-plated-opal-glass-40407837/', note:'官网灯体 Ø22×22″（三只球的外接圆；占地按三臂实际的宽 × 深）、线可调到 1 m；高 = 从天花到灯底的总长。US$129.99 / CA$99（固定灯具不进合计）'},
+ {id:'ring-2t', cat:'固定灯具', name:'双环吊灯 Ø80（通用尺寸 · 黄铜）', w:80, d:80, h:100, color:'#a9853f', kind:'pendant', model:'ringP', cct:3000, lum:3000, note:'两圈 LED 环，尺寸取常见的 32″ 双层款；高 = 从天花到灯底的总长'},
+ {id:'branch-6', cat:'固定灯具', name:'枝形吊灯 6 头 Ø70（通用尺寸 · 黑）', w:70, d:62.5, h:105, color:'#26241f', kind:'pendant', model:'branchP', cct:2700, lum:2400, note:'6 臂带布罩，尺寸取常见的 28″ 款；高 = 从天花到灯底的总长'},
+ {id:'art-tall-a', cat:'绿植 / 装饰', name:'大幅装框画 90×120 · 抽象拱形（通用尺寸）', w:92, d:3.5, h:122, noPrice:true, color:'#7a5a3c', kind:'art', model:'artArcs', z:85, note:'36×48″ 竖幅；画面是程序生成的抽象图案。离地缺省 = 画心约 145 cm'},
+ {id:'art-tall-b', cat:'绿植 / 装饰', name:'大幅装框画 90×120 · 水墨线条（通用尺寸）', w:92, d:3.5, h:122, noPrice:true, color:'#1f1f21', kind:'art', model:'artInk', z:85, note:'36×48″ 竖幅'},
+ {id:'art-pair', cat:'绿植 / 装饰', name:'成对装框画 60×80 ×2 · 对拱（通用尺寸）', w:130, d:3.5, h:81, noPrice:true, color:'#8a6a48', kind:'art', model:'artPair', z:105, note:'两幅 24×32″ 并排、中间留 8 cm，当一件摆'},
+ {id:'art-wide-a', cat:'绿植 / 装饰', name:'大幅装框画 150×100 · 海平线（通用尺寸）', w:152, d:3.5, h:102, noPrice:true, color:'#a98d6a', kind:'art', model:'artTide', z:95, note:'60×40″ 横幅，挂沙发 / 床头上方'},
+ {id:'art-wide-b', cat:'绿植 / 装饰', name:'大幅装框画 150×100 · 暖沙丘（通用尺寸）', w:152, d:3.5, h:102, noPrice:true, color:'#1f1f21', kind:'art', model:'artDusk', z:95, note:'60×40″ 横幅'},
+ {id:'onsevig', cat:'地毯 / 爬行垫', name:'ONSEVIG 地毯 240×300 · 多色团花', w:300, d:240, h:1.3, price:249.99, caNA:true, color:'#d9cfbb', kind:'rug', model:'rugMedal', url:'https://www.ikea.com/us/en/p/onsevig-rug-low-pile-multicolor-10559894/', note:'官网 7′10″×9′10″，厚 ½″；花纹是简化的团花示意'},
+ {id:'tatarlonn', cat:'地毯 / 爬行垫', name:'TATARLÖNN 地毯 240×305 · 灰白菱形', w:305, d:240, h:1.3, price:249.99, caNA:true, color:'#dfd6c5', kind:'rug', model:'rugDiamond', url:'https://www.ikea.com/us/en/p/tatarloenn-rug-low-pile-diamond-pattern-gray-white-60637309/', note:'官网 7′10″×10′，厚 ½″'},
+ {id:'rug-drift-912', cat:'地毯 / 爬行垫', name:'大地毯 9×12 ft · 蓝灰晕染（通用尺寸）', w:366, d:274, h:1.2, noPrice:true, color:'#c9c8c0', kind:'rug', model:'rugDrift', note:'北美客厅最常见的大号 9×12 ft（274×366）'},
 ];
 /* 目录侧栏分类的显示顺序（未列出的分类，如用户自定义，按出现顺序附后） */
 /* F4（X36 的分类部分）：目录顶部分类芯片 = 跳转（展开对应的组并滚过去）；「全部」= 回到顶部 */
-const CAT_CHIPS=[['全部',null],['卧室',['床 / 婴儿床','床头柜','衣柜']],['客厅',['沙发 / 单椅','茶几 / 边几','电视 / 家电']],['餐厅',['餐椅 / 吧凳','餐桌']],
+const CAT_CHIPS=[['全部',null],['卧室',['床 / 婴儿床','床头柜','衣柜']],['客厅',['沙发 / 单椅','茶几 / 边几','电视 / 家电','壁炉']],['餐厅',['餐椅 / 吧凳','餐桌']],
   ['书房',['书桌','办公椅']],['儿童',['儿童沙发','手推车','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具']],['收纳',['收纳 / 搁架','入户 / 衣物']],
-  ['灯具',['落地灯','固定灯具']],['地毯与装饰',['地毯 / 爬行垫','绿植 / 装饰']]];
-const CAT_ORDER = ['床 / 婴儿床','床头柜','衣柜','沙发 / 单椅','儿童沙发','餐椅 / 吧凳','办公椅','餐桌','茶几 / 边几','电视 / 家电','书桌','收纳 / 搁架','手推车','入户 / 衣物','绿植 / 装饰','落地灯','固定灯具','地毯 / 爬行垫','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具'];
+  ['灯具',['落地灯','台灯','固定灯具']],['地毯与装饰',['地毯 / 爬行垫','绿植 / 装饰']]];
+const CAT_ORDER = ['床 / 婴儿床','床头柜','衣柜','沙发 / 单椅','儿童沙发','餐椅 / 吧凳','办公椅','餐桌','茶几 / 边几','电视 / 家电','壁炉','书桌','收纳 / 搁架','手推车','入户 / 衣物','绿植 / 装饰','落地灯','台灯','固定灯具','地毯 / 爬行垫','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具'];
 
 /* =====================================================================
    S10（R8-5K）：目录扩展包 —— 条目与建模代码的外部来源
@@ -7335,6 +7366,12 @@ function furnShape(it, spec){
       lb.textContent=itemCCT(it)+'K'; }
     return g;
   }
+  if(lDims(spec)){                                                // L 形沙发：真的画成 L（空着的那个角能看见茶几），靠背两道深色带 + 坐垫缝
+    const q=lDims(spec), m=cm2ft(q.main), r=cm2ft(q.ret), x0=-wf/2, x1=wf/2, y0=-df/2, y1=df/2, bk=cm2ft(18), P=a=>a.map(p=>p[0]*S+','+p[1]*S).join(' ');
+    el('polygon',{points:P([[x0,y0],[x1,y0],[x1,y1],[x1-r,y1],[x1-r,y0+m],[x0,y0+m]]), fill:col, stroke:'rgba(0,0,0,.45)', 'stroke-width':1.3, 'stroke-linejoin':'round'},body);
+    el('polygon',{points:P([[x0+.08,y0+.08],[x1-.08,y0+.08],[x1-.08,y1-.08],[x1-bk,y1-.08],[x1-bk,y0+bk],[x0+.08,y0+bk]]), fill:'rgba(0,0,0,.22)'},body);
+    for(const [a,b] of [[[x1-r,y0+bk],[x1-r,y0+m]],[[x1-r,y0+m],[x1-bk,y0+m]],[[(x0+x1-r)/2,y0+bk],[(x0+x1-r)/2,y0+m]]]) el('line',{x1:a[0]*S,y1:a[1]*S,x2:b[0]*S,y2:b[1]*S,stroke:'rgba(0,0,0,.28)','stroke-width':1},body);
+  } else
   if(kind==='playMat'){
     R(-wf/2,-df/2,wf,df,5,col,{stroke:'rgba(0,0,0,.35)','stroke-width':1.2});
     R(-wf/2+.12,-df/2+.12,wf-.24,df-.24,4,'rgba(255,255,255,.10)');
@@ -7560,7 +7597,7 @@ function furnShape(it, spec){
     R(-wf/2+.08,-df/2, .55, df, 3, dk);                        // 扶手
     R(wf/2-.63,-df/2, .55, df, 3, dk);
     el('line',{x1:0,y1:(-df/2+df*.3)*S,x2:0,y2:df/2*S,stroke:'rgba(0,0,0,.25)','stroke-width':1},body); // 坐垫分缝
-  } else if(kind==='sofaL'){
+  } else if(kind==='sofaL' && !lDims(spec)){
     R(-wf/2+.08,-df/2+.08, wf-.16, df*.2,3, dk);
     R(wf/2-cm2ft(78), -df/2+df*.2, cm2ft(78), df*.8-.08, 3, 'rgba(0,0,0,.12)'); // 贵妃位
   } else if(kind==='bed'||kind==='bedMetal'){   // 铁架床条目也是「架 + 床垫」，图例必须与床一致
@@ -7632,6 +7669,14 @@ function furnShape(it, spec){
     el('line',{x1:-wp/2+2,y1:-dp/2+1.5,x2:wp/2-2,y2:-dp/2+1.5,stroke:'rgba(0,0,0,.35)','stroke-width':1},body);
   } else if(kind==='dresser'||kind==='nightstand'||kind==='bookcase'||kind==='shoeCab'){
     el('line',{x1:-wp/2+3,y1:0,x2:wp/2-3,y2:0,stroke:dk,'stroke-width':1},body);
+  } else if(kind==='fireplace'){                                  // 壁炉：炉膛一段深色 + 朝外的一道火线 + 前面一道炉台线
+    const fw=Math.min(wf*0.72, cm2ft(115)), fd=Math.min(df*0.7, cm2ft(30));
+    R(-fw/2, df/2-fd, fw, fd, 1, '#1b1410');
+    el('line',{x1:-fw/2*S+3,y1:(df/2-fd*0.45)*S,x2:fw/2*S-3,y2:(df/2-fd*0.45)*S,stroke:'#ff8a2a','stroke-width':2.2,'stroke-dasharray':'5 2'},body);
+  } else if(kind==='bench'){
+    R(-wf/2+.1,-df/2+.1,wf-.2,df-.2,3,lt);
+  } else if(kind==='tableLamp'){
+    el('circle',{cx:0,cy:0,r:wp/2-1,fill:'rgba(255,214,140,.35)',stroke:col,'stroke-width':1.6},body); el('circle',{cx:0,cy:0,r:Math.max(2,wp*0.14),fill:col},body);
   } else if(kind==='lamp'){
     el('circle',{cx:0,cy:0,r:wp/2,fill:'none',stroke:col,'stroke-width':2},body);
     el('circle',{cx:0,cy:0,r:2.5,fill:col},body);
@@ -7648,7 +7693,7 @@ function furnShape(it, spec){
     const t = el('text',{x:0,y:3,'text-anchor':'middle','font-size':fs0,fill:ink.fill, class:'fl',
       style:`font-size:max(${fs0.toFixed(2)}px, var(--lblFurn, 0px)); stroke:${ink.halo}; stroke-width:.2em; paint-order:stroke; stroke-linejoin:round`,
       'dominant-baseline':'middle', transform:(r>90&&r<270)?'rotate(180)':''},g);
-    t.setAttribute('y', 0);
+    { const q=lDims(spec); t.setAttribute('y', q ? ((-df/2+cm2ft(q.main)/2)*S*((r>90&&r<270) ? -1 : 1)).toFixed(1) : 0); }   // L 形沙发：名字写在主段坐垫上，不写在空着的拐角里
     t.dataset.fs=fs0.toFixed(3); t.dataset.w=wp.toFixed(2); t.dataset.d=dp.toFixed(2); t.dataset.em=textEm(nm).toFixed(3);
     t.textContent = nm;
   }
@@ -7725,8 +7770,31 @@ function wallAlignRot(spec, x, y, rot, rFt){
   }
   return best ? Math.round(normDeg(best.rot)*100)/100 : null;
 }
+/* 台灯放上台面 / 电视挂到壁炉上（scene-b3）：不用自己去填「离地」。
+   台灯（tableLamp）：中心落在一张能放东西的台面上 = 离地变成那个台面的高，挪开回到地上；
+   壁挂件（目录带 z 的电视 / 挂画）：占地碰到壁炉、或贴在通高壁炉墙的正面上 → 抬到炉口 / 壁炉台上方（只往上抬，自己调得更高的不动；顶到天花就不抬） */
+const LAMP_ON=['nightstand','sideTable','coffeeTable','dresser','desk','deskSitStand','tableRect','tableRound','tableFold','tableDrawer','tvBench','shoeCab','accentConsole','bookcase','shelf','fireplace','bench'];
+const fpBreast=sp=>!!sp && sp.kind==='fireplace' && sp.h>=200;
+const itCorners=(o, sp, g)=>GEO_PTS.obbCorners(o.x, o.y, cm2ft(sp.w)+(g||0), cm2ft(sp.d)+(g||0), o.rot||0);
+function restZ(it, spec, x, y, z0){
+  const at={x, y, rot:it.rot||0};
+  if(spec && spec.kind==='tableLamp'){ let z=0; for(const o of state.items){ if(o===it || !onCurLevel(o)) continue; const sp=itemSpec(o); if(!sp || !LAMP_ON.includes(sp.kind)) continue; const t=itemZ(o)+cm2ft(sp.h); if(t>cm2ft(135) || t<cm2ft(25)) continue;
+      if(GEO_PTS.pointInPoly([x,y], itCorners(o, sp))) z=Math.max(z, t); } return FT4(z); }
+  if(spec && spec.z>0 && !isLight(spec) && spec.kind!=='fireplace'){ let z=z0; const h=cm2ft(spec.h); for(const o of state.items){ if(o===it || !onCurLevel(o)) continue; const sp=itemSpec(o); if(!sp || sp.kind!=='fireplace') continue; const b=fpBreast(sp);
+      if(GEO_PTS.convexClipArea(itCorners(o, sp, b ? 0.12 : 0), itCorners(at, spec)) < 0.004) continue;
+      const need=b ? cm2ft(118) : itemZ(o)+cm2ft(sp.h)+cm2ft(8); if(need>z && need+h<CEIL_H-0.05) z=need; } return FT4(z); }
+  return z0;
+}
+function setRestZ(it, zFrom){ const sp=itemSpec(it); if(!sp || (sp.kind!=='tableLamp' && !(sp.z>0))) return; const z=restZ(it, sp, it.x, it.y, typeof zFrom==='number' ? zFrom : 0); if(z>0.001) it.z=z; else delete it.z; }
+/* 拖一张桌子 / 柜子时，立在它上面的台灯跟着走 */
+function riders(it){ const sp=itemSpec(it); if(!sp || !LAMP_ON.includes(sp.kind)) return []; const top=itemZ(it)+cm2ft(sp.h), P=itCorners(it, sp);
+  return state.items.filter(o=>{ if(o===it || !onCurLevel(o)) return false; const q=itemSpec(o); return q && q.kind==='tableLamp' && Math.abs(itemZ(o)-top)<0.02 && GEO_PTS.pointInPoly([o.x,o.y], P); }).map(o=>({it:o, ox:o.x-it.x, oy:o.y-it.y, rider:true})); }
+/* 壁挂件还认通高壁炉墙的正面（电视贴在上面） */
+function breastFaces(it){ const B=[]; for(const o of state.items){ if(o===it || !onCurLevel(o)) continue; const sp=itemSpec(o); if(fpBreast(sp)) B.push(itCorners(o, sp)); } return B.length ? GEO_PTS.wallFaces(B, 0.3, true) : []; }
 function snapItemPos(it, spec, x, y, rFt, noSnap, opt){
   if(noSnap || !spec || isLight(spec)) return {x, y, faces:[], rot:null};
+  if(spec.z>0 && spec.kind!=='fireplace'){ const bf=breastFaces(it), r1=opt && opt.rot0!=null ? opt.rot0 : (it.rot||0), sb=bf.length ? GEO_PTS.snapBox({cx:x, cy:y, w:cm2ft(spec.w), d:cm2ft(spec.d), rot:r1}, bf, rFt) : null;
+    if(sb && sb.faces.length) return {x:FT4(x+sb.dx), y:FT4(y+sb.dy), faces:sb.faces.map(()=>-1), rot:null}; }
   const r0 = opt && opt.rot0!=null ? opt.rot0 : (it.rot||0);
   const rr = (opt && opt.noRotate) ? null : wallAlignRot(spec, x, y, r0, rFt);
   const sn=GEO_PTS.snapBox({cx:x, cy:y, w:cm2ft(spec.w), d:cm2ft(spec.d), rot: rr!=null ? rr : r0}, placementObstacles().faces, rFt);
@@ -7991,14 +8059,14 @@ function drawFurniture(){
     }
     /* 离地框把「顶 ≤ 层高」夹住了，但改低层高 / 放进一件比层高还高的柜子 / 改自定义件的高度都绕得过去：
        3D 里它就穿出天花、戳进楼上的地板（bug 猎 #71）。灯具按天花定位，不算 */
-    if(c && !CALIB && vSpanIt(a.it, a.spec)[1] > CEIL_H + CEIL_TOL) why.push('tooTall');
+    if(c && !CALIB && vSpanIt(a.it, a.spec)[1] > CEIL_H + CEIL_TOL && vSpanIt(a.it, a.spec)[1] > voidTopAt(a.it.x, a.it.y) + CEIL_TOL) why.push('tooTall');
     const warn=[];
     if(c && fronts.length){ const hw=blocksWindows(a.spec, c, vSpanIt(a.it, a.spec), fronts);
       if(hw.length){ warn.push('blocksWin'); for(const W of hw) if(!blockedWins.includes(W)) blockedWins.push(W); } }
     if(why.length || warn.length){
       const g=gFurn.querySelector(`[data-uid="${a.it.uid}"]`);
       const sh=g && g.querySelector('rect,circle');
-      if(sh){ sh.setAttribute('stroke', why.length ? '#e05656' : '#e8b93c'); sh.setAttribute('stroke-width', why.length ? 2.5 : 2.2); }
+      if(sh || (g && g.querySelector('polygon'))){ const shL=lDims(a.spec) ? g.querySelector('polygon') : sh; shL.setAttribute('stroke', why.length ? '#e05656' : '#e8b93c'); shL.setAttribute('stroke-width', why.length ? 2.5 : 2.2); }
       if(g){ for(const k of why.concat(warn)) g.classList.add(k);
         el('title',{},g).textContent=why.map(k=>BLOCK_WHY[k]).concat(warn.map(k=>'⚠ '+WARN_WHY[k])).join('；'); }
       if(why.length) furnWhy.set(a.it.uid, why);
@@ -8092,7 +8160,7 @@ function vSpan(spec){
   switch(spec.kind){
     case 'downlight':    return [CEIL_H-cm2ft(9), CEIL_H];
     case 'ceilingLight': return [CEIL_H-h, CEIL_H];
-    case 'pendant':      return [cm2ft(165)-h, CEIL_H];     // 吊灯底部约离地 165cm
+    case 'pendant':      return spec.model ? [CEIL_H-h, CEIL_H] : [cm2ft(165)-h, CEIL_H];     // 吊灯底部约离地 165cm；有专属建模的吊灯 h = 从天花到灯底的总长
     case 'vanityLight':  return [CEIL_H-cm2ft(104), CEIL_H-cm2ft(92)];  // 镜上方壁装
     default:             return [0, h];
   }
@@ -8126,7 +8194,7 @@ function vOverlapIt(ia,sa,ib,sb){
 function obbCorners(it,spec){
   // 圆形家具（圆桌/转椅/圆几）按内接方近似，避免方角误报碰撞
   // 实物是圆的（w===d）就要按圆算：方盒角比圆外凸 (√2−1)r ≈ 41% 半径，斜着摆会假报警
-  const round = spec.w===spec.d && ['tableRound','sideTable','lamp','officeChair','stool','ballPit','trampoline','plant'].includes(spec.kind);
+  const round = spec.w===spec.d && ['tableRound','sideTable','lamp','tableLamp','officeChair','stool','ballPit','trampoline','plant'].includes(spec.kind);
   const k = round? 0.72 : 1;
   const wf=cm2ft(spec.w)/2*k, df=cm2ft(spec.d)/2*k, r=it.rot*Math.PI/180;
   const c=Math.cos(r), s=Math.sin(r);
@@ -8139,7 +8207,15 @@ function itemWallClear(it, spec){
   let d=Infinity; for(const p of pts) d=Math.min(d, nearestWallDist(p[0],p[1]));
   return Math.max(0, d);
 }
-function obbOverlap(a,sa,b,sb){
+/* L 形沙发的占地是 L，不是外包矩形：茶几摆在拐角里不算撞。
+   [主段进深, 回头段宽, 目录宽, 目录深]（cm，官网单段深度）；回头段在 +x 一侧。同款改过尺寸按比例跟着变 */
+const L_FOOT={kivikL:[95,95,297,257], vimleL:[98,98,249,249], ekholmaL:[85,85,236,195]};
+function lDims(sp){ const q=sp && sp.kind==='sofaL' && L_FOOT[sp.model]; return q ? {main:q[0]*sp.d/q[3], ret:q[1]*sp.w/q[2]} : null; }
+function footParts(it, sp){ const q=lDims(sp); if(!q) return [[it, sp]];
+  const t=(it.rot||0)*Math.PI/180, c=Math.cos(t), s=Math.sin(t), at=(dx,dy,w,d)=>[{x:it.x+cm2ft(dx)*c-cm2ft(dy)*s, y:it.y+cm2ft(dx)*s+cm2ft(dy)*c, rot:it.rot||0}, {w, d}];
+  return [at(0, -sp.d/2+q.main/2, sp.w, q.main), at(sp.w/2-q.ret/2, q.main/2, q.ret, sp.d-q.main)]; }
+function obbOverlap(a,sa,b,sb){ return footParts(a,sa).some(([ia,pa])=>footParts(b,sb).some(([ib,pb])=>obbOverlap1(ia,pa,ib,pb))); }
+function obbOverlap1(a,sa,b,sb){
   const ca=obbCorners(a,sa), cb=obbCorners(b,sb);
   const axes=[];
   for(const cs of [ca,cb]) for(let i=0;i<2;i++){
@@ -8185,7 +8261,8 @@ svg.addEventListener('pointerdown', ev=>{
     if(!ev.shiftKey){ if(inGroup) selected=uid; else selOnly(uid); }
     const grpNow = ev.shiftKey ? (selUids().includes(uid) && selUids().length>1) : inGroup;
     const others = grpNow ? selItems().filter(m=>m.uid!==uid).map(m=>({it:m, ox:m.x-it.x, oy:m.y-it.y})) : [];
-    drag={mode:'move', uid, dx:it.x-p[0], dy:it.y-p[1], x0:it.x, y0:it.y, rot0:it.rot||0, moved:false, undoKey:'drag:move:'+uid, others, collapse:inGroup && !ev.shiftKey, cX:ev.clientX, cY:ev.clientY,
+    const ride = grpNow ? [] : riders(it);
+    drag={mode:'move', ride, z0:it.z, uid, dx:it.x-p[0], dy:it.y-p[1], x0:it.x, y0:it.y, rot0:it.rot||0, moved:false, undoKey:'drag:move:'+uid, others, collapse:inGroup && !ev.shiftKey, cX:ev.clientX, cY:ev.clientY,
           shiftToggle: ev.shiftKey};
     fg.classList.add('dragging');
     svg.setPointerCapture(ev.pointerId);
@@ -8262,6 +8339,8 @@ svg.addEventListener('pointermove', ev=>{
       const al=alignSnap(it, itemSpec(it), new Set([it.uid].concat((drag.others||[]).map(o=>o.it.uid))), lock);
       if(al){ it.x=al.x; it.y=al.y; drag.alignGuides=al.guides; }
     }
+    if(!group) setRestZ(it, drag.z0);
+    for(const o of drag.ride||[]){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); }
     for(const o of drag.others||[]){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); }
   } else if(drag.mode==='rotate'){
     markDragGesture(drag, drag.undoKey);
@@ -8825,7 +8904,7 @@ window.addEventListener('keydown', ev=>{
       .some((id)=>{ const m = document.getElementById(id); return m && m.style.display && m.style.display!=='none'; })) return;
   if(ev.key==='Escape' && drag && (drag.mode==='move' || drag.mode==='rotate')){   // S23：Esc 一层一层退——先取消正在拖的
     const it=state.items.find(i=>i.uid===drag.uid);
-    if(it && drag.mode==='move'){ it.x=drag.x0; it.y=drag.y0; if(drag.rot0!=null) it.rot=drag.rot0; for(const o of drag.others||[]){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); } }
+    if(it && drag.mode==='move'){ it.x=drag.x0; it.y=drag.y0; if(drag.z0==null) delete it.z; else it.z=drag.z0; for(const o of drag.ride||[]){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); } if(drag.rot0!=null) it.rot=drag.rot0; for(const o of drag.others||[]){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); } }
     if(it && drag.mode==='rotate') it.rot=drag.rot0;
     document.querySelectorAll('.furn.dragging').forEach(e=>e.classList.remove('dragging'));
     drag=null; drawFurniture(); pruneDeadRing(); return;
@@ -10657,6 +10736,8 @@ function voidRooms(levelId){
   const c=levelId===DOC.level ? DOC : LV.levelContentOf(DOC, levelId);
   return ((c && c.rooms) || []).filter(r=>r.void===true && r.poly && r.poly.length>=3);
 }
+/* 头顶是挑空：天花在上一层（通高的壁炉墙不算顶到天花） */
+function voidTopAt(x, y){ if(!voidAbove(DOC.level).some(P=>ptInPoly([x,y], P))) return CEIL_H; const s=LV.sortedLevels(DOC), i=s.findIndex(l=>l.id===DOC.level), up=s[i+1], c=LV.levelContentOf(DOC, up.id); return up.elev-s[i].elev+((c && c.ceilingH) || CEIL_H); }
 function voidAbove(levelId){ if(!hasLevelsNow()) return []; const s=LV.sortedLevels(DOC), i=s.findIndex(l=>l.id===levelId); return i>=0 && s[i+1] ? voidRooms(s[i+1].id).map(r=>r.poly) : []; }
 function isVoidRoom(r){ return !!(r && r.void===true && voidRooms(curLevelId()).includes(r)); }
 /* 临空的边（要出栏杆的）：挑空房间与楼梯口的边界上，外侧是本层楼板、又没有墙挡着的那几段；楼梯上来的那一头留口。
@@ -18131,7 +18212,7 @@ function texScaled(base, ftSize, per){
    之前这里只有 `new MeshStandardMaterial({color, roughness:.85})`——
    25 个 kind 全是无贴图纯色板。 */
 const _furnMatCache=new Map();
-const FURN_SOFT = ['sofa','sofaL','armchair','playCouch','bed','stool','officeChair','swivelChair','chair','ballPit','magTiles'];
+const FURN_SOFT = ['sofa','sofaL','armchair','playCouch','bed','stool','officeChair','swivelChair','chair','ballPit','magTiles','bench'];
 const FURN_LEATHER = ['recliner'];   // 电动躺椅：皮面（侧面/背面为同色 PVC 贴面）
 const FURN_CASE = ['bookcase','shelf','dresser','nightstand','shoeCab','tvBench','desk','deskSitStand','accentConsole',
                    'sideTable','coffeeTable','tableRect','tableRound','tableFold','tableDrawer','crib','box','rocking','xylophone','wobble','sandTable','playKitchen'];
@@ -18148,7 +18229,7 @@ function furnMats(spec, col){
   else if(FURN_LEATHER.includes(kind)){ base=leatherTexture(); rough=.6; envI=.22; nStr=1.1; per=4; }
   else if(FURN_METAL.includes(kind)){ base=powderCoatTexture(); rough=.44; metal=.55; envI=.55; nStr=.5; per=4; }
   else if(kind==='rug' || kind==='playMat'){ base=carpetTexture(); rough=1.0; envI=.08; nStr=1.6; per=6; }
-  else if(kind==='lamp'){ base=fabricTexture(); rough=.9; envI=.20; nStr=.8; per=2; }
+  else if(kind==='lamp' || kind==='tableLamp'){ base=fabricTexture(); rough=.9; envI=.20; nStr=.8; per=2; }
   else if(FURN_CASE.includes(kind)){
     base = spec.wood ? woodSpecies(spec.wood) : laminateTexture();
     rough = spec.wood ? .42 : .52; envI=.28; clear = spec.wood ? .35 : .14; nStr = spec.wood ? .85 : .45;
@@ -26134,6 +26215,283 @@ MODELS['framedArt'] = (C) => {
   centerXZ(C);
 };
 
+/* ===================== scene-b3：壁炉 / L 形沙发 / 长餐桌 / 床尾凳 / 台灯 / 吊灯 / 皮单椅 / 深色抽屉柜 / 大幅挂画 / 大地毯 ===================== */
+/* 程序化贴图的公共壳：键 → 缓存；种子固定（1050 起），画布像素按实物比例给 */
+const _b3Tex=new Map();
+function b3Tex(key, seed, W, H, draw, rep){
+  if(_b3Tex.has(key)) return _b3Tex.get(key);
+  srand(seed); const c=document.createElement('canvas'); c.width=W; c.height=H; draw(c.getContext('2d'), W, H);
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; t.anisotropy=8; t.wrapS=t.wrapT=rep ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; if(rep) t.repeat.set(rep[0], rep[1]);
+  _b3Tex.set(key, t); return t;
+}
+/* 颜色按屏幕上看到的给：C.M 把 hex 当线性值收（深色发灰、鲜色变粉），全按 sRGB 换又偏暗偏艳 —— 取中间，对着官网图调的 */
+const b3Col=(hex)=>{ const c=new THREE.Color(hex); return c.clone().convertSRGBToLinear().lerp(c, 0.07); };
+const b3Own=(C)=>b3Col('#'+C.col.getHexString());   // 这一件自己的颜色（检视面板里换过就用换的）
+/* 纹理按实物尺寸铺的方块（圆角盒的贴图坐标是分块的，花纹会错开）：k = 每 ft 几张 */
+function b3Slab(C, w, h, d, mat, x, y, z, ku, kv){ const b=C.box(w,h,d,mat,x,y,z), p=b.geometry.attributes.position, n=b.geometry.attributes.normal, uv=b.geometry.attributes.uv;
+  for(let i=0;i<p.count;i++){ const X=p.getX(i)+w/2, Y=p.getY(i), Z=p.getZ(i)+d/2; if(Math.abs(n.getX(i))>.5) uv.setXY(i, Z*ku, Y*kv); else if(Math.abs(n.getY(i))>.5) uv.setXY(i, X*ku, 1-Z*kv); else uv.setXY(i, X*ku, Y*kv); } return b; }
+/* 炉膛里的火：黑底 + 炭床余烬 + 木柴 + 火苗（既当颜色又当自发光；开关灯不管它） */
+function flameTexture(asp){
+  return b3Tex('flame'+asp, 1050+Math.round(asp*2), Math.round(Math.min(1024, 320*asp)), 320, (g,W,H)=>{
+    const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#060403'); bg.addColorStop(.6,'#140805'); bg.addColorStop(1,'#2a0f05'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+    const n=Math.round(W/13);
+    g.globalCompositeOperation='lighter';
+    for(let i=0;i<n;i++){ const x=W*(i+0.5)/n+(rnd01()-.5)*14, e=1-Math.pow(Math.abs(x/W-.5)*2, 3)*0.55, h=H*(0.24+rnd01()*0.42)*e, w=7+rnd01()*13, y0=H*0.86;
+      const gr=g.createLinearGradient(0,y0,0,y0-h); gr.addColorStop(0,'rgba(255,214,120,.62)'); gr.addColorStop(.35,'rgba(255,138,34,.46)'); gr.addColorStop(1,'rgba(190,40,6,0)');
+      g.fillStyle=gr; g.beginPath(); g.moveTo(x-w,y0); g.bezierCurveTo(x-w*1.1,y0-h*.45, x-w*.2,y0-h*.6, x+(rnd01()-.5)*w*1.6,y0-h); g.bezierCurveTo(x+w*.5,y0-h*.55, x+w*1.1,y0-h*.4, x+w,y0); g.closePath(); g.fill(); }
+    g.globalCompositeOperation='source-over';
+    for(let i=0;i<Math.round(W/70)+3;i++){ const x=rnd01()*W, y=H*(.82+rnd01()*.09), L=60+rnd01()*70, r=9+rnd01()*6, a=(rnd01()-.5)*.5; g.save(); g.translate(x,y); g.rotate(a);   // 木柴：炭化的深褐 + 迎火一侧的橙边
+      g.fillStyle='#24120a'; g.beginPath(); g.ellipse(0,0,L/2,r,0,0,7); g.fill(); g.strokeStyle='rgba(255,120,30,.75)'; g.lineWidth=2.2; g.beginPath(); g.ellipse(0,-1,L/2-3,r-2,0,Math.PI*1.08,Math.PI*1.9); g.stroke(); g.restore(); }
+    for(let i=0;i<W*0.9;i++){ g.fillStyle=`rgba(255,${90+rnd01()*110|0},${20+rnd01()*30|0},${(.15+rnd01()*.6).toFixed(2)})`; g.fillRect(rnd01()*W, H*(.88+rnd01()*.12), 1+rnd01()*3, 1+rnd01()*2); }
+  });
+}
+/* 炉膛：朝 +z 开口的黑盒（内壁）+ 里面靠后的一片火。x 居中、y 底、z 开口面；d = 往后凹多深 */
+function b3Firebox(C, w, h, d, y, z){
+  const T=C.THREE, cm=C.cm, k=cm(0.8), inM=C.M(b3Col('#17130f'), {rough:.9, envI:.1});
+  C.box(w, h, k, inM, 0, y, z-d+k/2); C.box(w, k, d, inM, 0, y, z-d/2); C.box(w, k, d, inM, 0, y+h-k, z-d/2);
+  for(const s of [-1,1]) C.box(k, h, d, inM, s*(w/2-k/2), y, z-d/2);
+  const tx=flameTexture(Math.round(w/h*2)/2), f=new T.MeshStandardMaterial({map:tx, emissive:0xffffff, emissiveMap:tx, emissiveIntensity:1.15, roughness:1, envMapIntensity:0}); f.userData.fire=true;
+  const m=new T.Mesh(new T.PlaneGeometry(w-2*k, h-2*k), f); m.position.set(0, y+h/2, z-d*0.72); C.g.add(m);
+  /* 炭床上几根立体的柴：斜看时不是一张画 */
+  const lg=C.M(b3Col('#3a2216'), {wood:'oak', rough:.95, envI:.1}), r=Math.min(cm(3.2), d*0.17, h*0.09), nl=Math.max(4, Math.round(w/cm(16)));
+  for(let i=0;i<nl;i++){ const L=Math.min(cm(24), w*0.36), g2=new T.Group(), l=new T.Mesh(new T.CylinderGeometry(r*(0.8+0.2*((i*7)%3)/2), r, L, 26, 1), lg); l.rotation.z=Math.PI/2+((i%3)-1)*0.16; g2.add(l); g2.rotation.y=((i*5)%4-1.5)*0.12; g2.position.set(-w/2+L*0.55+(w-L*1.1)*i/(nl-1), y+k+r*(1.05+(i%2)*1.1), z-d*0.42); l.castShadow=true; C.g.add(g2); }
+}
+/* Touchstone Sideline 50″（80004，官网尺寸图）：黑玻璃面框 128×54.6 盖在 119×51.4×13.3 的箱体前；火口 115×30.5 偏下；上沿三段出风格栅 */
+MODELS['fpLinear'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, z=D/2;
+  const gl=C.M(b3Col('#0b0b0c'), {rough:.16, clear:.7, envI:.5}), body=C.M(b3Col('#1c1c1e'), {metal:.4, rough:.55}), slot=C.M(b3Col('#2b2b2d'), {metal:.5, rough:.5});
+  const fw=cm(114.9), fh=cm(30.5), fy=cm(11.5), t=cm(0.7);
+  C.box(W, fy, t, gl, 0, 0, z-t/2); C.box(W, H-fy-fh, t, gl, 0, fy+fh, z-t/2); for(const s of [-1,1]) C.box((W-fw)/2, fh, t, gl, s*(W/2-(W-fw)/4), fy, z-t/2);
+  C.box(cm(119), cm(51.4), cm(0.6), body, 0, cm(1.6), -z+cm(0.3)); for(const s of [-1,1]) C.box(cm(0.6), cm(51.4), D-t, body, s*cm(59.2), cm(1.6), -t/2); for(const y of [1.6, 52.4]) C.box(cm(119), cm(0.6), D-t, body, 0, cm(y), -t/2);
+  b3Firebox(C, fw, fh, D-t-cm(1.4), fy, z-t*0.6);
+  for(const [x,w] of [[-38,30],[0,38],[38,30]]) for(let i=0;i<3;i++) C.box(cm(w), cm(0.5), cm(0.3), slot, cm(x), cm(46.6+i*1.1), z-cm(0.05));
+  centerXZ(C); };
+/* Real Flame Ashley 48″（7100E-W）：白色实木壁炉架 —— 台面板 122×35、层叠线脚、两根凹槽立柱 + 托臂、中间镶板、底座板；黑色内框里 59×50 的电炉芯 */
+MODELS['fpAshley'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, zb=-D/2;
+  const m=C.M(C.col, {rough:.42, envI:.3}), blk=C.M(b3Col('#121213'), {metal:.25, rough:.5}), g2=C.M(new C.THREE.Color(C.col).multiplyScalar(.8), {rough:.6, envI:.2});
+  const slab=(w,h,d,y,r)=>C.rb(w, h, d, r||cm(0.5), m, 0, y, zb+d/2, 2);
+  slab(W, cm(3), D, H-cm(3), cm(0.8)); slab(W-cm(5), cm(2.6), D-cm(3), H-cm(5.6)); slab(W-cm(9), cm(3), D-cm(5.5), H-cm(8.6));     // 台面板 + 两层线脚
+  const bw=cm(108), bd=cm(24); slab(cm(116), cm(3.5), cm(31), 0);                                                                   // 底座板
+  C.box(bw, H-cm(12), cm(2), m, 0, cm(3.5), zb+cm(1)); for(const s of [-1,1]) C.box(cm(2), H-cm(12), bd-cm(3), m, s*(bw/2-cm(1)), cm(3.5), zb+(bd-cm(3))/2);
+  for(const s of [-1,1]){ const x=s*(bw/2-cm(8.5));                                                                                 // 立柱：柱身 + 6 道凹槽 + 柱脚 + 柱头 + 托臂
+    C.rb(cm(17), H-cm(12), cm(5), cm(0.4), m, x, cm(3.5), zb+bd-cm(2.5), 2); C.rb(cm(18.6), cm(14), cm(6.6), cm(0.4), m, x, cm(3.5), zb+bd-cm(1.7), 2); C.rb(cm(18.6), cm(2.4), cm(6.6), cm(0.4), m, x, cm(73), zb+bd-cm(1.7), 2);
+    for(let i=0;i<6;i++) C.box(cm(0.9), cm(52), cm(0.3), g2, x+cm(-5.5+i*2.2), cm(19.5), zb+bd+cm(0.05));
+    C.ext([[0,0],[cm(5),0],[cm(5.6),cm(7)],[cm(8.2),cm(13)],[cm(8.2),cm(16.5)],[0,cm(16.5)]].map(p=>[-p[0],p[1]]), cm(9), m, x-cm(4.5), cm(78), zb+bd-cm(0.2), 'zy'); }
+  C.box(bw-cm(34), cm(17), cm(3), m, 0, cm(77), zb+bd-cm(2.5)); for(const [y,h] of [[79,1.2],[91,1.2]]) C.box(bw-cm(42), cm(h), cm(0.8), m, 0, cm(y), zb+bd-cm(0.7)); for(const s of [-1,1]) C.box(cm(1.2), cm(13.2), cm(0.8), m, s*(bw/2-cm(21.6)), cm(79), zb+bd-cm(0.7));
+  const iw=bw-cm(34), fw=cm(59.4), fh=cm(44), fy=cm(12), zf=zb+bd-cm(3);                                                             // 黑内框 + 炉芯
+  C.box(iw, fy-cm(3.5), cm(1.5), blk, 0, cm(3.5), zf); C.box(iw, cm(77)-fy-fh, cm(1.5), blk, 0, fy+fh, zf); for(const s of [-1,1]) C.box((iw-fw)/2, fh, cm(1.5), blk, s*(iw/2-(iw-fw)/4), fy, zf);
+  C.box(fw, cm(1), cm(1.2), blk, 0, fy+fh-cm(6), zf+cm(0.2)); b3Firebox(C, fw, fh, cm(17), fy, zf+cm(0.2));
+  centerXZ(C); };
+/* 燃气壁炉 36″ + 实木壁炉台（通用尺寸；炉芯按 Napoleon Ascent 36：面框约 97×90、可视 78×60）：炉芯嵌在墙里、只露面框，上方一根悬挑木梁 */
+MODELS['fpGas'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, zb=-D/2, fr=C.M(b3Col('#151516'), {metal:.35, rough:.5});
+  const wood=C.M(b3Col('#786b60'), {wood:'oak', rough:.6, clear:.08}); C.rb(W, cm(13), D, cm(0.7), wood, 0, H-cm(13), 0, 2);
+  const OW=cm(97), OH=cm(90), fw=cm(78), fh=cm(60), fy=cm(17), t=cm(5), z=zb+t;
+  C.box(OW, fy, t, fr, 0, 0, zb+t/2); C.box(OW, OH-fy-fh, t, fr, 0, fy+fh, zb+t/2); for(const s of [-1,1]) C.box((OW-fw)/2, fh, t, fr, s*(OW/2-(OW-fw)/4), fy, zb+t/2);
+  for(const s of [-1,1]) C.box(cm(1), OH, cm(0.8), fr, s*(OW/2-cm(0.5)), 0, z+cm(0.4)); C.box(OW, cm(1), cm(0.8), fr, 0, OH-cm(1), z+cm(0.4)); C.box(cm(74), cm(3), cm(0.4), C.M(b3Col('#050505'),{rough:.9}), 0, cm(82), z);
+  b3Firebox(C, fw, fh, t-cm(0.4), fy, z-cm(0.2));
+  centerXZ(C); };
+/* 通高壁炉墙（通用尺寸）：凸出来的一截到顶墙垛（水泥饰面，每 60 cm 一道水平缝），里面嵌一口线性炉；电视挂在正面 */
+function concreteTexture(){ return b3Tex('concrete', 1060, 512, 512, (g,W,H)=>{ g.fillStyle='#e9e7e3'; g.fillRect(0,0,W,H);
+  for(let i=0;i<260;i++){ const x=rnd01()*W, y=rnd01()*H, r=20+rnd01()*70, q=g.createRadialGradient(x,y,0,x,y,r), a=(.01+rnd01()*.022).toFixed(3); q.addColorStop(0, rnd01()<.55 ? `rgba(90,86,80,${a})` : `rgba(255,255,255,${a})`); q.addColorStop(1,'rgba(128,128,128,0)'); g.fillStyle=q; g.fillRect(x-r,y-r,2*r,2*r); }
+  for(let i=0;i<900;i++){ g.fillStyle=`rgba(70,66,60,${(.05+rnd01()*.12).toFixed(2)})`; g.fillRect(rnd01()*W, rnd01()*H, 1+rnd01()*2, 1+rnd01()*2); } }, [1,1]); }
+MODELS['fpWall'] = (C) => { const cm=C.cm, T=C.THREE, W=C.w, H=C.h, D=C.d, z=D/2;
+  const cx=concreteTexture(), m=new T.MeshStandardMaterial({color:b3Own(C), map:cx, normalMap:normalFromTexture(cx,.5), roughness:.85, envMapIntensity:.25});
+  const seam=C.M(b3Col('#4c4a47'), {rough:.9}), fw=Math.min(W-cm(40), cm(127)), fh=cm(36), fy=cm(42), blk=C.M(b3Col('#0d0d0e'), {metal:.3, rough:.35});
+  const slab=(w,h,d,x,y,zc)=>{ const b=C.box(w,h,d,m,x,y,zc), p=b.geometry.attributes.position, n=b.geometry.attributes.normal, uv=b.geometry.attributes.uv, k=1/4;   // 按实际尺寸铺纹理，几块接起来连着
+    for(let i=0;i<p.count;i++){ const X=p.getX(i)+x, Y=p.getY(i)+y+h/2, Z=p.getZ(i)+zc; if(Math.abs(n.getX(i))>.5) uv.setXY(i, Z*k, Y*k); else if(Math.abs(n.getY(i))>.5) uv.setXY(i, X*k, Z*k); else uv.setXY(i, X*k, Y*k); } return b; };
+  slab(W, fy, D, 0, 0, 0); slab(W, H-fy-fh, D, 0, fy+fh, 0); for(const s of [-1,1]) slab((W-fw)/2, fh, D, s*(W/2-(W-fw)/4), fy, 0); slab(fw, fh, cm(4), 0, fy, -z+cm(2));
+  for(let y=cm(120); y<H-cm(20); y+=cm(60)) C.box(W+cm(0.1), cm(0.4), D+cm(0.1), seam, 0, y, 0);
+  C.box(fw, cm(1.6), cm(1.2), blk, 0, fy, z-cm(0.5)); C.box(fw, cm(1.6), cm(1.2), blk, 0, fy+fh-cm(1.6), z-cm(0.5)); for(const s of [-1,1]) C.box(cm(1.6), fh, cm(1.2), blk, s*(fw/2-cm(0.8)), fy, z-cm(0.5));
+  b3Firebox(C, fw-cm(1), fh-cm(1), cm(26), fy+cm(0.5), z-cm(0.4));
+  centerXZ(C); };
+
+/* ---------- L 形沙发（KIVIK 5 座转角 / VIMLE 4 座转角 / EKHOLMA 4 座一头敞开）：背靠 −z，回头那段在 +x 一侧往 +z 伸 ----------
+   o = 官网尺寸（cm）：dep 进深 · arm 扶手宽 · armH 扶手顶 · backH 背框顶 · seatH 坐高 · leg 离地 · nA / nB 两段的坐垫数（不算拐角）· open = 回头那一端没扶手（榻） */
+function b3Sectional(C, o){ const cm=C.cm, T=C.THREE, W=C.spec.w, D=C.spec.d, H=C.spec.h, X0=-W/2, X1=W/2, Z0=-D/2, Z1=D/2;
+  const tex=o.tex || fabricTexture, fab=C.M(b3Own(C), {fabric:true, rough:.95, sheen:.12, envI:.16}); fab.map=tex(); const fabD=C.M(b3Own(C).multiplyScalar(.86), {fabric:true, rough:.96, envI:.13}); fabD.map=tex();
+  const pipe=C.M(b3Own(C).multiplyScalar(.62), {fabric:true, rough:.95, envI:.1}), legM=o.wood ? C.M(b3Col('#3a261c'), {wood:'walnut', rough:.45}) : C.M(b3Col('#1b1a19'), {plastic:true, envI:.2});
+  const B=(x0,x1,z0,z1,y0,y1,r,mat)=>C.rb(cm(x1-x0), cm(y1-y0), cm(z1-z0), cm(r), mat||fab, cm((x0+x1)/2), cm(y0), cm((z0+z1)/2), 3);
+  const L=o.leg, bt=o.bt||17, base=o.seatH-o.cush, endZ=o.open ? Z1 : Z1-o.arm;
+  /* 腿 / 脚 */
+  for(const [x,z] of [[X0+8,Z0+8],[X0+8,Z0+o.dep-8],[X1-8,Z0+8],[X1-8,Z1-8],[X1-o.dep+8,Z1-8],[X1-o.dep+2,Z0+o.dep-8],[0,Z0+8]]) if(o.wood) C.cyl(cm(3), cm(1.9), cm(L), legM, cm(x), 0, cm(z), 14); else C.box(cm(o.arm>20 ? 9 : 5), cm(L), cm(o.arm>20 ? 9 : 5), legM, cm(x), 0, cm(z));
+  /* 底座（两段）+ 背框（两面）+ 扶手 */
+  B(X0+o.arm-1, X1, Z0, Z0+o.dep-1, L, base, 2); B(X1-o.dep+1, X1, Z0+o.dep-4, endZ, L, base, 2);
+  B(X0+o.arm-2, X1, Z0, Z0+bt, base-2, o.backH, 3, fabD); B(X1-bt, X1, Z0+2, o.open ? Z1-(o.openCut||0) : endZ+2, base-2, o.backH, 3, fabD);
+  const arm=(x0,x1,z0,z1,alongZ)=>{ if(!o.flare){ B(x0,x1,z0,z1,L,o.armH,o.arm>20 ? 4 : 3); return; }
+    const w=alongZ ? x1-x0 : z1-z0, pts=[[0,0],[w,0],[w,o.armH-L-3],[w-1.5,o.armH-L],[-1,o.armH-L],[-2.2,o.armH-L-2.5],[-0.8,(o.armH-L)*.55]].map(p=>[cm(p[0]),cm(p[1])]);   // EKHOLMA：扶手外侧微微外翻
+    C.ext(pts, cm(z1-z0), fab, cm(x0+2.2), cm(L), cm(z0), 'xy', cm(0.6)); };
+  arm(X0, X0+o.arm+(o.flare ? 0 : 0), Z0, Z0+o.dep, true); if(!o.open) arm(X1-o.dep, X1, Z1-o.arm, Z1, false);
+  /* 坐垫：主段 nA 块 + 拐角 1 块 + 回头段 nB 块 */
+  const zs0=Z0+bt+1, zs1=Z0+o.dep, xs1=X1-bt-1, xc=X1-o.dep, g=0.8;
+  const cushion=(x0,x1,z0,z1)=>{ B(x0+g/2,x1-g/2,z0+g/2,z1-g/2,base,o.seatH,Math.min(5,o.cush*.33)); B(x0+g/2-.15,x1-g/2+.15,z0+g/2-.15,z1-g/2+.15,base+o.cush*.55,base+o.cush*.55+1,.5,pipe); };
+  const xa=X0+o.arm, wa=(xc-xa)/o.nA; for(let i=0;i<o.nA;i++) cushion(xa+wa*i, xa+wa*(i+1), zs0, zs1);
+  cushion(xc, xs1, zs0, zs1); const zb1=endZ, wb=(zb1-zs1)/o.nB; for(let i=0;i<o.nB;i++) cushion(xc, xs1, zs1+wb*i, zs1+wb*(i+1));
+  /* 靠垫：竖着、绕自己的底边后仰（单轴），顶到总高；主段 nA + 拐角 1，回头段 nB */
+  const bh=H-o.seatH+4, th=o.backT||20, pil=(cx,cz,len,rotY)=>{ const gr=new T.Group(), a=C.rb(cm(len-1.2), cm(bh), cm(th), cm(6), fab, 0, 0, 0, 4), b=C.rb(cm(len-.9), cm(bh-7), cm(1), cm(.5), pipe, 0, cm(3.5), 0, 2); for(const m of [a,b]){ C.g.remove(m); gr.add(m); }
+    a.rotation.x=0; const tilt=new T.Group(); while(gr.children.length) tilt.add(gr.children[0]); tilt.rotation.x=-0.13; gr.add(tilt); gr.rotation.y=rotY; gr.position.set(cm(cx), cm(o.seatH-3.2), cm(cz)); C.g.add(gr); };
+  const zp=Z0+bt+th/2+3; for(let i=0;i<o.nA;i++) pil(xa+wa*(i+.5), zp, wa, 0); pil((xc+xs1-th)/2, zp, xs1-th-xc, 0);
+  const xp=X1-bt-th/2-3, z0b=zs0+th, zEnd=o.open ? Z1-(o.openCut||0) : zb1, nb=o.nBack||o.nB+1, lb=(zEnd-z0b)/nb; for(let i=0;i<nb;i++) pil(xp, z0b+lb*(i+.5), lb, -Math.PI/2);
+  centerXZ(C); }
+MODELS['kivikL'] = (C)=>b3Sectional(C, {dep:95, arm:24, armH:47, backH:68, seatH:45, cush:22, leg:2, nA:2, nB:1, nBack:2, bt:16, backT:22, tex:kivikWeaveTexture});
+MODELS['vimleL'] = (C)=>b3Sectional(C, {dep:98, arm:15, armH:68, backH:68, seatH:48, cush:19, leg:6, nA:2, nB:2, nBack:2, bt:17, backT:22});
+MODELS['ekholmaL'] = (C)=>b3Sectional(C, {dep:85, arm:9, armH:64, backH:70, seatH:49, cush:16, leg:15, nA:2, nB:1, nBack:1, bt:14, backT:17, wood:true, flare:true, open:true, openCut:62});
+
+/* ---------- 长餐桌 ---------- */
+/* KARSKÄR 伸缩桌（橡胶木，240 → 300×100×75）：拼板桌面 + 两端 H 形框腿（方腿 + 低横档）+ 中间一根长拉杆；拉开时两头悬挑变长、桌面中间三道拼缝 */
+MODELS['karskar'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, m=C.M(b3Col('#c99a6c'), {wood:'beech', rough:.5, clear:.2}), sm=C.M(b3Col('#8a6440'), {rough:.8});
+  C.rb(W, cm(3.4), D, cm(0.5), m, 0, H-cm(3.4), 0, 2); C.box(cm(196), cm(7), cm(6), m, 0, H-cm(10.4), D/2-cm(17)); C.box(cm(196), cm(7), cm(6), m, 0, H-cm(10.4), -D/2+cm(17));
+  if(C.spec.w>250) for(const x of [-30,30]) C.box(cm(0.3), cm(0.1), D-cm(0.4), sm, cm(x), H-cm(0.06), 0); else C.box(cm(0.3), cm(0.1), D-cm(0.4), sm, 0, H-cm(0.06), 0);
+  for(const s of [-1,1]){ const x=s*cm(94); for(const q of [-1,1]) C.rb(cm(8), H-cm(3.4), cm(8), cm(0.5), m, x, 0, q*(D/2-cm(17)), 2); C.box(cm(4.5), cm(8), D-cm(42), m, x, cm(12), 0); C.box(cm(7), cm(7), D-cm(42), m, x, H-cm(10.4), 0); }
+  C.box(cm(184), cm(8), cm(4), m, 0, cm(12), 0); centerXZ(C); };
+/* SKOGSTA 235×100×74：相思木拼板面 + 黑色 A 字腿（脚距深 80、长 190）+ 低拉杆，中间两根斜撑从拉杆中点撑到桌面两头 */
+function acaciaTexture(){ return b3Tex('acacia', 1061, 1024, 512, (g,W,H)=>{ const cols=['#a8794a','#9c6c3e','#b08455','#8f6238','#a37243','#b98f60'], rows=11, rh=H/rows;
+  for(let r=0;r<rows;r++){ let x=-rnd01()*160; while(x<W){ const w=150+rnd01()*190; g.fillStyle=cols[Math.floor(rnd01()*cols.length)]; g.fillRect(x, r*rh, w, rh); for(let i=0;i<9;i++){ g.strokeStyle=`rgba(70,40,18,${(.05+rnd01()*.16).toFixed(2)})`; g.lineWidth=.6+rnd01()*1.4; const y=r*rh+rnd01()*rh; g.beginPath(); g.moveTo(x,y); g.bezierCurveTo(x+w*.3,y+(rnd01()-.5)*8,x+w*.7,y+(rnd01()-.5)*8,x+w,y); g.stroke(); } g.fillStyle='rgba(50,28,12,.35)'; g.fillRect(x+w-1, r*rh, 1.2, rh); x+=w; } g.fillStyle='rgba(50,28,12,.3)'; g.fillRect(0, r*rh, W, 1); } }); }
+MODELS['skogstaT'] = (C) => { const cm=C.cm, T=C.THREE, W=C.w, H=C.h, D=C.d, tx=acaciaTexture(), top=new T.MeshPhysicalMaterial({map:tx, normalMap:normalFromTexture(tx,.5), roughness:.5, clearcoat:.2, envMapIntensity:.45, color:0xd8d8d8}), bk=C.M(b3Col('#17171a'), {wood:'pine', rough:.55, clear:.1});
+  b3Slab(C, W, cm(3), D, top, 0, H-cm(3), 0, 1/W, 1/D);
+  for(const s of [-1,1]){ const x=s*cm(90); C.box(cm(9), cm(6), cm(76), bk, x, H-cm(9), 0); C.box(cm(6), cm(7), cm(66), bk, x, cm(24), 0);
+    for(const q of [-1,1]){ const g=new T.Group(), l=C.rb(cm(9.5), H-cm(3), cm(7), cm(0.4), bk, 0, 0, 0, 2); C.g.remove(l); l.position.y=-(H-cm(3))/2; g.add(l); g.position.set(x, (H-cm(3))/2+cm(0.35), q*cm(31.5)); l.position.y=0; g.rotation.x=-q*0.105; C.g.add(g); } }
+  C.box(cm(196), cm(7), cm(5), bk, 0, cm(24), 0);
+  for(const s of [-1,1]){ const L=Math.hypot(cm(70), H-cm(40)), g=new T.Group(), b=C.box(L, cm(6), cm(4.5), bk, 0, 0, 0); C.g.remove(b); b.position.y=0; g.add(b); g.position.set(s*cm(38), (cm(29)+H-cm(7))/2, 0); g.rotation.z=s*Math.atan2(H-cm(40), cm(70)); C.g.add(g); }
+  centerXZ(C); };
+
+/* ---------- INNDYR 床尾凳 / 储物凳 122×51×47：布面箱体 + 略大的软包翻盖（盖沿一圈包边、顶面 2×5 拉点）+ 四只黑色斜脚 ---------- */
+MODELS['inndyr'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, f=C.M(b3Own(C), {fabric:true, rough:.95, sheen:.1, envI:.16}), dk=C.M(b3Own(C).multiplyScalar(.6), {fabric:true, rough:.95}), blk=C.M(b3Col('#141415'), {plastic:true});
+  for(const s of [-1,1]) for(const q of [-1,1]) C.cyl(cm(3.2), cm(2.4), cm(5), blk, s*(W/2-cm(9)), 0, q*(D/2-cm(8)), 4);
+  C.rb(W-cm(2.4), cm(27), D-cm(2.4), cm(1.2), f, 0, cm(5), 0, 3); C.rb(W, cm(12), D, cm(3.2), f, 0, cm(32), 0, 4); C.rb(W-cm(8), cm(6), D-cm(8), cm(2.8), f, 0, H-cm(6), 0, 4);
+  C.rb(W+cm(0.2), cm(0.8), D+cm(0.2), cm(0.4), dk, 0, cm(32.4), 0, 2);
+  for(let i=0;i<5;i++) for(const q of [-1,1]) C.sph(cm(1.1), dk, W*(-.36+.18*i), H-cm(0.55), q*D*.17, 12);
+  centerXZ(C); };
+
+/* ---------- 台灯：罩子透光（自发光 = 灯开着的样子，开关灯会熄）+ 罩内一盏点光（可调色温 / 亮度） ---------- */
+function linenTexture(){ return b3Tex('linen', 1062, 256, 256, (g,W,H)=>{ g.fillStyle='#f7f3ea'; g.fillRect(0,0,W,H); for(let i=0;i<W;i+=2){ g.fillStyle=`rgba(120,100,70,${(.04+rnd01()*.12).toFixed(2)})`; g.fillRect(i,0,1,H); g.fillStyle=`rgba(120,100,70,${(.04+rnd01()*.12).toFixed(2)})`; g.fillRect(0,i,W,1); } for(let i=0;i<60;i++){ g.fillStyle='rgba(130,105,70,.16)'; const h=rnd01()<.5; g.fillRect(rnd01()*W, rnd01()*H, h?20+rnd01()*40:1.4, h?1.4:20+rnd01()*40); } }, [4,2]); }
+function b3Shade(C, r0, r1, y0, y1, hex, tex){ const cm=C.cm, T=C.THREE, lc=new T.Color(cctToRGB(C.cct||2700)), m=new T.MeshStandardMaterial({color:b3Col(hex), map:tex, side:T.DoubleSide, roughness:.95, envMapIntensity:.2, emissive:lc.clone().multiply(b3Col(hex)), emissiveMap:tex, emissiveIntensity:.85}); m.userData.emisBase=.85;
+  const s=new T.Mesh(new T.CylinderGeometry(cm(r1), cm(r0), cm(y1-y0), 40, 1, true), m); s.position.y=cm((y0+y1)/2); s.castShadow=true; C.g.add(s);
+  const rim=C.M(b3Col(hex).multiplyScalar(.8), {rough:.8}); C.torus(cm(r1), cm(.3), rim, 0, cm(y1-.3), 0, Math.PI/2); C.torus(cm(r0-.1), cm(.3), rim, 0, cm(y0+.3), 0, Math.PI/2);
+  const bm=new T.MeshStandardMaterial({color:0xffffff, emissive:lc, emissiveIntensity:2.2, roughness:.6}); bm.userData.emisBase=2.2; const b=new T.Mesh(new T.SphereGeometry(cm(3), 14, 10), bm); b.position.y=cm(y0+(y1-y0)*.45); C.g.add(b);
+  const L=new T.PointLight(lc, (C.lum||806)/(4*Math.PI), 0, 2); L.position.set(0, cm(y1+4), 0); L.castShadow=false; L.userData.baseI=L.intensity; C.g.add(L); }
+/* HALGATT：直筒釉面陶瓷座 Ø15 + 亚麻鼓形罩 Ø32，座子前面一只黄铜调光旋钮 */
+MODELS['halgatt'] = (C) => { const cm=C.cm, cer=C.M(b3Own(C), {rough:.14, clear:.9, envI:.6}), br=C.M(b3Col('#a9853f'), {metal:.8, rough:.3});
+  C.lathe([[0,0],[7.2,0],[7.6,.5],[7.6,23.4],[7.2,24],[2,24.2],[1.3,24.2],[1.3,30],[0,30]].map(p=>[cm(p[0]),cm(p[1])]), cer, 0,0,0, 40);
+  const k=new C.THREE.Mesh(new C.THREE.CylinderGeometry(cm(.9), cm(.9), cm(1.6), 16), br); k.rotation.x=Math.PI/2; k.position.set(0, cm(6), cm(7.9)); C.g.add(k); C.torus(cm(6.9), cm(.2), br, 0, cm(24.1), 0, Math.PI/2);
+  b3Shade(C, 16, 16, 24.5, 48.2, C.spec.color2||'#d8ccb6', linenTexture()); centerXZ(C); };
+/* BLIDVÄDER：米白斑点陶罐座（肩 Ø18、底 Ø12、收颈）+ 黄铜颈 + 锥形亚麻罩 底 Ø30.5 顶 Ø21 */
+function speckleTexture(){ return b3Tex('speckle', 1063, 256, 256, (g,W,H)=>{ g.fillStyle='#fbf8f2'; g.fillRect(0,0,W,H); for(let i=0;i<420;i++){ g.fillStyle=`rgba(${80+rnd01()*60|0},${60+rnd01()*40|0},40,${(.15+rnd01()*.5).toFixed(2)})`; const r=rnd01()<.9 ? .6 : 1.5; g.beginPath(); g.arc(rnd01()*W, rnd01()*H, r, 0, 7); g.fill(); } }, [2,1]); }
+MODELS['blidvader'] = (C) => { const cm=C.cm, T=C.THREE, tx=speckleTexture(), cer=new T.MeshStandardMaterial({color:b3Own(C), map:tx, normalMap:normalFromTexture(tx,.4), roughness:.75, envMapIntensity:.25}), br=C.M(b3Col('#a9853f'), {metal:.8, rough:.32});
+  C.lathe([[0,0],[6,0],[6.3,.6],[7.2,6],[8.4,12],[8.9,16],[8.6,19],[7,21.4],[4.6,22.8],[4,23.6],[4,26],[3.6,26.6],[0,26.6]].map(p=>[cm(p[0]),cm(p[1])]), cer, 0,0,0, 40);
+  C.cyl(cm(2.4), cm(2.4), cm(.7), br, 0, cm(26.5), 0, 20); C.cyl(cm(.7), cm(.7), cm(6), br, 0, cm(27), 0, 12);
+  b3Shade(C, 15.2, 10.5, 29, 50.8, C.spec.color2||'#e3d9c8', linenTexture()); centerXZ(C); };
+/* ÅRSTID 台灯：黄铜圆盘座 Ø15（中间隆起）+ 细杆 + 百褶锥罩 底 Ø23 顶 Ø13 + 拉珠 */
+MODELS['arstidT'] = (C) => { const cm=C.cm, br=C.M(b3Own(C), {metal:.75, rough:.32, envI:.8});
+  C.lathe([[0,0],[7.4,0],[7.6,.8],[7.2,1.6],[5.2,2.4],[2.6,4],[1.3,6.6],[.9,8.5],[.75,9],[.75,36],[0,36]].map(p=>[cm(p[0]),cm(p[1])]), br, 0,0,0, 48);
+  C.cyl(cm(1.5), cm(1.5), cm(3), br, 0, cm(33.5), 0, 16); C.cyl(cm(.1), cm(.1), cm(10), br, cm(3), cm(24), cm(1), 6); C.sph(cm(.7), br, cm(3), cm(23.6), cm(1), 12);
+  b3Shade(C, 11.4, 6.6, 34, 55.8, C.spec.color2||'#f4efe4', pleatedTexture()); centerXZ(C); };
+
+/* ---------- 吊灯（整件吊在天花上：spec.h = 从天花到灯底的总长；vSpan 同一口径） ---------- */
+function b3Hang(C){ const cm=C.cm, T=C.THREE, top=CEIL_H, lc=new T.Color(cctToRGB(C.cct||2700)), em=new T.MeshStandardMaterial({color:0xffffff, emissive:lc, emissiveIntensity:1.7, roughness:.5}); em.userData.emisBase=1.7; em.map=laminateTexture();
+  return {y:v=>top-cm(v), em, lc, light(y, k, x, z){ const L=new T.PointLight(lc, (C.lum||1600)*(k||1)/(4*Math.PI), 0, 2); L.position.set(x||0, y, z||0); L.castShadow=false; L.userData.baseI=L.intensity; C.g.add(L); } }; }
+/* 两点之间一根细管 */
+function b3Rod(C, a, b, r, mat){ const T=C.THREE, A=new T.Vector3(...a), B=new T.Vector3(...b), d=B.clone().sub(A), m=new T.Mesh(new T.CylinderGeometry(r, r, d.length(), 10), mat); m.position.copy(A).addScaledVector(d,.5); m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), d.normalize()); m.castShadow=true; C.g.add(m); return m; }
+/* SIMRISHAMN 三臂：铬圆筒吸顶盒 + 细线 + 中柱，三根拱形弯臂在不同高度挂三只乳白玻璃球 Ø15 */
+MODELS['simriP'] = (C) => { const cm=C.cm, T=C.THREE, q=b3Hang(C), ch=C.M(0xc9ccd0, {metal:.92, rough:.14, envI:.95}), H=C.spec.h, bot=H; C.cyl(cm(6.5), cm(6.5), cm(8), ch, 0, q.y(8), 0, 28); b3Rod(C, [0,q.y(8),0], [0,q.y(H-56),0], cm(.25), C.M(b3Col('#1d1d1f'),{rough:.7})); b3Rod(C, [0,q.y(H-56),0], [0,q.y(H-10),0], cm(.8), ch);
+  [[90,42,20.4],[210,28,20.4],[330,20,20.4]].forEach(([a,up,R],i)=>{ const t=a*Math.PI/180, dx=Math.cos(t), dz=Math.sin(t), y0=H-14-i*2, ytop=bot-up-22+i*0, yb=bot-7.5-(up-20)*.9;
+    const pts=[]; for(let k=0;k<=16;k++){ const s=k/16, ang=Math.PI*(1-s), rr=R/2; pts.push(new T.Vector3(cm(dx*(rr+rr*Math.cos(ang))), q.y(yb-14-Math.sin(ang)*9), cm(dz*(rr+rr*Math.cos(ang))))); } pts.push(new T.Vector3(cm(dx*R), q.y(yb-8), cm(dz*R)));
+    const m=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 40, cm(.75), 10), ch); m.castShadow=true; C.g.add(m); C.sph(cm(7.5), q.em, cm(dx*R), q.y(yb), cm(dz*R), 26); C.lathe([[0,1.2],[2.2,1],[4.6,-.6],[4.9,-1.4]].map(p=>[cm(p[0]),cm(p[1])]), ch, cm(dx*R), q.y(yb-7), cm(dz*R), 22); });
+  q.light(q.y(bot-18), 1); centerXZ(C); };
+/* 双环吊灯（通用尺寸）：两圈细窄的扁环，环的内侧和底边一圈发光；四根细钢索吊到吸顶盘 */
+MODELS['ringP'] = (C) => { const cm=C.cm, T=C.THREE, q=b3Hang(C), br=C.M(b3Own(C), {metal:.75, rough:.3, envI:.8}), H=C.spec.h, R=C.spec.w/2; C.cyl(cm(9), cm(9), cm(3.5), br, 0, q.y(3.5), 0, 32);
+  for(const [r,y] of [[R,H],[R*.62,H-26]]){ C.lathe([[r-1.6,0],[r,0],[r,5],[r-1.6,5],[r-1.6,4.2]].map(p=>[cm(p[0]),cm(p[1])]), br, 0, q.y(y), 0, 72); C.lathe([[r-2.4,.5],[r-2.4,4.5]].map(p=>[cm(p[0]),cm(p[1])]), q.em, 0, q.y(y), 0, 72).material.side=T.DoubleSide; C.lathe([[r-2.4,.4],[r-1.5,.1]].map(p=>[cm(p[0]),cm(p[1])]), q.em, 0, q.y(y), 0, 72);
+    for(let k=0;k<4;k++){ const t=k*Math.PI/2+(r<R ? .5 : 0); b3Rod(C, [cm((r-1)*Math.cos(t)), q.y(y-5), cm((r-1)*Math.sin(t))], [cm(6*Math.cos(t)), q.y(3.5), cm(6*Math.sin(t))], cm(.12), br); } }
+  q.light(q.y(H-8), .6); q.light(q.y(H-34), .4); };
+/* 枝形吊灯（通用尺寸）：中柱 + 上下两只车削球节 + 6 根 S 形弯臂，臂端托盘 + 烛管 + 亚麻小锥罩 */
+MODELS['branchP'] = (C) => { const cm=C.cm, T=C.THREE, q=b3Hang(C), br=C.M(b3Own(C), {metal:.7, rough:.36, envI:.75}), H=C.spec.h, R=C.spec.w/2-6.4; C.lathe([[0,0],[6.5,0],[6.2,-1.4],[2,-3.4],[1.2,-5]].map(p=>[cm(p[0]),cm(p[1])]).reverse(), br, 0, q.y(0), 0, 28); b3Rod(C, [0,q.y(4),0], [0,q.y(H-8),0], cm(.8), br);
+  C.lathe([[0,0],[1.2,.6],[3.6,4],[2,7],[1,9]].map(p=>[cm(p[0]),cm(p[1])]), br, 0, q.y(H), 0, 24); C.sph(cm(3), br, 0, q.y(H-20), 0, 20); C.sph(cm(2.2), br, 0, q.y(H-46), 0, 18);
+  const st=linenTexture(), sm=new T.MeshStandardMaterial({color:b3Col('#efe6d6'), map:st, side:T.DoubleSide, roughness:.95, emissive:q.lc.clone(), emissiveMap:st, emissiveIntensity:.9}); sm.userData.emisBase=.9;
+  for(let k=0;k<6;k++){ const t=k*Math.PI/3, dx=Math.cos(t), dz=Math.sin(t), P=(r,y)=>new T.Vector3(cm(dx*r), q.y(H-y), cm(dz*r));
+    const m=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([P(1,18),P(R*.3,11),P(R*.62,8),P(R*.9,12),P(R,20)]), 28, cm(.6), 9), br); m.castShadow=true; C.g.add(m); const at=(f,y)=>{ f.position.set(cm(dx*R), q.y(H-y), cm(dz*R)); return f; };
+    C.lathe([[0,0],[2.8,.4],[3.2,1.2]].map(p=>[cm(p[0]),cm(p[1])]), br, cm(dx*R), q.y(H-20), cm(dz*R), 20); C.cyl(cm(1), cm(1), cm(6), C.M(b3Col('#f1ebdd'),{rough:.6}), cm(dx*R), q.y(H-21), cm(dz*R), 14); C.sph(cm(1.4), q.em, cm(dx*R), q.y(H-29), cm(dz*R), 12);
+    C.g.add(at(new T.Mesh(new T.CylinderGeometry(cm(4), cm(6.4), cm(10), 24, 1, true), sm), 30)); }
+  q.light(q.y(H-33), 1); };
+
+/* ---------- 皮质单椅 ---------- */
+/* EKENÄSET：外露实木框（前后腿外撇、扁扶手前宽后窄）+ 皮面坐垫 + 后仰靠背 */
+MODELS['ekenaset'] = (C) => { const cm=C.cm, T=C.THREE, W=C.w, H=C.h, D=C.d, lea=C.M(b3Own(C), {leather:true, rough:.5, envI:.3}), wd=C.M(b3Col(C.spec.color2||'#c2a077'), {wood:'oak', rough:.5, clear:.2}), sm=C.M(b3Own(C).multiplyScalar(.55), {leather:true});
+  for(const s of [-1,1]){ const x=s*(W/2-cm(3.4)); b3Rod(C, [x,cm(.6),D/2-cm(6)], [x,cm(56),D/2-cm(17)], cm(2), wd); b3Rod(C, [x,cm(.6),-D/2+cm(5)], [x,cm(54),-D/2+cm(21)], cm(2), wd);
+    C.box(cm(2.6), cm(5.5), cm(44), wd, s*(W/2-cm(6)), cm(25), cm(0)); const g=new T.Group(), a=C.ext([[-2.2,0],[2.2,0],[3.2,30],[3,52],[1.6,56.5],[-1.6,56.5],[-3,52],[-3.2,30]].map(p=>[cm(p[0]),cm(p[1])]), cm(2.4), wd, 0, 0, 0, 'xz', cm(.4)); C.g.remove(a); g.add(a); g.position.set(x, cm(58), -D/2+cm(9)); g.rotation.x=-.04; C.g.add(g); }
+  C.box(W-cm(14), cm(5.5), cm(2.6), wd, 0, cm(25), D/2-cm(15)); C.box(W-cm(14), cm(5.5), cm(2.6), wd, 0, cm(23), -D/2+cm(16));
+  const seat=new T.Group(), c1=C.rb(W-cm(12), cm(15), cm(56), cm(4.5), lea, 0, 0, 0, 4), c2=C.rb(W-cm(11.7), cm(.7), cm(56.3), cm(.3), sm, 0, cm(11), 0, 2); for(const m of [c1,c2]){ C.g.remove(m); seat.add(m); } seat.position.set(0, cm(30), D/2-cm(29)); seat.rotation.x=-.07; C.g.add(seat);
+  const back=new T.Group(), b1=C.rb(W-cm(12), cm(48), cm(12), cm(4), lea, 0, 0, 0, 4), b2=C.rb(W-cm(11.7), cm(47), cm(.7), cm(.3), sm, 0, cm(.5), cm(3), 2); for(const m of [b1,b2]){ C.g.remove(m); back.add(m); } back.position.set(0, cm(29.5), -D/2+cm(20.5)); back.rotation.x=-.27; C.g.add(back);
+  centerXZ(C); };
+/* MORABO 单人（Grann 金棕皮）：厚箱体扶手 / 背同高 + 松垫坐垫与靠垫（拉扣格 4×3 / 4×2）+ 皮包腿、浅木脚尖 */
+MODELS['moraboA'] = (C) => { const cm=C.cm, T=C.THREE, W=C.w, H=C.h, D=C.d, lea=C.M(b3Own(C), {leather:true, rough:.46, envI:.32}), sm=C.M(b3Own(C).multiplyScalar(.5), {leather:true}), tip=C.M(b3Col('#cdb08a'), {wood:'oak'});
+  for(const s of [-1,1]) for(const q of [-1,1]){ C.cyl(cm(2.4), cm(2.4), cm(9.5), lea, s*(W/2-cm(9)), cm(6.5), q*(D/2-cm(9)), 16); C.cyl(cm(2.3), cm(2.1), cm(6.5), tip, s*(W/2-cm(9)), 0, q*(D/2-cm(9)), 16); }
+  const A=cm(13), ah=cm(64); C.rb(W-cm(2), cm(17), D-cm(3), cm(1.5), lea, 0, cm(16), 0, 3); for(const s of [-1,1]) C.rb(A, ah-cm(16), D, cm(2.2), lea, s*(W/2-A/2), cm(16), 0, 3); C.rb(W-2*A+cm(1), ah-cm(16), A, cm(2.2), lea, 0, cm(16), -D/2+A/2, 3);
+  for(const s of [-1,1]) for(const z of [-12,12]) C.box(cm(.25), ah-cm(20), cm(.4), sm, s*(W/2+cm(.02)-cm(.1)), cm(18), cm(z));
+  const sw=W-2*A-cm(1), sd=D-A-cm(1), sz=(D/2)-sd/2; C.rb(sw, cm(15), sd, cm(3.5), lea, 0, cm(32.5), sz, 4); C.rb(sw+cm(.2), cm(.6), sd+cm(.2), cm(.3), sm, 0, cm(39), sz, 2);
+  for(let i=1;i<4;i++) C.box(cm(.35), cm(.2), sd-cm(8), sm, -sw/2+sw*i/4, cm(47.4), sz); for(let j=1;j<3;j++) C.box(sw-cm(8), cm(.2), cm(.35), sm, 0, cm(47.4), sz-sd/2+sd*j/3); for(let i=1;i<4;i++) for(let j=1;j<3;j++) C.sph(cm(.9), sm, -sw/2+sw*i/4, cm(47.2), sz-sd/2+sd*j/3, 10);
+  const bk=new T.Group(), bw=sw-cm(1), bh=cm(37), b=C.rb(bw, bh, cm(15), cm(4), lea, 0, 0, 0, 4); C.g.remove(b); bk.add(b); for(let i=1;i<4;i++){ const m=C.box(cm(.35), bh-cm(7), cm(.2), sm, -bw/2+bw*i/4, cm(3.5), cm(7.5)); C.g.remove(m); bk.add(m); } { const m=C.box(bw-cm(8), cm(.35), cm(.2), sm, 0, bh/2, cm(7.5)); C.g.remove(m); bk.add(m); }
+  bk.position.set(0, cm(45), -D/2+A+cm(10.5)); bk.rotation.x=-.16; C.g.add(bk);
+  centerXZ(C); };
+
+/* ---------- 深色抽屉柜 ---------- */
+/* HEMNES 8 屉 160×50×96：外挑面板 + 方腿直落地 + 上排 4 小屉、下面 2×2 大屉，每屉圆钮（大屉两只） */
+MODELS['hemnes8'] = (C) => { const cm=C.cm, W=C.w, H=C.h, D=C.d, w=C.M(b3Own(C), {wood:'pine', rough:.55, clear:.14, envI:.35}), gap=C.M(b3Col('#0b0908'), {rough:.9}), kn=C.M(b3Col('#1b1a19'), {metal:.55, rough:.4});
+  C.rb(W, cm(2), D, cm(.5), w, 0, H-cm(2), 0, 2); const bw=cm(150), bd=cm(45), zf=cm(21.4); for(const s of [-1,1]) for(const q of [-1,1]) C.box(cm(4.5), H-cm(2), cm(4.5), w, s*(bw/2-cm(2.25)), 0, q*(bd/2-cm(2.25)));
+  C.box(bw-cm(3), H-cm(13), bd-cm(3), w, 0, cm(11), -cm(.6)); C.box(bw-cm(9), H-cm(16), cm(.5), gap, 0, cm(12.5), zf-cm(1.4)); C.box(cm(3), H-cm(15), cm(2), w, 0, cm(12), zf-cm(1.2));
+  const dr=(x,y,ww,h,n)=>{ C.rb(cm(ww), cm(h), cm(1.8), cm(.3), w, cm(x), cm(y), zf-cm(.6), 2); for(const k of (n===2 ? [-ww*.29, ww*.29] : [0])){ C.cyl(cm(.6), cm(.6), cm(1.6), kn, cm(x+k), cm(y+h/2-.8), zf+cm(.8), 10).rotation.x=Math.PI/2; C.sph(cm(1.35), kn, cm(x+k), cm(y+h/2), zf+cm(1.9), 16); } };
+  for(const x of [-52.6,-18.9,18.9,52.6]) dr(x, 70.5, 32, 20.5, 1); for(const s of [-1,1]){ dr(s*35.8, 45, 65.8, 23.5, 2); dr(s*35.8, 13, 65.8, 30, 2); }
+  centerXZ(C); };
+/* FÅGELFJÄLLET 6 屉 160×51×78：外框 + 底座线脚 + 两列三排框形镶板屉面，每屉上沿正中一只黄铜半圆扣手 */
+MODELS['fagel6'] = (C) => { const cm=C.cm, T=C.THREE, W=C.w, H=C.h, D=C.d, w=C.M(b3Own(C), {wood:'oak', rough:.6, clear:.08, envI:.3}), gap=C.M(b3Col('#060606'), {rough:.9}), br=C.M(b3Col('#b58f45'), {metal:.85, rough:.28, envI:.9}), zf=D/2-cm(3);
+  C.rb(W, cm(2.4), D, cm(.5), w, 0, H-cm(2.4), 0, 2); C.rb(W-cm(1), cm(6), D-cm(1), cm(.6), w, 0, 0, 0, 2); C.box(W-cm(4), H-cm(8), D-cm(5), w, 0, cm(6), -cm(.5)); C.box(W-cm(9), H-cm(13), cm(.4), gap, 0, cm(8), zf); C.box(cm(4), H-cm(9), cm(1.6), w, 0, cm(6), zf+cm(.4)); for(const s of [-1,1]) C.box(cm(4), H-cm(9), cm(1.6), w, s*(W/2-cm(4)), cm(6), zf+cm(.4));
+  for(const s of [-1,1]) for(let r=0;r<3;r++){ const x=s*cm(38), y=cm(7.5+r*22.6), ww=cm(71), h=cm(21.6), z=zf+cm(1); C.box(ww, h, cm(1), w, x, y, z-cm(.4)); for(const [ox,oy,bw,bh] of [[0,0,71,3.4],[0,18.2,71,3.4],[-33.8,0,3.4,21.6],[33.8,0,3.4,21.6]]) C.rb(cm(bw), cm(bh), cm(1), cm(.25), w, x+cm(ox), y+cm(oy), z+cm(.5), 2);
+    const cup=new T.Mesh(new T.SphereGeometry(cm(4.6), 20, 10, 0, Math.PI, 0, Math.PI/2), br); cup.scale.set(1, .62, .42); cup.position.set(x, y+cm(17.2), z+cm(.95)); cup.castShadow=true; C.g.add(cup); C.box(cm(9.6), cm(.5), cm(.3), br, x, y+cm(17), z+cm(1)); }
+  centerXZ(C); };
+
+/* ---------- 大幅挂画（自己程序生成的抽象画）：细木框 + 画布；n = 2 时一对并排 ---------- */
+function abstractArt(k){ const V={arcs:[1070,'#efe7da',['#c9714a','#2f4a55','#e0b765','#8c9a83','#3b2f2a']], ink:[1071,'#f2efe8',['#1f2326','#565b5e','#8b8f8e','#b9b4a8']], tide:[1072,'#e8ecec',['#1f4b63','#4f8296','#9fc0c4','#d9c9a6','#f4f1ea']], dusk:[1073,'#ece2d6',['#7a3b2e','#c98b5b','#e8c9a0','#4a4a52']], pairA:[1074,'#efe9de',['#36454a','#b98d5f','#d9cbb4']], pairB:[1075,'#efe9de',['#b98d5f','#36454a','#d9cbb4']]}[k];
+  const asp={arcs:.75, ink:.75, tide:1.5, dusk:1.5, pairA:.75, pairB:.75}[k], H=asp<1 ? 768 : 512, W=Math.round(H*asp);
+  return b3Tex('art-'+k, V[0], W, H, (g)=>{ const C=V[2], pick=()=>C[Math.floor(rnd01()*C.length)]; g.fillStyle=V[1]; g.fillRect(0,0,W,H);
+    if(k==='arcs' || k==='pairA' || k==='pairB'){ const cx=W*(k==='pairB' ? .1 : k==='pairA' ? .9 : .5), cy=H*(k==='arcs' ? .7 : .62), n=C.length+1; for(let i=0;i<n;i++){ const r=W*(.86-.82*i/n)*(k==='arcs' ? .5 : .92); g.fillStyle=i===n-1 ? V[1] : C[i%C.length]; g.beginPath(); g.moveTo(cx-r, H*(k==='arcs' ? .93 : .97)); g.lineTo(cx-r, cy); g.arc(cx, cy, r, Math.PI, 0); g.lineTo(cx+r, H*(k==='arcs' ? .93 : .97)); g.closePath(); g.fill(); }
+      g.fillStyle=C[2%C.length]; g.beginPath(); g.arc(W*(k==='arcs' ? .74 : k==='pairA' ? .3 : .7), H*.17, W*.1, 0, 7); g.fill(); }
+    else if(k==='ink'){ for(let i=0;i<7;i++){ g.strokeStyle=C[i%C.length]; g.globalAlpha=.55+.4*rnd01(); const w0=22+rnd01()*70, x0=W*(.12+.12*i); for(let q=0;q<44;q++){ g.lineWidth=1+rnd01()*3; const o=(q/44-.5)*w0; g.beginPath(); g.moveTo(x0+o, H*(.1+rnd01()*.05)); g.bezierCurveTo(x0+o+W*(.3-.07*i), H*.35, x0+o-W*.2, H*.62, W*(.88-.1*i)+o, H*(.86+rnd01()*.05)); g.stroke(); } } g.globalAlpha=1; }
+    else { let y=H*.2; for(let i=0;i<9;i++){ g.fillStyle=pick(); g.globalAlpha=.55+rnd01()*.4; const h=H*(.05+rnd01()*.13), a=8+rnd01()*22, p=rnd01()*6; g.beginPath(); g.moveTo(0,y); for(let x=0;x<=W;x+=8) g.lineTo(x, y+Math.sin(x/W*5+p)*a+(rnd01()-.5)*3); for(let x=W;x>=0;x-=8) g.lineTo(x, y+h+Math.sin(x/W*4+p*1.4)*a+(rnd01()-.5)*3); g.closePath(); g.fill(); y+=h*.75; } g.globalAlpha=1; g.fillStyle=C[C.length-2]; g.beginPath(); g.arc(W*.7, H*.2, H*.085, 0, 7); g.fill(); }
+    for(let i=0;i<W*H/60;i++){ g.fillStyle=rnd01()<.5 ? 'rgba(255,255,255,.05)' : 'rgba(40,30,20,.045)'; g.fillRect(rnd01()*W, rnd01()*H, 2, 2); } }); }
+function b3Art(C, ks){ const cm=C.cm, T=C.THREE, H=C.h, D=C.d, n=ks.length, gap=n>1 ? cm(8) : 0, w=(C.w-gap*(n-1))/n, fw=cm(1.8);
+  const fr=C.M(b3Own(C), {wood:'oak', rough:.5, clear:.15}), bk=C.M(b3Col('#8a7d68'), {rough:.9});
+  ks.forEach((k,i)=>{ const x=-C.w/2+w/2+i*(w+gap), am=new T.MeshStandardMaterial({map:abstractArt(k), color:0xffffff, roughness:.85, envMapIntensity:.2}); am.color.setScalar(.92);
+    C.rb(w, fw, D, cm(.2), fr, x, H-fw, 0, 2); C.rb(w, fw, D, cm(.2), fr, x, 0, 0, 2); for(const s of [-1,1]) C.rb(fw, H-2*fw, D, cm(.2), fr, x+s*(w/2-fw/2), fw, 0, 2);
+    C.box(w-2*fw, H-2*fw, cm(.4), am, x, fw, D/2-cm(.9)); C.box(w-2*fw, H-2*fw, cm(.4), bk, x, fw, -D/2+cm(.4)); });
+  centerXZ(C); }
+MODELS['artArcs']=(C)=>b3Art(C, ['arcs']);
+MODELS['artInk']=(C)=>b3Art(C, ['ink']);
+MODELS['artTide']=(C)=>b3Art(C, ['tide']);
+MODELS['artDusk']=(C)=>b3Art(C, ['dusk']);
+MODELS['artPair']=(C)=>b3Art(C, ['pairA','pairB']);
+
+/* ---------- 大地毯：整张花纹（贴图按长边 768 px 画一次，不平铺）+ 收边 ---------- */
+function rugArt(k){ return b3Tex('rug-'+k, {medal:1080, diamond:1081, drift:1082}[k], 960, 768, (g,W,H)=>{
+  const wear=(n,a)=>{ for(let i=0;i<n;i++){ g.fillStyle=`rgba(238,230,215,${(a*rnd01()).toFixed(2)})`; g.fillRect(rnd01()*W, rnd01()*H, 1+rnd01()*5, 1+rnd01()*2.5); } };
+  if(k==='medal'){ const cr='#e6dcc8', bl='#6f8fa3', nv='#38546a', ru='#b8694c', oc='#c6a262'; g.fillStyle=cr; g.fillRect(0,0,W,H);
+    const frame=(m,w,c)=>{ g.strokeStyle=c; g.lineWidth=w; g.strokeRect(m,m,W-2*m,H-2*m); }; frame(26,6,nv); frame(62,44,bl); frame(94,5,ru); frame(106,3,nv);
+    const flower=(x,y,r,c1,c2)=>{ for(let p=0;p<8;p++){ const a=p*Math.PI/4; g.fillStyle=p%2 ? c1 : c2; g.beginPath(); g.ellipse(x+Math.cos(a)*r*.6, y+Math.sin(a)*r*.6, r*.42, r*.2, a, 0, 7); g.fill(); } g.fillStyle=cr; g.beginPath(); g.arc(x,y,r*.2,0,7); g.fill(); };
+    for(let x=62;x<=W-62;x+=(W-124)/16) for(const y of [62,H-62]) flower(x,y,17,cr,ru); for(let y=62+(H-124)/12;y<H-70;y+=(H-124)/12) for(const x of [62,W-62]) flower(x,y,17,cr,ru);
+    const med=(cx,cy,s,c)=>{ g.fillStyle=c; g.beginPath(); for(let i=0;i<=64;i++){ const t=i/64*Math.PI*2, q=1+.07*Math.cos(t*8)+.05*Math.cos(t*16)+.02*Math.cos(t*32); g.lineTo(cx+Math.cos(t)*s*1.45*q, cy+Math.sin(t)*s*q); } g.fill(); };
+    g.save(); g.beginPath(); g.rect(110,110,W-220,H-220); g.clip(); for(const [x,y] of [[110,110],[W-110,110],[110,H-110],[W-110,H-110]]){ med(x,y,150,bl); med(x,y,120,cr); med(x,y,96,ru); med(x,y,64,oc); } g.restore();
+    med(W/2,H/2,206,nv); med(W/2,H/2,192,bl); med(W/2,H/2,150,cr); med(W/2,H/2,122,ru); med(W/2,H/2,84,cr); med(W/2,H/2,58,nv);
+    for(let i=0;i<16;i++){ const a=i*Math.PI/8; flower(W/2+Math.cos(a)*196, H/2+Math.sin(a)*136, 14, cr, oc); } for(let i=0;i<60;i++){ const x=130+rnd01()*(W-260), y=130+rnd01()*(H-260), q=Math.hypot((x-W/2)/1.45, y-H/2); if(q<235) continue; flower(x,y,9+rnd01()*6, rnd01()<.5 ? bl : oc, rnd01()<.5 ? ru : nv); } wear(46000,.75); }
+  else if(k==='diamond'){ const cr='#e2dacb', gy='#928d86', br='#ab8c6b', dk='#716c66'; g.fillStyle=cr; g.fillRect(0,0,W,H); const dm=(x,y,rx,ry,c)=>{ g.fillStyle=c; g.beginPath(); g.moveTo(x-rx,y); g.lineTo(x,y-ry); g.lineTo(x+rx,y); g.lineTo(x,y+ry); g.closePath(); g.fill(); };
+    const nx=5, ny=3; for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){ const x=W*(i+.5)/nx, y=H*(j+.5)/ny, c=(i+j)%2 ? gy : br; dm(x,y,82,96,c); dm(x,y,66,78,cr); dm(x,y,54,64,(i+j)%2 ? dk : gy); dm(x,y,32,38,cr); dm(x,y,18,22,c); for(const s of [-1,1]) for(let q=0;q<4;q++){ g.fillStyle=c; g.fillRect(x+s*(88+q*0)-3, y-22+q*13, 8, 6); } }
+    for(let i=0;i<=nx;i++) for(let j=0;j<=ny;j++){ const x=W*i/nx, y=H*j/ny; dm(x,y,34,38,dk); dm(x,y,24,27,cr); dm(x,y,14,16,br); for(const a of [-1,1]) for(const b of [-1,1]){ g.fillStyle=gy; g.fillRect(x+a*46-5, y+b*20-3, 10, 6); } } wear(20000,.55); }
+  else { const c=['#dfe3e1','#b9c7cb','#7fa0ad','#3f6f86','#24506a','#d9c9ae','#8b8f8d']; g.fillStyle='#d9d6cd'; g.fillRect(0,0,W,H);                                    // 晕染的潮水：横向色带 + 干刷
+    for(let i=0;i<150;i++){ const t=rnd01(), y=H*t, q=t<.3 ? (rnd01()<.7 ? 0 : 5) : t<.6 ? (rnd01()<.5 ? 1 : 2) : (rnd01()<.6 ? 3 : 4); g.fillStyle=c[rnd01()<.12 ? 6 : q]; g.globalAlpha=.16+rnd01()*.42; const h=10+rnd01()*60, a=10+rnd01()*34, p=rnd01()*7, x0=-60+rnd01()*W*.5, x1=x0+W*(.35+rnd01()*.8); g.beginPath(); for(let x=x0;x<=x1;x+=14) g.lineTo(x, y+Math.sin(x/170+p)*a+(rnd01()-.5)*7); for(let x=x1;x>=x0;x-=14) g.lineTo(x, y+h*Math.sin((x-x0)/(x1-x0)*Math.PI)+Math.sin(x/170+p)*a+(rnd01()-.5)*7); g.closePath(); g.fill(); }
+    g.globalAlpha=1; for(let i=0;i<9000;i++){ g.fillStyle=rnd01()<.6 ? 'rgba(240,238,230,.4)' : 'rgba(40,70,88,.22)'; g.fillRect(rnd01()*W, rnd01()*H, 4+rnd01()*26, 1); } }
+}); }
+function b3Rug(C, k){ const cm=C.cm, T=C.THREE, W=C.w, D=C.d, H=C.h, tx=rugArt(k), pile=carpetTexture(), m=new T.MeshStandardMaterial({map:tx, normalMap:normalFromTexture(pile,1.4), roughness:1, envMapIntensity:.08}), e=C.M(b3Own(C), {fabric:true, rough:1, envI:.08});
+  C.rb(W-cm(1), H*.7, D-cm(1), cm(.4), e, 0, 0, 0, 3); C.box(W, H*.86, D, m, 0, H*.14, 0).castShadow=false;
+  centerXZ(C); }
+MODELS['rugMedal']=(C)=>b3Rug(C, 'medal');
+MODELS['rugDiamond']=(C)=>b3Rug(C, 'diamond');
+MODELS['rugDrift']=(C)=>b3Rug(C, 'drift');
+
 /* IKEA KNAPPER 立式穿衣镜（48×53×160，镜面宽 39，官方图 knapper-*）：
    白色圆管框（圆角矩形）围着镜面、镜板后倾约 5°；背后一副白色管架 —— 两根后立柱 + 顶部横杆（挂衣杆）+ 两侧连到镜框的横撑 +
    地面两根纵管；镜板背面一排 5 个小挂钩。镜面 = 高反射（与卫生间镜子同一套反射烘焙，userData.mirrorFurn）。 */
@@ -26492,7 +26850,8 @@ function ownCopyBase(spec){ const b=spec && spec.base; return b && b.w>0 && b.d>
 function furn3D(it, spec){
   const wf=cm2ft(spec.w), df=cm2ft(spec.d), hf=cm2ft(spec.h);
   const custom=isCustomSpec(spec);   // S28-12：自己加的家具 → 外包框按填的尺寸（fitToSpec / 同款按比例），电视柜不放电视、书桌不放显示器
-  const cBase = custom ? ownCopyBase(spec) : null;   // 复核第 1 轮：同款按原件的尺寸建原件的模型
+  const cBase = custom && spec.model!=='fpWall' ? ownCopyBase(spec) : null;   // 通高壁炉墙的建模自己按高 / 宽长（炉口不跟着拉长），不套整体缩放
+  // 复核第 1 轮：同款按原件的尺寸建原件的模型
   const col = new THREE.Color(itemColor(it));
   const _fm = furnMats(spec, col);              // 按 kind 选贴图/粗糙度/环境反射（见 furnMats）
   const mat = _fm.mat, matD = _fm.matD;
@@ -26509,7 +26868,7 @@ function furn3D(it, spec){
   const col2 = spec.color2 ? new THREE.Color(spec.color2) : null;
   const modelKey = spec.model || spec.id;
   const _model = modelFor(modelKey);   // S10 解析链：内置 MODELS → 扩展包 models → kind 通用回退
-  if(!isLight(spec) && _model){
+  if((!isLight(spec) || spec.model) && _model){   // 吊灯也可以有专属建模（自己按层高 CEIL_H 挂）
     const matlib = {
       fab:  new THREE.MeshStandardMaterial({map:fabricTexture(), color:col, roughness:.95, envMapIntensity:.25}),
       fabD: new THREE.MeshStandardMaterial({map:fabricTexture(), color:col.clone().multiplyScalar(.86), roughness:.95, envMapIntensity:.25}),
@@ -27388,6 +27747,8 @@ var SEARCH_SYN = {
   /* 中文 */
   '椅子':{k:['chair','armchair','officeChair','swivelChair','stool','tubChair','recliner']}, '凳子':{k:['stool']},
   '书架':{k:['bookcase','shelf']}, '书柜':{k:['bookcase','shelf']}, '书橱':{k:['bookcase','shelf']}, '置物架':{k:['shelf','bookcase']}, '架子':{k:['shelf','bookcase','clothesRail','coatRack']},
+  '壁炉':{k:['fireplace']}, '台灯':{k:['tableLamp']}, '床头灯':{k:['tableLamp']}, '床尾凳':{k:['bench']}, '长凳':{k:['bench']}, '储物凳':{k:['bench']}, '转角沙发':{k:['sofaL']}, '枝形吊灯':{k:['pendant']}, '水晶灯':{k:['pendant']},
+  'fireplace':{k:['fireplace']}, 'mantel':{k:['fireplace']}, 'chandelier':{k:['pendant']}, 'table lamp':{k:['tableLamp']}, 'table lamps':{k:['tableLamp']}, 'desk lamp':{k:['tableLamp']}, 'bedside lamp':{k:['tableLamp']},
   '镜子':{k:['mirror']}, '挂画':{k:['art']}, '装饰画':{k:['art']}, '壁画':{k:['art']}, '相框':{k:['art']},
   '双人床':{t:['queen','full','king']}, '大床':{t:['queen','king']}, '单人床':{t:['twin']}, '儿童床':{k:['crib'], t:['junior','twin']}, '上下铺':{t:['叠拼']},
   '植物':{k:['plant']}, '盆栽':{k:['plant']}, '花':{k:['plant']},
@@ -27402,7 +27763,7 @@ var SEARCH_SYN = {
   'sofa':{k:['sofa','sofaL']}, 'couch':{k:['sofa','sofaL','playCouch']}, 'settee':{k:['sofa']}, 'loveseat':{k:['sofa']}, 'sectional':{k:['sofaL']},
   'chair':{k:['chair','armchair','officeChair','swivelChair','stool','tubChair','recliner']}, 'seat':{k:['sofa','armchair','chair','stool']}, 'seating':{k:['sofa','armchair','chair','stool']},
   'bed':{k:['bed','bedMetal']}, 'cot':{k:['crib']}, 'cradle':{k:['crib']}, 'bunk':{t:['叠拼']},
-  'lamp':{k:['lamp','pendant']}, 'light':{k:['lamp','pendant','ceilingLight','vanityLight','downlight']}, 'lighting':{k:['lamp','pendant','ceilingLight','vanityLight','downlight']}, 'lights':{k:['lamp','pendant','ceilingLight','vanityLight','downlight']},
+  'lamp':{k:['lamp','tableLamp','pendant']}, 'light':{k:['lamp','tableLamp','pendant','ceilingLight','vanityLight','downlight']}, 'lighting':{k:['lamp','tableLamp','pendant','ceilingLight','vanityLight','downlight']}, 'lights':{k:['lamp','tableLamp','pendant','ceilingLight','vanityLight','downlight']},
   'rug':{k:['rug','playMat']}, 'carpet':{k:['rug','playMat']}, 'mat':{k:['rug','playMat']},
   'desk':{k:['desk','deskSitStand']}, 'table':{k:['tableRect','tableRound','tableFold','tableDrawer','coffeeTable','sideTable','desk']}, 'dining':{k:['tableRect','tableRound','chair']}, 'standing':{k:['deskSitStand']},
   'tv':{k:['tv','tvBench']}, 'television':{k:['tv','tvBench']}, 'fridge':{k:['fridge']}, 'refrigerator':{k:['fridge']}, 'washer':{k:['washer']}, 'washing':{k:['washer']}, 'laundry':{k:['washer','dryer']},
@@ -27412,7 +27773,7 @@ var SEARCH_SYN = {
   'mirror':{k:['mirror']}, 'plant':{k:['plant']}, 'plants':{k:['plant']}, 'art':{k:['art']}, 'picture':{k:['art']}, 'painting':{k:['art']}, 'poster':{k:['art']}, 'frame':{k:['art']},
   'cart':{k:['cart']}, 'trolley':{k:['cart']}, 'stool':{k:['stool']}, 'office':{k:['officeChair','swivelChair','desk','deskSitStand']},
   'toy':{k:['playset','magTiles','ballPit','playKitchen','xylophone','rideOn','rocking','wobble','walker']}, 'toys':{k:['playset','magTiles','ballPit','playKitchen','xylophone','rideOn','rocking','wobble','walker']},
-  'armchair':{k:['armchair','tubChair','recliner']}, 'recliner':{k:['recliner']}, 'bench':{k:['tvBench']}, 'console':{k:['accentConsole','tvBench']},
+  'armchair':{k:['armchair','tubChair','recliner']}, 'recliner':{k:['recliner']}, 'bench':{k:['bench','tvBench']}, 'console':{k:['accentConsole','tvBench']},
   /* 复核第 4 轮 QA r4-01：常用的两词英文名 —— 「floor lamp」「tv stand」「end table」以前 0 结果（floor / stand / end 哪个词都不在名字 / 分类 / 类名里，「每个词都命中」就空了，
      而目录里有 31 盏落地灯 / 3 个电视柜 / 4 个边几）。多词查询先整句查这张表（catSearchTokens 把相邻的词并成表里有的词组，最长 3 个词），再「每个词都命中」，
      仍为 0 时退到「任一词命中」（buildCatalog）。每个键照旧 0 < 命中 ≤ 目录 1/3（77.5 守着） */
@@ -27434,9 +27795,6 @@ var SEARCH_SYN = {
 };
 /* 目录里压根没有的东西：零结果时直说，并指路 */
 var SEARCH_NOTE = {
-  '台灯':'目录里没有台灯：灯具都是落地灯（搜「落地灯」），房子自带的是吸顶灯 / 筒灯 / 吊灯；要台灯可以在目录最下面「自定义件」里按尺寸做一件',
-  'table lamp':'目录里没有台灯：灯具都是落地灯（搜 lamp 或「落地灯」）；要台灯可以在目录最下面「自定义件」里按尺寸做一件',
-  'desk lamp':'目录里没有台灯：灯具都是落地灯（搜 lamp 或「落地灯」）；要台灯可以在目录最下面「自定义件」里按尺寸做一件',
   '壁灯':'目录里没有壁灯：房子自带的灯有吸顶灯 / 筒灯 / 镜前灯 / 吊灯，落地灯 31 款；要壁灯可以在「自定义件」里做一件、离地抬高',
   'sconce':'目录里没有壁灯：房子自带的灯有吸顶灯 / 筒灯 / 镜前灯 / 吊灯，落地灯 31 款；要壁灯可以在「自定义件」里做一件、离地抬高',
   '餐边柜':'目录里没有餐边柜：收纳里有六屉柜 / 四屉柜、边柜（Colin 凹槽门边柜）、搁架；要特定尺寸可以在「自定义件」里做一件',
@@ -27789,7 +28147,7 @@ function addItem(refId, at){
   else { const sp=itemSpec(it);
     if(sp && !CALIB && !isLight(sp) && !(sp.z>0) && sp.kind!=='rug'){ const fr=freeSpotFor(sp, cx, cy); if(fr){ it.x=fr[0]; it.y=fr[1]; } } }
   if(hasLevelsNow()) it.lv = DOC.level;   // S17：摆在当前层
-  { const sp=itemSpec(it); if(sp && sp.z>0 && !isLight(sp)) it.z = FT4(cm2ft(sp.z)); }   // S19b：壁挂件（电视 / 挂画）放进来就挂在目录给的缺省高度
+  { const sp=itemSpec(it); if(sp && sp.z>0 && !isLight(sp)) it.z = FT4(cm2ft(sp.z)); if(at || (sp && sp.kind==='tableLamp')) setRestZ(it, it.z); }   // S19b：壁挂件（电视 / 挂画）放进来就挂在目录给的缺省高度
   pushUndo('addItem:'+refId, true);
   state.items.push(it); selOnly(it.uid);
   drawFurniture(); save();
@@ -32478,7 +32836,7 @@ var _deselTap=null;   // S29d 复核第 2 轮 ADV-01：俯瞰里点空地清掉�
     const inGroup = selUids().length>1 && selUids().includes(hit.uid), rotDrag = ev.button===2;   // S23：右键拖家具 = 转（以前 Shift+拖）
     if(!ev.shiftKey || rotDrag){ if(inGroup) selected=hit.uid; else selOnly(hit.uid); drawFurniture(); updateProps(); }
     const grp = inGroup ? selItems() : [it];
-    d3={uid:hit.uid, dx:it.x-g0.x, dy:it.y-g0.z, x0:it.x, y0:it.y, planeY, rot0:it.rot||0, shift:ev.shiftKey && !rotDrag, rotDrag, inGroup,
+    d3={uid:hit.uid, dx:it.x-g0.x, dy:it.y-g0.z, x0:it.x, y0:it.y, planeY, rot0:it.rot||0, shift:ev.shiftKey && !rotDrag, rotDrag, inGroup, z0:it.z, ride: inGroup || rotDrag ? [] : riders(it),
         others: grp.filter(m=>m.uid!==hit.uid).map(m=>({it:m, ox:m.x-it.x, oy:m.y-it.y})),
         start: grp.map(m=>({it:m, x:m.x, y:m.y, rot:m.rot||0})),
         sx:ev.clientX, sy:ev.clientY, moved:false, undoKey:'drag3d:'+hit.uid, wasCtl:three.controls.enabled};
@@ -32511,6 +32869,8 @@ var _deselTap=null;   // S29d 复核第 2 轮 ADV-01：俯瞰里点空地清掉�
       if(d3.start.length<=1 && !ev.shiftKey) it.rot = sn.rot!=null ? sn.rot : d3.rot0;   // S24b：靠到斜墙边转平行
       if(sn.faces.length){ it.x=sn.x; it.y=sn.y; }
       else { it.x = (ev.shiftKey && tx===d3.x0) ? d3.x0 : Math.round(tx*100)/100; it.y = (ev.shiftKey && ty===d3.y0) ? d3.y0 : Math.round(ty*100)/100; }
+      if(d3.start.length<=1) setRestZ(it, d3.z0);
+      for(const o of d3.ride){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); }
       for(const o of d3.others){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); }
     }
     /* S28-50：拖动中只挪 3D（增量 sync3D，150 件也就 2ms）。以前每个 pointermove 都 drawFurniture：藏着的 2D 平面图整层重画 +
@@ -32552,6 +32912,7 @@ var _deselTap=null;   // S29d 复核第 2 轮 ADV-01：俯瞰里点空地清掉�
   window.addEventListener('keydown', e=>{
     if(e.key!=='Escape' || !d3) return;
     for(const s0 of d3.start){ s0.it.x=s0.x; s0.it.y=s0.y; s0.it.rot=s0.rot; }
+    { const it=d3.start[0].it; if(d3.start.length<=1){ if(d3.z0==null) delete it.z; else it.z=d3.z0; } for(const o of d3.ride){ o.it.x=FT4(it.x+o.ox); o.it.y=FT4(it.y+o.oy); } }
     three.controls.enabled=d3.wasCtl; three.dragging3D=false; d3=null;
     drawFurniture(); pruneDeadRing(); e.preventDefault(); e.stopImmediatePropagation();
   }, true);
