@@ -3051,6 +3051,58 @@ async function run3DTest() {
           '天花 ' + lum(ceil).toFixed(0) + ' · 朝 z 的墙 ' + lum(wz).toFixed(0) + ' · 朝 x 的墙 ' + lum(wx).toFixed(0)
         );
 
+        /* 1b · 夜里：开灯 = 天花和墙被反弹光照亮（暖、天花比墙亮一档、两个方向的墙有层次），一盏灯都没摆也有底；
+           摆了灯更亮；关灯仍是夜里的样子；开关灯不换 program */
+        const walls = () => {
+          const a = plate(0),
+            z = look(V(eye.x, eye.y, eye.z - 1), eye);
+          three.scene.remove(a);
+          const b = plate(Math.PI / 2),
+            x = look(V(eye.x - 1, eye.y, eye.z), eye);
+          three.scene.remove(b);
+          return [z, x];
+        };
+        const up = () => look(eye, V(ctr[0], E0 + CEIL_H, ctr[1] + 0.01));
+        three.night = true;
+        applyLightMode();
+        const cOff = up(),
+          pr0 = three.renderer.info.programs.length;
+        three.lightsOn = true;
+        applyLightMode();
+        const cOn = up(),
+          pr1 = three.renderer.info.programs.length,
+          [nz, nx] = walls();
+        const lampId = catalogAll().find((c) => /落地灯/.test(c.name || '') && c.kind);
+        state.items = [{ uid: 9001, ref: lampId.id, x: ctr[0] + 5, y: ctr[1], rot: 0 }];
+        sync3D();
+        applyLightMode();
+        const k1 = three.fill.sh.coefficients[0].x;
+        state.items = [];
+        sync3D();
+        applyLightMode();
+        const k0 = three.fill.sh.coefficients[0].x;
+        T(
+          'b4-night-ceiling-lit-warm',
+          lum(cOn) >= 110 && lum(cOn) <= 200 && cOn[0] - cOn[2] >= 12 && k1 > k0 * 1.1,
+          '夜 · 开灯 · 一盏灯都没摆：天花 ' + JSON.stringify(f1(cOn)) + ' · 摆一盏落地灯反弹光 ×' + (k1 / k0).toFixed(2)
+        );
+        T(
+          'b4-night-walls-layered',
+          lum(nz) >= 85 &&
+            lum(nx) >= 80 &&
+            lum(cOn) - Math.max(lum(nz), lum(nx)) >= 4 &&
+            Math.abs(lum(nz) - lum(nx)) >= 4,
+          '天花 ' + lum(cOn).toFixed(0) + ' · 朝 z 的墙 ' + lum(nz).toFixed(0) + ' · 朝 x 的墙 ' + lum(nx).toFixed(0)
+        );
+        T(
+          'b4-night-off-stays-dark',
+          lum(cOff) <= 40 && pr1 === pr0,
+          '关灯天花 ' + JSON.stringify(f1(cOff)) + ' · program ' + pr0 + ' → ' + pr1
+        );
+        three.night = false;
+        three.lightsOn = false;
+        applyLightMode();
+
         /* 3 · 金属：室内反射屋里（中性），俯瞰仍是窗外全景 */
         const steel = new THREE.Mesh(
           new THREE.BoxGeometry(1.5, 1.5, 0.02),
