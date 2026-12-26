@@ -240,6 +240,10 @@ function fixCurtain(v: unknown, at: string, drop: (p: string, m: string) => void
     drop(at + '.side', 'side 必须是 1 或 -1');
     delete o.side;
   }
+  if (o.solo !== undefined && typeof o.solo !== 'boolean') {
+    drop(at + '.solo', 'solo 必须是 true / false');
+    delete o.solo;
+  }
   return o;
 }
 const curtainOk = (v: unknown) => {

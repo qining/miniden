@@ -90,6 +90,7 @@ export interface Curtain {
   style: CurtainStyle;
   color: string; // #hex
   side?: 1 | -1;
+  solo?: boolean; // true = 不和旁边的窗共用一副帘（缺省：同墙相邻、款式颜色一样的自动并成一副）
 }
 
 export interface Door {
@@ -1563,6 +1564,7 @@ export function projectSchema(): object {
               style: { enum: CURTAIN_STYLES.slice() },
               color: { type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
               side: { enum: [1, -1] },
+              solo: { type: 'boolean' },
             },
           },
         },

@@ -10765,6 +10765,47 @@ async function run3DTest() {
             back
         );
       }
+      /* 同一面墙上挨着的三扇窗、一样的帘 = 一副；远处那扇、款式不同的、点了「单独挂」的各自一副（以前每扇一副，三联窗被切碎） */
+      {
+        const win = (n, x1, x2, style, rev) => ({
+          id: 'n' + n,
+          geom: { t: 'seg', x1: rev ? x2 : x1, y1: 0, x2: rev ? x1 : x2, y2: 0 },
+          pos: 0.5,
+          width: x2 - x1,
+          sill: 2,
+          head: 7,
+          style: 'fixed',
+          frame: '#17181b',
+          glass: 0.2,
+          src: 'user',
+          curtain: { style, color: '#c9b79c' },
+        });
+        DOC.windows = [
+          win('01', 28, 30, 'drape'),
+          win('02', 30.5, 32.5, 'drape', true),
+          win('03', 33, 35, 'drape'),
+          win('04', 39, 41, 'drape'),
+          win('05', 35.4, 37, 'roller'),
+        ];
+        geoChanged();
+        const spans = () =>
+          DOC.windows
+            .map((w) => curtainSpan(winSegOf(w), w))
+            .filter(Boolean)
+            .map((q) => Math.abs(q.s.x2 - q.s.x1).toFixed(1) + '×' + q.n);
+        const joined = spans().join();
+        wallEdit.sel = { kind: 'w', id: 'n02' };
+        document.querySelector('#wWinCurtainSolo').click();
+        const apart = spans().join();
+        document.querySelector('#wWinCurtainSolo').click();
+        const again = spans().join();
+        wallEdit.sel = null;
+        T(
+          'scene-curtain-shared',
+          joined === '7.0×3,2.0×1,1.6×1' && apart === '2.0×1,2.0×1,2.0×1,2.0×1,1.6×1' && again === joined,
+          '自动 ' + joined + ' · 中间那扇单独挂 ' + apart + ' · 再并回 ' + again
+        );
+      }
       DOC = keepDoc;
       state.items = keepItems;
       geoChanged();
