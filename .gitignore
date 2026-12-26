@@ -11,7 +11,7 @@ work/bench-profile/
 work/diag-profile/
 work/e2e/
 work/e2e-tmp/
-work/e2e-profile/
+work/e2e-profile*/
 work/storage-profile/
 !work/furniture_specs.json
 !work/furniture_models.json

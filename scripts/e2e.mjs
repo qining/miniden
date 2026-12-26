@@ -183,6 +183,17 @@ async function runEntry(entry) {
     } else if (m.method) {
       events.push(m);
       if (m.method === 'Page.javascriptDialogOpening') handleDialog(m.params);
+      // 页面自己没了（渲染进程崩 / 被系统杀）：当场说清楚，不然后面只看得到「等待超时」「Not attached」
+      if (/targetCrashed|Inspector\.detached/.test(m.method))
+        console.log(
+          `  CRASH ${m.method} ${JSON.stringify(m.params || {})} · Chrome 最后说：${chromeLog
+            .join('')
+            .split('\n')
+            .filter((l) => /ERROR|FATAL|memory|crash|GPU/i.test(l))
+            .slice(-4)
+            .join(' ¦ ')
+            .slice(0, 900)}`
+        );
     }
   };
 
@@ -241,6 +252,7 @@ async function runEntry(entry) {
   };
 
   await cdp('Page.enable');
+  await cdp('Inspector.enable');
   await cdp('Runtime.enable');
   await cdp('DOM.enable');
   const DL = join(OUT, 'downloads');
@@ -407,7 +419,9 @@ async function runEntry(entry) {
       await t.waitFor(
         `(()=>{try{return !!(window.MINIDEN_STORE && typeof state!=='undefined' && document.querySelector('#svg2d')
           && document.querySelectorAll('.catCard').length>0 && document.querySelector('#totals'));}catch(e){return false}})()`,
-        20000,
+        /* 软件 GL（CI / --ci）下大户型进 3D 主线程要占二十秒上下，紧接着刷新得等那批 GPU 活做完；机器满载时 20s 不够
+           （2026-12-26 实测：同一步有显卡时 0.15s，软件 GL 空载 0.5–1s、四路并行时超过 20s）。真卡死照样会红 */
+        CI ? 90000 : 20000,
         '页面就绪'
       );
       // 目录缩略图同步渲完（#ui 态之外靠 IO，这里等它渲出若干张再往下走）
