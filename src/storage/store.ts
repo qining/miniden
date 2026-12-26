@@ -523,7 +523,18 @@ export function createStore(o: StoreOptions): Store {
     return { ...st };
   }
 
-  async function flush(): Promise<StoreStats> {
+  /* flush() 的承诺 = 「到此刻为止交给它的都写完了（或失败了）」，包括前一次 flush 还在路上的那些。
+     以前第二次调用看到没有待写的就立刻返回：调用方拿着「写完了」去清兜底的键（底图偏移小键），真正的写入其实还没提交。
+     写入本身照样立刻开始（pagehide 等不起），只是返回前把在途的一起等完 */
+  let inflight: Promise<unknown> = Promise.resolve();
+  function flush(): Promise<StoreStats> {
+    const prev = inflight;
+    const run = flushPending();
+    const all = Promise.allSettled([prev, run]);
+    inflight = all;
+    return all.then(() => run);
+  }
+  async function flushPending(): Promise<StoreStats> {
     if (timer !== null) {
       const g = globalThis as Record<string, unknown>;
       if (typeof g.clearTimeout === 'function') (g.clearTimeout as unknown as (t: unknown) => void)(timer);
