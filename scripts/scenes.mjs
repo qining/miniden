@@ -132,6 +132,7 @@ const jpgAspect = (file) => {
   return 1.5;
 };
 /* 场景级 flipPhotos（样板房是镜像的）或单张 flip：照片在对照页里左右翻转；机位按翻转后的照片量 */
+/* near（ft）：效果图 / 长焦实拍的机位常在墙外面，用近裁面把挡在前面的那堵墙切掉 */
 const flipped = (s) => !!(s.flip ?? scene.flipPhotos);
 for (const s of scene.shots) {
   const name = s.photo.replace(/\.\w+$/, '');
@@ -143,7 +144,7 @@ for (const s of scene.shots) {
     document.body.classList.add('sceneShot');
     if(three.walk){ clearInterval(three.walk.iv); three.walk=null; }
     const vf=2*Math.atan(Math.tan(${s.hfov}*Math.PI/360)/${asp}*(r.height/h))*180/Math.PI;
-    three.cam.fov=vf; three.cam.near=0.05; three.cam.updateProjectionMatrix();
+    three.cam.fov=vf; three.cam.near=${s.near || 0.05}; three.cam.updateProjectionMatrix();
     three.cam.position.set(${s.x}, curElev()+${s.eye}, ${s.y});
     const t=${s.dir}*Math.PI/180; three.fpYaw=Math.atan2(Math.sin(t), -Math.cos(t)); three.fpPitch=${s.pitch}*Math.PI/180; fpAim();
     if(three.interact) three.interact(); if(typeof requestRender==='function') requestRender();
