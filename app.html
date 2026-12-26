@@ -71,6 +71,7 @@
   #modeSeg button.on::after{content:''; position:absolute; left:10px; right:10px; bottom:-1px; height:2px; border-radius:2px; background:var(--accent);}
   #modeSeg:has(#btnWallEdit.on) #modeFurn.on::after, #modeSeg:has(#modeDeco.on) #modeFurn.on::after{display:none;}
   #topbar .btn{height:32px;}
+  #pgAlign{display:flex; flex-wrap:wrap; gap:4px;} #pgAlign .btn{width:28px; height:26px; padding:0; display:inline-flex; align-items:center; justify-content:center;} #pgAlign .btn:disabled{opacity:.35; cursor:default;}
   #modeSeg #btnWallEdit{height:auto; border:none; background:none; padding:0 12px; font-size:var(--fs-3); font-weight:600; color:var(--muted);}
   #modeSeg #btnWallEdit:hover, #modeSeg #btnWallEdit.on{color:var(--text);}
   #saveState{display:inline-flex; align-items:center; gap:6px; font-size:12px;}
@@ -1398,6 +1399,7 @@
     <div class="muted" id="pInfo">点击左侧目录添加家具；点击画布中的家具进行编辑。所有尺寸均为真实比例。Shift+点 / Shift+拖空白处 = 多选。</div>
     <div id="pGroup" style="display:none; flex-direction:column; gap:8px;">
       <div class="muted" id="pGroupInfo" style="font-size:12px"></div>
+      <div class="field" id="pgAlignRow"><label title="按转过之后的真实外框算，一次点击一步撤销">对齐</label><span id="pgAlign" role="group" aria-label="对齐与分布"><button type="button" class="btn" data-al="l" title="左对齐：每件的左边对齐到最左的那条边" aria-label="左对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 1.5L2 14.5"/><rect x="4" y="3" width="9" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="4" y="9.5" width="5.5" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="cx" title="水平居中：每件的中线对齐到这一组外框的竖直中线" aria-label="水平居中"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.5L8 14.5"/><rect x="3" y="3" width="10" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="5" y="9.5" width="6" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="r" title="右对齐：每件的右边对齐到最右的那条边" aria-label="右对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M14 1.5L14 14.5"/><rect x="3" y="3" width="9" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="6.5" y="9.5" width="5.5" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="t" title="上对齐：每件的上边对齐到最上的那条边" aria-label="上对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 2L14.5 2"/><rect x="3" y="4" width="3.5" height="9" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="4" width="3.5" height="5.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="cy" title="垂直居中：每件的中线对齐到这一组外框的水平中线" aria-label="垂直居中"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8L14.5 8"/><rect x="3" y="3" width="3.5" height="10" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="5" width="3.5" height="6" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="b" title="下对齐：每件的下边对齐到最下的那条边" aria-label="下对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 14L14.5 14"/><rect x="3" y="3" width="3.5" height="9" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="6.5" width="3.5" height="5.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="dx" title="水平等距：最左、最右两件不动，中间的挪到左右间隙相等（需要 3 件以上）" aria-label="水平等距"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 2L1.5 14"/><path d="M14.5 2L14.5 14"/><rect x="6" y="4" width="4" height="8" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="dy" title="垂直等距：最上、最下两件不动，中间的挪到上下间隙相等（需要 3 件以上）" aria-label="垂直等距"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 1.5L14 1.5"/><path d="M2 14.5L14 14.5"/><rect x="4" y="6" width="8" height="4" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button></span></div>
       <div class="field" id="pgStRow"><label title="要买的才进合计；已有的不计价；候选单独算「如果都买」">整组设为</label><span class="seg sm" id="pgSt"><button type="button" data-st="buy">要买</button><button type="button" data-st="own">已有</button><button type="button" data-st="maybe">候选</button></span></div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn" id="pgRot90">整组 +90°</button>
@@ -7101,6 +7103,32 @@ function groupRotate(items, deg, fine){
     const dx=it.x-cx, dy=it.y-cy;
     it.x=FT4(cx+dx*c-dy*s); it.y=FT4(cy+dx*s+dy*c); it.rot=rotOf(it);
   }
+}
+/* 一件转过之后占的横平竖直的外框（ft）。圆的件（obbCorners 为了少误报把它缩到 0.72）按整圆算 */
+function itemBox(it){
+  const sp=itemSpec(it)||ghostDims(), w=cm2ft(sp.w), d=cm2ft(sp.d), r=(it.rot||0)*Math.PI/180, c=Math.abs(Math.cos(r)), s=Math.abs(Math.sin(r));
+  const round=sp.w===sp.d && (isLight(sp) || ['tableRound','sideTable','lamp','tableLamp','officeChair','stool','ballPit','trampoline','plant'].includes(sp.kind));
+  const hw=round ? w/2 : (w*c+d*s)/2, hh=round ? w/2 : (w*s+d*c)/2;
+  return {x0:it.x-hw, x1:it.x+hw, y0:it.y-hh, y1:it.y+hh};
+}
+/* 对齐（l / cx / r / t / cy / b）与等距分布（dx / dy：头尾两件不动、间隙相等，不是中心相等）。一步撤销；立在桌上的台灯跟着桌子走（同拖动）。返回挪了几件 */
+function alignItems(items, how){
+  const dist=how[0]==='d', ax=(how==='dx'||how==='l'||how==='r'||how==='cx') ? 'x' : 'y', lo=ax+'0', hi=ax+'1';
+  if(items.length<(dist ? 3 : 2)) return 0;
+  if(photoFrozen('改家具')) return 0;
+  const bs=items.map(it=>({it, b:itemBox(it)})), a=Math.min(...bs.map(q=>q.b[lo])), z=Math.max(...bs.map(q=>q.b[hi])), mv=[];
+  if(dist){
+    bs.sort((p,q)=>(p.b[lo]+p.b[hi])-(q.b[lo]+q.b[hi]));
+    const first=bs[0], last=bs[bs.length-1], mid=bs.slice(1,-1), span=last.b[lo]-first.b[hi], gap=(span-mid.reduce((s,q)=>s+q.b[hi]-q.b[lo], 0))/(bs.length-1);
+    let at=first.b[hi]+gap; for(const q of mid){ mv.push([q.it, at-q.b[lo]]); at+=q.b[hi]-q.b[lo]+gap; }
+  } else for(const q of bs) mv.push([q.it, (how==='l'||how==='t') ? a-q.b[lo] : (how==='r'||how==='b') ? z-q.b[hi] : (a+z)/2-(q.b[lo]+q.b[hi])/2]);
+  const go=mv.filter(m=>Math.abs(m[1])>1e-3);
+  if(!go.length){ toast(dist ? '间隙已经相等了' : '已经对齐了'); return 0; }
+  pushUndo('align:'+how+':'+items.map(i=>i.uid).join(','), true);
+  const sel=new Set(items);
+  for(const [it, d] of go){ const ride=riders(it).filter(o=>!sel.has(o.it)); it[ax]=FT4(it[ax]+d); for(const o of ride) o.it[ax]=FT4(o.it[ax]+d); }
+  drawFurniture(); if(three && is3D()) sync3D(); save();
+  return go.length;
 }
 /* 整组复制：偏移 1.5ft，复制出来的那一组成为选择集（主选 = 主选的那件的副本）；自定义件的 custom 也要拷一份（不共用一个对象） */
 function groupDuplicate(items){
@@ -27394,6 +27422,7 @@ function updateProps(){
     if(own) notes.push(own+' 件已有不计价'); if(maybe) notes.push(maybe+' 件候选不计入');
     $('#pGroupInfo').textContent = '这一组合计'+(approx ? ' ≈' : '约 ')+fmtMoney(sum)+(notes.length?'（'+notes.join('、')+'）':'')+
       ' · 拖其中任意一件 = 整组移动 · R / Shift+R 整组转 15° · 方向键整组平移 · D 复制 · Delete 全删 · Shift+点 加 / 减 · Esc 全不选';
+    for(const b of $('#pgAlign').querySelectorAll('button')) b.disabled = b.dataset.al[0]==='d' && gIds.length<3;
     /* S28-11：整组设状态（三段里亮的那一段 = 整组都是这个状态）；S28-13：整组换成同一款 */
     $('#pgStRow').style.display = stSet.size ? '' : 'none';
     $('#pgSt').querySelectorAll('button').forEach(b=>b.classList.toggle('on', stSet.size===1 && stSet.has(b.dataset.st)));
@@ -27548,6 +27577,7 @@ $('#pgDup').onclick=()=>{ $('#pgDup').blur(); if(photoFrozen('复制家具')) re
   pushUndo('gdup:'+items.map(i=>i.uid).join(','), true); groupDuplicate(items); drawFurniture(); save(); };
 $('#pgDel').onclick=()=>{ $('#pgDel').blur(); if(photoFrozen('删家具')) return; const items=selItems(); if(items.length<2) return;
   pushUndo('gdel:'+items.map(i=>i.uid).join(','), true); groupDelete(items); drawFurniture(); save(); };
+$('#pgAlign').addEventListener('click', e=>{ const b=e.target.closest && e.target.closest('button[data-al]'); if(!b) return; b.blur(); alignItems(selItems(), b.dataset.al); });
 $('#pgNone').onclick=()=>{ $('#pgNone').blur(); selOnly(null); drawFurniture(); };
 $('#pDel').onclick=()=>{ if(photoFrozen('删家具')) return; pushUndo('del:'+selected, true); state.items=state.items.filter(i=>i.uid!==selected); selected=null; drawFurniture(); save(); };
 

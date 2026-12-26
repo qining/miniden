@@ -37333,7 +37333,9 @@ async function runPBTest() {
         if (!itemSpec(state.items[0])) state.items[0].ref = catalogAll().find((c) => c.kind === 'sofa').id;
         const sh = sheetSvgFor(DOC.level).svg,
           pl = [...sh.querySelectorAll('.lblPlate')];
-        const nextIsLabel = pl.every((p) => p.nextElementSibling && p.nextElementSibling.classList.contains('roomlabel'));
+        const nextIsLabel = pl.every(
+          (p) => p.nextElementSibling && p.nextElementSibling.classList.contains('roomlabel')
+        );
         T(
           's30p-sheet-label-plate',
           pl.length === s0 + 1 && nextIsLabel && +pl[0].getAttribute('width') > 0,
@@ -37344,6 +37346,102 @@ async function runPBTest() {
       }
       back();
       sheetRestore(lay0[0], new Set(lay0[1]));
+      /* 1 对齐 / 等距：按转过之后的外框；一步撤销；真按钮 */
+      try {
+        const P = (id) => catalogAll().find((c) => c.id === id) || catalogAll().find((c) => c.kind === 'sofa');
+        const sofa = P('kivik-3').id,
+          small = catalogAll().find((c) => c.kind === 'nightstand').id;
+        state.items = [
+          { uid: 9101, ref: sofa, x: 6, y: 5, rot: 0 },
+          { uid: 9102, ref: small, x: 9, y: 9, rot: 30 },
+          { uid: 9103, ref: sofa, x: 14, y: 12, rot: 90 },
+          { uid: 9104, ref: small, x: 24, y: 15, rot: 0 },
+        ];
+        selSetMany([9101, 9102, 9103, 9104], 9101);
+        drawFurniture();
+        const corners = (it) => {
+          const sp = itemSpec(it),
+            r = (it.rot * Math.PI) / 180,
+            w = sp.w / 60.96,
+            d = sp.d / 60.96;
+          const c = [
+            [-w, -d],
+            [w, -d],
+            [w, d],
+            [-w, d],
+          ].map((p) => [
+            it.x + p[0] * Math.cos(r) - p[1] * Math.sin(r),
+            it.y + p[0] * Math.sin(r) + p[1] * Math.cos(r),
+          ]);
+          return [0, 1].map((k) => [Math.min(...c.map((p) => p[k])), Math.max(...c.map((p) => p[k]))]);
+        };
+        const snap = () => JSON.stringify(state.items),
+          press = (k) => document.querySelector('#pgAlign button[data-al="' + k + '"]').click(),
+          spread = (v) => Math.max(...v) - Math.min(...v);
+        const start = snap(),
+          out = [];
+        const want = {
+          l: (b) => b[0][0],
+          cx: (b) => (b[0][0] + b[0][1]) / 2,
+          r: (b) => b[0][1],
+          t: (b) => b[1][0],
+          cy: (b) => (b[1][0] + b[1][1]) / 2,
+          b: (b) => b[1][1],
+        };
+        const ends = state.items.map(corners);
+        let good = true;
+        for (const k of Object.keys(want)) {
+          const n0 = undoRing.length;
+          press(k);
+          const s = spread(state.items.map((i) => want[k](corners(i)))),
+            line = want[k](corners(state.items[0])),
+            edge = { l: Math.min(...ends.map((e) => e[0][0])), b: Math.max(...ends.map((e) => e[1][1])) }[k];
+          const step = undoRing.length - n0;
+          undoStep();
+          if (!(s < 2e-3) || step !== 1 || snap() !== start || (edge != null && Math.abs(edge - line) > 2e-3))
+            good = false;
+          out.push(k + ' 差 ' + s.toFixed(4) + ' 步 ' + step);
+          selSetMany([9101, 9102, 9103, 9104], 9101);
+        }
+        T('s30p-align-six', good, out.join(' · '));
+        const dd = [];
+        good = true;
+        for (const [k, a] of [
+          ['dx', 0],
+          ['dy', 1],
+        ]) {
+          press(k);
+          const b = state.items.map((i) => corners(i)[a]).sort((p, q) => p[0] + p[1] - q[0] - q[1]),
+            gaps = b.slice(1).map((q, i) => q[0] - b[i][1]),
+            c = b.map((q) => (q[0] + q[1]) / 2),
+            cg = c.slice(1).map((q, i) => q - c[i]);
+          if (!(spread(gaps) < 3e-3) || !(spread(cg) > 0.1)) good = false;
+          dd.push(
+            k +
+              ' 间隙 ' +
+              gaps.map((g) => g.toFixed(3)).join('/') +
+              '（中心距 ' +
+              cg.map((g) => g.toFixed(2)).join('/') +
+              '）'
+          );
+          undoStep();
+          if (snap() !== start) good = false;
+          selSetMany([9101, 9102, 9103, 9104], 9101);
+        }
+        selSetMany([9101, 9102], 9101);
+        drawFurniture();
+        const dis = [...document.querySelectorAll('#pgAlign button')]
+          .filter((b) => b.disabled)
+          .map((b) => b.dataset.al);
+        T('s30p-distribute-gaps', good && dis.join() === 'dx,dy', dd.join(' · ') + ' · 两件时灰掉 ' + dis.join());
+        press('l');
+        const n1 = undoRing.length;
+        press('l');
+        T('s30p-align-noop', undoRing.length === n1, '已经对齐再按不占撤销步 ' + (undoRing.length - n1));
+      } catch (e) {
+        T('s30p-align-six', false, 'EXC ' + e.message);
+      }
+      back();
       /* s30p-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
