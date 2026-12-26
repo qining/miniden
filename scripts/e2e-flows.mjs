@@ -7303,6 +7303,100 @@ export const FLOWS = [
     },
   },
   {
+    name: 'slant-partition',
+    title:
+      '斜外墙 + 隔墙（真实键鼠）：空白户型真鼠标画 16×12 ft 一圈和一道横隔墙 → 真拖右上圆点把右墙拉斜 → 真拖隔墙往下 / 往上：端头沿斜墙滑，两间面积都对、加起来 = 整层；真 ⌘Z 逐字节回去、真刷新还对',
+    run: async (t) => {
+      await t.step('空白户型：真鼠标画一圈 16×12 ft，再画一道横隔墙');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '切到空白户型');
+      await t.eval(`(()=>{ state.unit='cm'; })()`);
+      const cv = await t.eval(
+        `(()=>{const P=floorPts();let x1=1e9,y1=1e9;for(const q of P){x1=Math.min(x1,q[0]);y1=Math.min(y1,q[1]);}return {x1,y1};})()`
+      );
+      const X = cv.x1 + 2,
+        Y = cv.y1 + 2;
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '进入编辑');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      const chain = async (pts, n) => {
+        for (const [a, b] of pts) await t.click(await t.planPoint(X + a, Y + b));
+        if (pts.length === 2) await t.key('Enter', 'Enter', 13);
+        await t.waitFor(`wallEdit.drawPts.length===0 && effWalls().length===${n}`, 6000, n + ' 段墙');
+      };
+      await chain(
+        [
+          [0, 0],
+          [16, 0],
+          [16, 12],
+          [0, 12],
+          [0, 0],
+        ],
+        4
+      );
+      await chain(
+        [
+          [0, 6],
+          [16, 6],
+        ],
+        5
+      );
+      await t.click('#wtoolSeg button[data-t="select"]');
+      const st = `(()=>{const K=0.092903, A=wnetSegs(), p=effWalls()[4], w=effWalls()[1], f=(p.y1-w.y1)/(w.y2-w.y1);
+        return {rooms:effRooms().map(r=>+(roomArea(r)*K).toFixed(2)).sort((a,b)=>a-b), regs:roomRegionsAll().map(q=>+(q.area*K).toFixed(2)).sort((a,b)=>a-b),
+          y:+(p.y1-${Y}).toFixed(2), gap:Math.abs(Math.max(p.x1,p.x2)-(w.x1+(w.x2-w.x1)*f))*30.48, u:undoRing.length, g:JSON.stringify([DOC.walls,DOC.rooms])};})()`;
+
+      await t.step('选中右墙，真拖右上圆点往左 3 ft = 右墙变斜');
+      await t.click(await t.planPoint(X + 16, Y + 3));
+      await t.waitFor(`!!document.querySelector('.wEnd')`, 4000, '端点圆点');
+      await t.drag(await t.planPoint(X + 16, Y), await t.planPoint(X + 13, Y), { steps: 8 });
+      const a = await t.eval(st);
+      const total = a.rooms.reduce((p, q) => p + q, 0);
+      const same = (q) =>
+        q.rooms.length === 2 && q.regs.length === 2 && q.rooms.every((v, i) => Math.abs(v - q.regs[i]) < 0.03);
+      t.assert(
+        'slant-setup',
+        same(a) && a.gap < 1,
+        `两间 ${a.rooms.join(' + ')} m² · 隔墙端头离斜墙 ${a.gap.toFixed(1)} cm`
+      );
+      const out = [];
+      for (const d of [2, 3, -2, -3]) {
+        await t.step(`真拖隔墙墙身 ${d > 0 ? '往下' : '往上'} ${Math.abs(d)} ft，再真 ⌘Z`);
+        await t.drag(await t.planPoint(X + 4, Y + 6), await t.planPoint(X + 4, Y + 6 + d), { steps: 10 });
+        const b = await t.eval(st);
+        if (d === 3) await t.shot('slant-partition-down3');
+        await t.key('z', 'KeyZ', 90, 4);
+        const c = await t.eval(st);
+        out.push([
+          d,
+          b.y,
+          b.rooms.join('+'),
+          b.gap,
+          same(b),
+          Math.abs(b.rooms[0] + b.rooms[1] - total) < 0.15,
+          c.g === a.g,
+        ]);
+      }
+      t.assert(
+        'slant-partition-slides-both-ways',
+        out.every((o) => Math.abs(o[1] - 6 - o[0]) < 0.05 && o[3] < 1 && o[4] && o[5] && o[6]),
+        out.map((o) => `${o[0]} ft → ${o[2]} m²（端头差 ${o[3].toFixed(1)} cm，撤销一致=${o[6]}）`).join(' · ')
+      );
+
+      await t.step('再往下拖 2 ft，真刷新：两间还在、面积还对');
+      await t.drag(await t.planPoint(X + 4, Y + 6), await t.planPoint(X + 4, Y + 8), { steps: 10 });
+      const e = await t.eval(st);
+      await t.reload();
+      const f = await t.evalRetry(st, 15000, '刷新后的户型');
+      t.assert(
+        'slant-partition-survives-reload',
+        same(e) && f.g === e.g && same(f),
+        `刷新前 ${e.rooms.join(' + ')} · 刷新后 ${f.rooms.join(' + ')} m²`
+      );
+    },
+  },
+  {
     name: 's28g-rooms-auto',
     title:
       'S28g · S29-11 墙围合即成房间 + S28-33 键入长度（真实键鼠）：空白户型真鼠标点 16×12 ft 四个角再点回起点 = 收口 → 自动成「房间 1」且面积 = 净宽 × 净深 → 两点 + 真回车画一道隔墙 → 「房间 1 / 房间 2」、applyScheme(nordic).rooms=2 → 真 ⌘Z 一步墙和房间一起消失、真 ⌘⇧Z 回来 → 画墙时真打 4 0 0 回车 = 沿光标方向落下 400cm；真按 3 不切视图、真 Esc 只清数字；画房间的对角真双击不留起点',
