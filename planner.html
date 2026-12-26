@@ -10020,9 +10020,13 @@ function migrateFaces(r, newPoly, maxOff, segs0){
       return {e, c, par:Math.abs(e.u[0]*fu[1]-e.u[1]*fu[0])<=0.02, line:Math.abs((ex-f.a[0])*fu[1]-(ey-f.a[1])*fu[0])<=0.15, shown:along>-0.02 && along<1.02, on:on>-0.02 && on<1.02,
         off:Math.abs((e.a[0]-f.a[0])*fu[1]-(e.a[1]-f.a[1])*fu[0]), ov:Math.min(fl, Math.max(t1,t2))-Math.max(0, Math.min(t1,t2))}; });
     const s1=C.filter(z=>z.par && z.line && z.shown), s2=C.filter(z=>z.par && z.line && z.on);
+    /* 命中的边加起来还不到原来那一面的三成：墙拉斜时拐角处会留一截几厘米、仍和旧墙平行共线的小台阶，只认它的话颜色就落在墙脚一小截上、
+       真正的墙变回白的 —— 同一面墙的其他新边一起算上（第 4 轮 R4-02 / ADV4-02） */
+    const hit=s1.length ? s1 : s2.slice(0,1), thin=hit.length && hit.reduce((q,z)=>q+z.e.L, 0)<0.3*fl;
     if(s1.length) for(const z of s1) put(f, z.e, 0, -all.indexOf(f));   /* 同一条边上有两面：faceOf 取排在前面的 */
     else if(s2.length) put(f, s2[0].e, 1, s2[0].ov);
-    else { const was=segs0 ? edgeWalls(f.a, f.b, segs0) : [], s4=was.length ? C.filter(z=>edgeWalls(z.e.a, z.e.b, segs1).some(k=>was.includes(k))) : [];
+    if(!hit.length || thin){ const was=segs0 ? edgeWalls(f.a, f.b, segs0) : [], s4=was.length ? C.filter(z=>!hit.includes(z) && edgeWalls(z.e.a, z.e.b, segs1).some(k=>was.includes(k))) : [];
+      if(thin){ for(const z of s4) put(f, z.e, 2, z.ov); continue; }
       if(s4.length){ for(const z of s4) put(f, z.e, 2, z.ov); continue; }
       const s3=C.filter(z=>z.c>=0.98 && z.off<=maxOff && z.ov>0.1).sort((a,b)=>(b.ov-b.off*0.5)-(a.ov-a.off*0.5))[0]; if(s3) put(f, s3.e, 3, s3.ov-s3.off*0.5); }
   }
