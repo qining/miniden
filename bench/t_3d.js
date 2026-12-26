@@ -2860,6 +2860,397 @@ async function run3DTest() {
         'cab ' + (vByColor(CAB) - v0) + ' top ' + (vByColor(TOP) - t0) + ' steel ' + (vByColor(STEEL) - s0)
       );
     }
+    /* ===== 场景对照（五套实拍 × 同机位）：天花与整屋亮度、接触阴影、室内金属、床品、浴缸内腔、台盆柜 =====
+       都量出图的像素 / 射线第一眼碰到什么，不量实现里的参数 */
+    {
+      const keepI = state.items.slice(),
+        keepF = DOC.fixtures.slice(),
+        cm0 = state.view,
+        nt0 = three.night,
+        on0 = three.lightsOn,
+        pos0 = three.cam.position.clone(),
+        fov0 = three.cam.fov,
+        near0 = three.cam.near;
+      const V = (x, y, z) => new THREE.Vector3(x, y, z);
+      /* 从 from 看向 to 画一帧，读画面中心 7×7 的平均色（sRGB 0–255） */
+      const look = (from, to) => {
+        const R = three.renderer,
+          c = three.cam;
+        c.position.copy(from);
+        c.up.set(0, 1, Math.abs(to.y - from.y) > 0.95 * from.distanceTo(to) ? 1 : 0).normalize();
+        c.lookAt(to);
+        c.fov = 40;
+        c.near = 0.05;
+        c.updateProjectionMatrix();
+        updateLightPool(true);
+        three.sun.intensity = 0; // 只量填充光与遮蔽：太阳斑落在哪儿跟户型走
+        if (typeof aoSync === 'function') aoSync();
+        three.scene.updateMatrixWorld(true);
+        R.setRenderTarget(null);
+        R.render(three.scene, c);
+        c.up.set(0, 1, 0);
+        const gl = R.getContext(),
+          px = new Uint8Array(7 * 7 * 4);
+        gl.readPixels(
+          (gl.drawingBufferWidth >> 1) - 3,
+          (gl.drawingBufferHeight >> 1) - 3,
+          7,
+          7,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          px
+        );
+        const s = [0, 0, 0];
+        for (let i = 0; i < 49; i++) for (let k = 0; k < 3; k++) s[k] += px[i * 4 + k] / 49;
+        return s;
+      };
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      const f1 = (v) => v.map((x) => +x.toFixed(0));
+      const lv = (LABELS || []).find((l) => /客厅/.test(l.label || l.t || l.n || '')) || (LABELS || [])[0];
+      const ctr = lv && lv.p ? [lv.p[0], lv.p[1]] : floorCentroid();
+      const E0 = curElev();
+      const down = (root, x, z, y0) => {
+        const h = new THREE.Raycaster(V(x, y0 == null ? 9 : y0, z), V(0, -1, 0)).intersectObject(root, true)[0];
+        return h ? h.point.y : 0;
+      };
+      try {
+        /* 1 · 天花与整屋亮度：把灯全关掉（= 光源池够不着的远处），天花近白、墙比天花暗一档、互相垂直的墙有层次 */
+        state.items = [];
+        DOC.fixtures = [];
+        geoChanged();
+        three.night = false;
+        three.lightsOn = false;
+        setView('fp');
+        await wait(200);
+        buildStatic3D();
+        sync3D();
+        applyLightMode();
+        const eye = V(ctr[0], E0 + 5, ctr[1]);
+        const ceil = look(eye, V(ctr[0], E0 + CEIL_H, ctr[1] + 0.01));
+        /* 墙用自己摆的两块墙漆板量（户型里哪面墙朝哪边不一定） */
+        const wm = new THREE.MeshPhysicalMaterial({
+          color: 0xd8d5d0,
+          roughness: 1,
+          specularIntensity: 0.05,
+          envMapIntensity: 0.1,
+        });
+        const plate = (ry) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.02), wm);
+          m.position.copy(eye);
+          m.rotation.y = ry;
+          three.scene.add(m);
+          return m;
+        };
+        const p1 = plate(0),
+          wz = look(V(eye.x, eye.y, eye.z - 1), eye);
+        three.scene.remove(p1);
+        const p2 = plate(Math.PI / 2),
+          wx = look(V(eye.x - 1, eye.y, eye.z), eye);
+        three.scene.remove(p2);
+        T(
+          'scene-ceiling-near-white-away-from-lamps',
+          lum(ceil) >= 208 && Math.abs(ceil[0] - ceil[2]) <= 8,
+          '灯全关时天花 ' + JSON.stringify(f1(ceil)) + '（要 ≥ 208、不偏色；以前 180 上下）'
+        );
+        T(
+          'scene-walls-layered-below-ceiling',
+          lum(wz) >= 180 &&
+            lum(wx) >= 180 &&
+            lum(ceil) - Math.max(lum(wz), lum(wx)) >= 6 &&
+            Math.abs(lum(wz) - lum(wx)) >= 5,
+          '天花 ' + lum(ceil).toFixed(0) + ' · 朝 z 的墙 ' + lum(wz).toFixed(0) + ' · 朝 x 的墙 ' + lum(wx).toFixed(0)
+        );
+
+        /* 3 · 金属：室内反射屋里（中性），俯瞰仍是窗外全景 */
+        const steel = new THREE.Mesh(
+          new THREE.BoxGeometry(1.5, 1.5, 0.02),
+          new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.38, metalness: 1 })
+        );
+        steel.position.copy(eye);
+        three.scene.add(steel);
+        const tint = [
+          [0, 0, 1],
+          [0, 0, -1],
+          [1, 0, 0],
+          [-1, 0, 0],
+        ].map((d) => {
+          steel.rotation.y = Math.atan2(d[0], d[2]);
+          return look(V(eye.x + d[0], eye.y, eye.z + d[2]), eye);
+        });
+        three.scene.remove(steel);
+        T(
+          'scene-metal-neutral-indoors',
+          tint.every((c) => c[2] - c[0] <= 12 && lum(c) > 90),
+          '不锈钢板朝四个方向的颜色 ' + tint.map((c) => JSON.stringify(f1(c))).join(' ') + '（蓝 − 红 ≤ 12）'
+        );
+
+        /* 2 · 接触阴影：同一块地面，柜子贴着的地方比 3 ft 外暗；俯瞰不画、不进光追、不挡点选 */
+        state.items = [{ uid: 1, ref: 'storklinta4', x: ctr[0], y: ctr[1], rot: 0 }];
+        sync3D();
+        const sp = itemSpec(state.items[0]),
+          hd = cm2ft(sp.d) / 2;
+        const flo = (dz) => lum(look(V(ctr[0], E0 + 4, ctr[1] + hd + dz + 0.01), V(ctr[0], E0, ctr[1] + hd + dz)));
+        const nearL = flo(0.12),
+          farL = flo(3);
+        const aoOf = () => {
+          const l = [];
+          three.scene.traverse((o) => {
+            if (o.isMesh && o.userData.ao) l.push(o);
+          });
+          return l;
+        };
+        const ao = aoOf(),
+          sh = (o) => {
+            for (let q = o; q; q = q.parent) if (!q.visible) return false;
+            return true;
+          };
+        const inFp = ao.filter(sh).length,
+          safe = ao.every((o) => o.userData.ptSkip && !o.castShadow);
+        const hits = new THREE.Raycaster(V(ctr[0], E0 + 4, ctr[1] + hd + 0.12), V(0, -1, 0)).intersectObjects(
+          ao,
+          false
+        ).length;
+        /* 挪开：影子跟着走，原来的地方恢复 */
+        state.items[0].x += 6;
+        sync3D();
+        const nearO = flo(0.12),
+          farO = flo(3); // 同一处地面、柜子不在：木纹深浅不算数
+        state.items[0].x -= 6;
+        sync3D();
+        T(
+          'scene-contact-shadow-under-furniture',
+          nearL < nearO * 0.88 && nearL > nearO * 0.4 && Math.abs(farL - farO) < 3,
+          sp.name +
+            '：贴着柜脚的地面 ' +
+            nearO.toFixed(0) +
+            ' → ' +
+            nearL.toFixed(0) +
+            ' · 3 ft 外 ' +
+            farO.toFixed(0) +
+            ' → ' +
+            farL.toFixed(0)
+        );
+        setView('doll');
+        await wait(150);
+        const inDoll = aoOf().filter(sh).length;
+        T(
+          'scene-contact-shadow-indoors-only',
+          ao.length > 0 && inFp > 0 && inDoll === 0 && safe && hits === 0,
+          '软影片：室内 ' + inFp + ' 片 · 俯瞰 ' + inDoll + ' 片 · 不进光追 / 不投影 ' + safe + ' · 点选碰到 ' + hits
+        );
+
+        /* 墙上的软影片在窗两侧的接缝不能断（窗台墙 / 过梁与整墙厚薄不同，断了就是一道竖亮条）：贴着天花下 0.15 ft 横着扫过接缝 */
+        {
+          setView('fp');
+          state.items = [];
+          sync3D();
+          if (typeof aoSync === 'function') aoSync();
+          const wall = aoOf().filter((o) => o.userData.aoKind === 'wall');
+          three.scene.updateMatrixWorld(true);
+          let n = 0;
+          const miss = [];
+          for (const s of effWalls()) {
+            const w = s.t === 'g' ? entById(s._id) : null;
+            if (!w || w.fullHeight) continue;
+            const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1),
+              u = [(s.x2 - s.x1) / L, (s.y2 - s.y1) / L];
+            for (const at of [0, L]) {
+              const gap = [1, -1].map((k) => {
+                let m = 0;
+                for (let t = -0.3; t <= 0.3; t += 0.03) {
+                  const x = s.x1 + u[0] * (at + t),
+                    z = s.y1 + u[1] * (at + t),
+                    nx = -u[1] * k,
+                    nz = u[0] * k,
+                    hit = [];
+                  const rc = new THREE.Raycaster(
+                    V(x + nx * 0.6, E0 + CEIL_H - 0.15, z + nz * 0.6),
+                    V(-nx, 0, -nz),
+                    0,
+                    0.59
+                  );
+                  for (const o of wall) THREE.Mesh.prototype.raycast.call(o, rc, hit);
+                  const solid = rc.intersectObject(three.staticGroup, true).find((h) => !h.object.material.transparent);
+                  // 影片在、但被更厚的窗台墙盖住也算断：第一眼碰到的要是它
+                  if (!hit.length || (solid && solid.distance < Math.min(...hit.map((h) => h.distance)) - 1e-4)) m++;
+                }
+                return m;
+              });
+              n++;
+              if (Math.min(...gap) > 1) miss.push(s._id + ':' + gap.join('/'));
+            }
+          }
+          T(
+            'scene-wall-shade-unbroken-at-windows',
+            wall.length > 0 && n > 0 && miss.length === 0,
+            n + ' 处窗边接缝' + (miss.length ? '，断开：' + miss.slice(0, 4).join(' ') : '，软影都连着')
+          );
+        }
+
+        /* 4 · 床品：带床垫的成人床有枕头（床头那头鼓起来）和垂边的被子，占地一分不多；光床架照旧 */
+        const bedOf = (id) => {
+          const s = catalogAll().find((x) => x.id === id),
+            g = furn3D({ uid: 1, ref: id, x: 0, y: 0, rot: 0 }, s);
+          g.updateMatrixWorld(true);
+          const b = new THREE.Box3().setFromObject(g),
+            w = cm2ft(s.w),
+            d = cm2ft(s.d);
+          const mid = down(g, 0.3, d * 0.2);
+          let pil = 0;
+          for (let z = -d / 2 + 0.55; z < -d / 2 + 1.7; z += 0.08)
+            for (const x of [-0.22, 0.22]) pil = Math.max(pil, Math.min(down(g, w * x, z), 9));
+          return {
+            id,
+            s,
+            mid,
+            pil,
+            w: b.max.x - b.min.x,
+            d: b.max.z - b.min.z,
+            h: b.max.y - b.min.y,
+            tri: triCount(g),
+            side: down(g, w / 2 - 0.12, d * 0.2),
+          };
+        };
+        const TOPS = {
+          malm_qm: 48,
+          malm_km: 48,
+          gullaberg_qm: 36,
+          songesand_qm: 36,
+          idanas_qm: 66,
+          'bed-metal-q': 44,
+          'bed-metal-f': 44,
+        };
+        const badB = [];
+        for (const [id, top] of Object.entries(TOPS)) {
+          const b = bedOf(id),
+            frame = /m$/.test(id) ? bedOf(id.replace(/m$/, '')) : null;
+          const okFoot = frame
+            ? b.w <= frame.w + 0.003 && b.d <= frame.d + 0.003 && b.h <= frame.h + 0.003
+            : b.w <= cm2ft(b.s.w) + 0.01 && b.d <= cm2ft(b.s.d) + 0.01 && b.h <= cm2ft(b.s.h) + 0.01;
+          const okDuv = b.mid - cm2ft(top) > 0.08 && b.mid - cm2ft(top) < 0.4,
+            okPil = b.pil - b.mid > 0.15;
+          const okTri = !frame || b.tri - frame.tri < 4500;
+          if (!(okFoot && okDuv && okPil && okTri))
+            badB.push(
+              id +
+                ' 被子 +' +
+                (b.mid - cm2ft(top)).toFixed(2) +
+                ' 枕头 +' +
+                (b.pil - b.mid).toFixed(2) +
+                ' 占地 ' +
+                okFoot +
+                ' 三角形 ' +
+                b.tri
+            );
+        }
+        T(
+          'scene-beds-have-bedding',
+          badB.length === 0,
+          badB.length ? badB.join('；') : Object.keys(TOPS).length + ' 张床都有枕头 + 被子，不超出占地'
+        );
+        const bare = ['malm_q', 'gullaberg_q', 'songesand_q', 'idanas_q']
+          .map((id) => bedOf(id))
+          .filter((b) => b.mid > cm2ft(48));
+        T(
+          'scene-bare-frames-stay-bare',
+          bare.length === 0,
+          bare.length ? '有床品：' + bare.map((b) => b.id).join() : '光床架 4 款照旧没有床垫 / 床品'
+        );
+
+        /* 5 · 浴缸：从正上方看进去是空的；6 · 台盆柜：按宽度分门 / 抽屉、龙头是弯嘴、台下盆有深度 */
+        state.items = [];
+        const put = (o) => {
+          DOC.fixtures = [Object.assign({ id: 'fxScene', rot: 0 }, o)];
+          geoChanged();
+          buildStatic3D();
+          three.scene.updateMatrixWorld(true);
+        };
+        const [X, Z] = ctr,
+          S0 = () => three.staticGroup;
+        put({ t: 'tub', form: 'free', x1: X, y1: Z, x2: X + 5.6, y2: Z + 2.6 });
+        const free = down(S0(), X + 2.8, Z + 1.0, E0 + 5) - E0,
+          freeRim = Math.max(...[0.03, 0.06, 0.09, 0.12].map((k) => down(S0(), X + 2.8, Z + k, E0 + 5) - E0));
+        put({ t: 'tub', fa: 'W', x1: X, y1: Z, x2: X + 5, y2: Z + 2.6 });
+        const alc = down(S0(), X + 2.5, Z + 1.0, E0 + 5) - E0,
+          alcRim = down(S0(), X + 2.5, Z + 0.05, E0 + 5) - E0;
+        T(
+          'scene-tubs-are-hollow',
+          freeRim > 1.6 && free > 0.1 && free < 0.8 && alcRim > 1.5 && alc > 0.1 && alc < 0.8,
+          '独立缸：沿 ' +
+            freeRim.toFixed(2) +
+            ' / 缸底 ' +
+            free.toFixed(2) +
+            ' · 嵌入缸：沿 ' +
+            alcRim.toFixed(2) +
+            ' / 缸底 ' +
+            alc.toFixed(2) +
+            ' ft'
+        );
+        const van = (wcm) => {
+          const w = cm2ft(wcm),
+            d = 1.8;
+          put({ t: 'vanity', form: 'under', wcm, x1: X, y1: Z, x2: X + w, y2: Z + d });
+          /* 站在柜前沿 x 扫一遍：碰到面板后面的缝（比面板深 ≥ 1 cm）算一道 */
+          const line = (axis, at, lo, hi) => {
+            let gaps = 0,
+              inGap = true;
+            for (let t = lo; t < hi; t += 0.012) {
+              const o = axis === 'x' ? V(X + t, E0 + at, Z + d + 2) : V(X + at, E0 + t, Z + d + 2);
+              const h = new THREE.Raycaster(o, V(0, 0, -1)).intersectObject(S0(), true)[0];
+              const g = !!h && h.point.z < Z + d - 0.03;
+              if (g && !inGap) gaps++;
+              inGap = g;
+            }
+            return gaps;
+          };
+          const two = wcm >= 120,
+            bx = two ? w * 0.25 : w / 2;
+          return {
+            v: line('x', 1.0, 0.15, w - 0.15),
+            h: two ? line('y', w / 2 - 0.3, 0.6, 2.4) : 0,
+            bowl: down(S0(), X + bx, Z + d * 0.62, E0 + 5) - E0,
+            spout: down(S0(), X + bx, Z + 0.16 + 0.3, E0 + 5) - E0,
+          };
+        };
+        const v60 = van(60),
+          v150 = van(150),
+          v300 = van(300);
+        T(
+          'scene-vanity-fronts-by-width',
+          v60.v === 1 && v150.v >= 4 && v300.v > v150.v && v150.h >= 2,
+          '竖缝：60 cm ' +
+            v60.v +
+            ' · 150 cm ' +
+            v150.v +
+            ' · 300 cm ' +
+            v300.v +
+            ' 道；150 cm 中间那摞抽屉的横缝 ' +
+            v150.h +
+            ' 道'
+        );
+        T(
+          'scene-vanity-bowl-and-gooseneck',
+          v150.bowl < 2.6 && v150.bowl > 2.1 && v150.spout > 3.1 && v60.bowl < 2.6 && v60.spout > 3.1,
+          '盆底高 ' + v150.bowl.toFixed(2) + '（台面 2.79）· 离墙 14 cm 处龙头嘴高 ' + v150.spout.toFixed(2) + ' ft'
+        );
+      } catch (e) {
+        T('scene-look-section', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
+      }
+      state.items = keepI;
+      DOC.fixtures = keepF;
+      three.night = nt0;
+      three.lightsOn = on0;
+      geoChanged();
+      buildStatic3D();
+      sync3D();
+      setView(cm0);
+      three.cam.position.copy(pos0);
+      three.cam.fov = fov0;
+      three.cam.near = near0;
+      three.cam.updateProjectionMatrix();
+      applyLightMode();
+      await wait(150);
+    }
     // ===== S12：钢框窗（窗实体的 steel 标志）→ 3D 黑钢梁 =====
     {
       const BLACK = 0x17181b;
