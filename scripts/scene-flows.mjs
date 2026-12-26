@@ -66,7 +66,8 @@ const STORIES = [
         from: [12.1, 24.3],
         to: [
           { ref: 'soderhamn3' },
-          { ref: 'lisabo140' },
+          { ref: 'fp-gas36' },
+          { ref: 'karskar240' },
           { mod: 'fridgeIn' },
           { mod: 'oven' },
           { ref: 'lagkapten140' },
@@ -88,15 +89,16 @@ const STORIES = [
   {
     id: 'house-3200k',
     who: '一家五口加常来住的长辈：楼下客房给老人，挑空的大起居要坐得下一大家人',
-    buy: ['lv1/kivik3', 'lv1/listerby_ct', 'lv1/saltsjobaden-3', 'lv1/saltsjobaden-3', 'lv1/besta180'],
+    buy: ['lv1/kivik-l', 'lv1/listerby_ct', 'lv1/saltsjobaden-3', 'lv1/karskar300'],
     budget: 25000,
     walk: [
       {
         lv: 'lv1',
         from: [29.8, 55.5],
         to: [
-          { ref: 'kivik3' },
-          { ref: 'lisabo140' },
+          { ref: 'kivik-l' },
+          { ref: 'fp-tower' },
+          { ref: 'karskar300' },
           { mod: 'fridgeIn' },
           { mod: 'oven' },
           { ref: 'malm_qm', bed: 2 },
@@ -119,15 +121,16 @@ const STORIES = [
   },
   {
     id: 'flat-large',
-    who: '孩子离家的夫妇，常请客：两张沙发围起来聊天，餐厅坐八个人',
-    buy: ['ekholma3', 'ekholma3', 'listerby_ct', 'colin-0'],
+    who: '孩子离家的夫妇，常请客：大转角沙发围起来聊天，一张长桌坐八个人',
+    buy: ['kivik-l', 'karskar300', 'listerby_ct', 'colin-0'],
     budget: 20000,
     walk: [
       {
         from: [7.6, 25],
         to: [
-          { ref: 'ekholma3' },
-          { ref: 'lisabo140' },
+          { ref: 'kivik-l' },
+          { ref: 'fp-gas36' },
+          { ref: 'karskar300' },
           { mod: 'fridgeIn' },
           { mod: 'oven' },
           { ref: 'malm_km', bed: 2 },
@@ -337,7 +340,7 @@ const flowOf = (story) => ({
       JSON.stringify({
         miniden: 'backup',
         doc: scene.doc,
-        furniture: { items: rest.map((i, k) => ({ uid: k + 1, ...i })), customCat: [], unit: 'ft' },
+        furniture: { items: rest.map((i, k) => ({ uid: k + 1, ...i })), customCat: scene.customCat || [], unit: 'ft' },
       })
     );
 
@@ -369,13 +372,23 @@ const flowOf = (story) => ({
       const uid = await t.eval('state.items[state.items.length-1].uid');
       const at = () =>
         t.eval(`(()=>{const i=state.items.find(x=>x.uid===${uid});return {x:i.x,y:i.y,rot:i.rot||0};})()`);
+      /* 抓哪儿：先抓中心；中心点不中它（L 形沙发空着的拐角、餐桌正上方的吊灯）就往旁边找一处露出来的 */
+      const drag = async (q, steps) => {
+        const [dx, dy] =
+          await t.eval(`(()=>{const i=state.items.find(x=>x.uid===${uid}),s=itemSpec(i),r=(i.rot||0)*Math.PI/180;
+          for(const [a,b] of [[0,0],[0,-.35],[.35,0],[-.35,0],[.35,.3],[-.35,-.3]]){
+            const u=a*s.w/30.48,v=b*s.d/30.48,x=u*Math.cos(r)-v*Math.sin(r),y=u*Math.sin(r)+v*Math.cos(r);
+            const m=new DOMPoint((i.x+x)*S,(i.y+y)*S).matrixTransform(svg2d.getScreenCTM()),f=(document.elementFromPoint(m.x,m.y)||document.body).closest('.furn');
+            if(f && +f.dataset.uid===i.uid) return [x,y];}
+          return [0,0];})()`);
+        await t.drag(await t.planPoint(q.x + dx, q.y + dy), await t.planPoint(b.x + dx, b.y + dy), { steps });
+      };
       let p = await at();
-      await t.drag(await t.planPoint(p.x, p.y), await t.planPoint(b.x, b.y), { steps: 14 });
+      await drag(p, 14);
       /* 靠墙会自己转向；还不对就按「转 90°」，转完再挪正 */
       for (let k = 0; k < 4 && ((((await at()).rot - b.rot) % 360) + 360) % 360 > 1; k++) await t.click('#pRot90');
       p = await at();
-      if (Math.hypot(p.x - b.x, p.y - b.y) > 0.4)
-        await t.drag(await t.planPoint(p.x, p.y), await t.planPoint(b.x, b.y), { steps: 8 });
+      if (Math.hypot(p.x - b.x, p.y - b.y) > 0.4) await drag(p, 8);
       p = await at();
       if (Math.hypot(p.x - b.x, p.y - b.y) > 0.8 || p.rot % 360 !== b.rot % 360)
         off.push(

@@ -4,7 +4,7 @@
    面积口径：外墙外皮算，一层 3,782 减两个车库 1,007 = 2,775；二层 3,803 减两处挑空 1,047 = 2,756；再减一次楼梯洞 116
    = 5,415，比标称 5,378 大 0.7%（标称不含车库、露台、门廊、挑空）。脚本打印的「毛」是挖掉挑空之后的楼板，不能直接拿来比。
    【照片】样板房左右镜像：场景按户型图描，照片在对照页里水平翻转（flipPhotos），机位按翻转后的照片反解。
-   【已知出入】壁炉墙、顶天立柜、井字梁吊顶、卧室 3 下层横窗是样板房的选配，图上没有，没描。
+   【已知出入】顶天立柜、井字梁吊顶、卧室 3 下层横窗是样板房的选配，图上没有，没描；壁炉墙同样是选配，按照片摆成一件「我家的同款」。
    【挑空】起居和门厅 22 ft 通高 = 二层对应的两间房标成「挑空」（检视面板里的开关），楼板 / 天花开洞与玻璃栏板由应用出。 */
 import { plan, stack } from './lib.mjs';
 
@@ -359,20 +359,20 @@ g.fx('toilet', 526, 1958, 614, 2006, 'W');
 g.fx('vanity', 526, 2037, 591, 2142, 'W', { cab: oak });
 g.fx('mirror', 526, 2055, 529, 2124, 'W', { shape: 'round', msize: 'd60', mz: 120 });
 
-g.it('stoense23', 300, 825, 90);
-g.it('kivik3', 480, 825, 90);
+g.it('tatarlonn', 330, 825, 90);
+g.it('kivik-l', 385, 880, 90, { color: '#cfcac0' }); // 拐角在东南，两面靠背对着壁炉和落地窗
 g.it('listerby_ct', 300, 825, 90);
 g.it('saltsjobaden-3', 300, 590, 0);
-g.it('saltsjobaden-3', 300, 1060, 180);
-g.it('tv-85', 75, 825, 270, { z: 4.4 });
-g.it('besta180', 97, 825, 270);
-for (const y of [720, 880]) g.it('lisabo140', 960, y, 90);
-for (const y of [675, 755, 845, 925]) {
-  g.it('lisabo_ch', 898, y, 270);
-  g.it('lisabo_ch', 1022, y, 90);
+g.it('fp-tower', 97, 825, 270); // 22 ft 通高的壁炉墙
+g.it('tv-85', 126, 825, 270, { z: 3.871 });
+g.it('rug-drift-912', 960, 800, 90);
+g.it('karskar300', 960, 800, 90);
+for (const y of [675, 757, 843, 925]) {
+  g.it('lisabo_ch', 888, y, 270);
+  g.it('lisabo_ch', 1032, y, 90);
 }
-g.it('lisabo_ch', 960, 622, 0);
-g.it('lisabo_ch', 960, 978, 180);
+g.it('lisabo_ch', 960, 608, 0);
+g.it('lisabo_ch', 960, 992, 180);
 g.it('ficus-lyrata-12', 890, 1420, 0);
 g.it('colin-0', 1264, 1880, 90);
 g.it('blodflaeder-seine', 1290, 1880, 90, { z: 4.2 });
@@ -793,12 +793,17 @@ u.counter([1540, 1515], [1540, 1661], 71, {
   modules: [{ at: u.L(75), type: 'sink', w: 2 }],
 });
 u.counter([1831, 1317], [1831, 1661], 73, { ...lk, upper: { h: 90, gap: 50, c: 'same' } });
+u.it('ring-2t', 1036, 811); // 挂在挑空顶上，正对一层餐桌
 u.it('washer-27', 1586, 1360, 270);
 u.it('dryer-27', 1586, 1440, 270);
 
 u.it('malm_km', 2063, 357, 90);
 u.it('storklinta_ns', 2156, 200, 90);
 u.it('storklinta_ns', 2156, 514, 90);
+u.it('blidvader-0', 2156, 200, 90, { z: 1.739 });
+u.it('blidvader-0', 2156, 514, 90, { z: 1.739 });
+u.it('art-pair', 2182, 357, 90, { z: 4.6 });
+u.it('ring-2t', 1840, 357);
 u.it('kivik2', 1885, 357, 90);
 u.it('stoense23', 1720, 357, 0);
 u.it('borgeby', 1740, 357);
@@ -866,7 +871,24 @@ const floors = [
 ];
 /* 机位：由窗框 / 墙角 / 台面角在翻转后的照片里的像素反解 */
 const cam = (p, lv, x, y, eye, dir, pitch, hfov, near) => ({ lv, x: p.X(x), y: p.Y(y), eye, dir, pitch, hfov, near });
+/* 「做一件我家的同款」：目录里的通高壁炉墙 183，高改成 22 ft 挑空那么高（检视面板里改「高」就是这个结果） */
+const customCat = [
+  {
+    id: 'fp-tower',
+    cat: '壁炉',
+    name: '通高壁炉墙 183（我家的）',
+    w: 183,
+    d: 46,
+    h: 660,
+    color: '#8f8d88',
+    kind: 'fireplace',
+    model: 'fpWall',
+    base: { w: 183, d: 46, h: 240 },
+  },
+];
+
 export default {
+  customCat,
   id: 'house-3200k',
   doc: stack('2-story house', floors),
   items: [...g.items, ...u.items],

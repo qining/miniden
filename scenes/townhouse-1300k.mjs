@@ -5,7 +5,7 @@
    【已知出入】Flex 图上标 9'，墙间净宽只有 8.4 ft（9' 应含隔墙厚），按图不按字；照片全是官方效果图，厨房里没画 PTRY 高柜。
    面积口径：三层外轮廓（含墙）940 + 892 + 1,025；减去车库连墙 469 和三层楼梯洞 70 = 2,318，与标称 2,319 一致
    （标称 = 含墙的居住面积，不含车库、门廊、露台；楼梯只算一次）。房间净面积合计 2,544，其中车库 430。
-   app 里没有、用近似件顶的：车库门（推拉门）、高柜 / 壁挂烤箱（7.8 ft 高的台面柜体）、壁炉（实心块）、楼梯扶手与半墙（没画）。 */
+   app 里没有、用近似件顶的：车库门（推拉门）、楼梯扶手与半墙（没画）。 */
 import { plan, stack } from './lib.mjs';
 
 const SRC = 'https://www.tollbrothers.com/luxury-homes-for-sale/Washington/Cross-Kirkland-Towns/Grayland';
@@ -280,23 +280,25 @@ m.fx('vanity', 1037, 1167, 1131, 1244, 'N', { form: 'pedestal', wcm: undefined }
 m.fx('toilet', 1204, 1167, 1286, 1300, 'N');
 m.fx('mirror', 1033, 1167, 1135, 1172, 'N', { shape: 'round', msize: 'd60', mz: 125 });
 
-m.it('stoense23', 470, 330, 90);
+m.it('tatarlonn', 440, 350, 90);
 m.it('soderhamn3', 711, 300, 90);
-m.it('saltsjobaden-1', 300, 138, 0);
-m.it('saltsjobaden-1', 465, 138, 0);
+m.it('morabo1-0', 300, 138, 0);
+m.it('morabo1-0', 465, 138, 0);
 m.it('listerby_ct', 490, 372, 90);
 m.it('gladom', 700, 520, 0);
-m.it('tv-65', 181, 414, 270, { z: 4.7 });
+m.it('blidvader-0', 700, 520, 0, { z: 1.739 });
+m.it('fp-gas36', 195, 414, 270); // 壁炉嵌在烟囱柱里，电视挂在壁炉台上方
+m.it('tv-65', 181, 414, 270, { z: 4.757 });
 m.it('ficus-lyrata-12', 152, 166, 0);
 m.it('ficus-lyrata-12', 152, 645, 0);
-m.it('lisabo140', 430, 1115, 0);
-for (const x of [370, 490]) {
-  m.it('lisabo_ch', x, 1020, 0);
-  m.it('lisabo_ch', x, 1210, 180);
+m.it('karskar240', 430, 1115, 0);
+for (const x of [300, 430, 560]) {
+  m.it('lisabo_ch', x, 1003, 0);
+  m.it('lisabo_ch', x, 1227, 180);
 }
-m.it('pendant', 430, 1115, 0);
+m.it('branch-6', 430, 1115, 0);
 m.it('besta180', 120, 1115, 270);
-m.it('blodflaeder-seine', 87, 1115, 270, { z: 4 });
+m.it('art-wide-a', 87, 1115, 270, { z: 3.4 });
 m.it('tiphede', 270, 1735, 90);
 m.it('lagkapten140', 260, 1690, 0);
 m.it('dyvlinge-1', 260, 1562, 0);
@@ -459,9 +461,11 @@ u.fx('tub', 1194, 1184, 1325, 1444, 'W');
 u.it('idanas_qm', 1131, 480, 90);
 u.it('nordli_ns', 1284, 302, 90);
 u.it('nordli_ns', 1284, 658, 90);
-u.it('hemnes_d8', 674, 440, 270);
+u.it('fagel6', 676, 440, 270);
 u.it('tv-65', 636, 440, 270, { z: 4.3 });
-u.it('blodflaeder-seine', 1322, 480, 90, { z: 5 });
+u.it('art-pair', 1322, 480, 90, { z: 4.6 });
+u.it('arstid-t0', 1284, 302, 90, { z: 1.772 });
+u.it('arstid-t0', 1284, 658, 90, { z: 1.772 });
 u.it('wardrobe-150', 217, 1009, 180);
 u.it('wardrobe-150', 480, 1009, 180);
 u.it('washer-27', 178, 1155, 270);
