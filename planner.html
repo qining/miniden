@@ -7245,9 +7245,11 @@ function curtainSpan(s, w){
   return {n:G.length, s:Object.assign({}, s, {x1:s.x1+ux*A, y1:s.y1+uy*A, x2:s.x1+ux*B, y2:s.y1+uy*B}),
     w:Object.assign({}, w, {head:Math.max(...G.map(q=>q.e.head!=null?q.e.head:7.4)), sill:Math.min(...G.map(q=>q.e.sill!=null?q.e.sill:2.2))})};
 }
+/* 帘子挂在墙面外侧，不是窗框外侧：半厚取窗和窗上那截墙里厚的 */
+function curtainFrame(s){ const f=segFrame(s); return Object.assign({}, f, {h:Math.max(f.h, winWallTh(s)/2)}); }
 function drawCurtain2D(root, s, w){
   { const sp=curtainSpan(s, w); if(!sp) return; s=sp.s; w=sp.w; }
-  const c=w.curtain, k=curtainSide(w, s), f=segFrame(s);
+  const c=w.curtain, k=curtainSide(w, s), f=curtainFrame(s);
   const nx=f.nx*k, ny=f.ny*k, off=f.h+0.28;
   const col=new THREE.Color(c.color), lum=0.2126*col.r+0.7152*col.g+0.0722*col.b;
   const stroke = lum<0.35 ? '#'+col.clone().lerp(new THREE.Color('#ffffff'), 0.45).getHexString() : c.color;
@@ -10062,7 +10064,7 @@ function segSegDist(ax, ay, bx, by, cx, cy, dx, dy){
    墙 = wallPolys 的多边形（端头按相邻墙伸出 / 斜接）；门 = 门头上那截墙（两头各伸半个厚度：wallMesh 的 ext）；窗 = 窗台下 / 窗头上的墙（.32 厚，两头各伸 0.16ft） */
 function cutBodySpan(s, polys, A, ux, uy, nx, ny, lo, hi){
   if(s.t==='d'){ if(CEIL_H-openHeadOf(s)<=0.02) return null; const e=((s.wd||lintelWdOf(s))/S)/2; return [lo-e, hi+e]; }
-  if(s.t==='g'){ const w=entById(s._id); if(w && w.fullHeight) return null; return [lo-0.16, hi+0.16]; }
+  if(s.t==='g'){ const w=entById(s._id); if(w && w.fullHeight) return null; const e=winWallTh(s)/2; return [lo-e, hi+e]; }
   const W=s._id ? polys.find(q=>q.sid===s._id) : null; if(!W) return null;
   const ox=A[0]-nx*0.12, oy=A[1]-ny*0.12; let t0=Infinity, t1=-Infinity;
   for(let i=0;i<W.length;i++){ const p=W[i], q=W[(i+1)%W.length], ex=q[0]-p[0], ey=q[1]-p[1], den=ux*ey-uy*ex; if(Math.abs(den)<1e-9) continue;
@@ -10072,6 +10074,17 @@ function cutBodySpan(s, polys, A, ux, uy, nx, ny, lo, hi){
   return t1>t0 ? [t0, t1] : null;
 }
 /* 门头上那截墙的厚度：门段自己没写厚度就取同一条链上相邻实墙的（与两侧墙面齐平） */
+/* 窗台下 / 窗头上那截墙的厚度（ft）= 同一道直墙的厚度：沿着相邻的窗 / 门洞一路找到这道直墙的实墙段（三联窗中间那扇两头都是窗）。
+   以前固定 0.32ft，墙厚一点窗口上下就凹进去一条台阶，墙漆也跟着断开。找不到实墙 = 0.32 */
+function winWallTh(s){
+  const L=Math.hypot(s.x2-s.x1,s.y2-s.y1); if(L<1e-6) return 0.32;
+  const ux=(s.x2-s.x1)/L, uy=(s.y2-s.y1)/L, all=effWalls().filter(o=>o.x1!=null && Math.abs((o.x2-o.x1)*uy-(o.y2-o.y1)*ux)<0.02*Math.hypot(o.x2-o.x1,o.y2-o.y1)+1e-9);
+  const seen=new Set(), q=[[s.x1,s.y1],[s.x2,s.y2]]; let best=0;
+  while(q.length){ const p=q.shift();
+    for(const o of all){ if(seen.has(o)) continue; const a=Math.hypot(p[0]-o.x1,p[1]-o.y1)<0.06, b=Math.hypot(p[0]-o.x2,p[1]-o.y2)<0.06; if(!a && !b) continue; seen.add(o);
+      if(o.t==='w') best=Math.max(best, (o.wd||6.5)/S); else if(o.t==='g' || o.t==='d') q.push(a ? [o.x2,o.y2] : [o.x1,o.y1]); } }
+  return Math.max(0.32, best);
+}
 function lintelWdOf(s){
   for(const o of effWalls()){
     if(o.t!=='w') continue;
@@ -10230,7 +10243,7 @@ function junctionPieces(cut){
 /* 一段门 / 窗那块墙材质的身子的半厚（与 buildLevelStatic 建它们的口径一致，同 cutBodySpan）：门 = 门头那截墙（两头各伸半个厚度），窗 = 窗台 / 窗头那截墙（.32 厚，两头各伸 0.16ft） */
 function segBodyHalf(s){
   if(s.t==='d') return CEIL_H-openHeadOf(s)>0.02 ? ((s.wd||lintelWdOf(s))/S)/2 : null;
-  if(s.t==='g'){ const w=entById(s._id); return w && w.fullHeight ? null : 0.16; }
+  if(s.t==='g'){ const w=entById(s._id); return w && w.fullHeight ? null : winWallTh(s)/2; }
   return null;
 }
 function roomFallbackName(r){
@@ -14447,8 +14460,8 @@ function aoCollect(lv, floorSh, ceilSh){
   const seg=(s, th, y0, y1)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<0.05 || y1-y0<0.3) return; const nx=-dy/L*th/2, ny=dx/L*th/2, ex=dx/L*th/2, ey=dy/L*th/2;   // 两头各伸半个墙厚，与 wallMesh(ext) 画出来的一样长
     walls.push({q:[[s.x1-ex+nx,s.y1-ey+ny],[s.x2+ex+nx,s.y2+ey+ny],[s.x2+ex-nx,s.y2+ey-ny],[s.x1-ex-nx,s.y1-ey-ny]], y0, y1, part:1}); };
   for(const s of effWalls()){
-    if(s.t==='d') seg(s, (s.wd||lintelWdOf(s))/S, 6.8, H);
-    else if(s.t==='g'){ const w=entById(s._id); if(w ? w.fullHeight : s.fc) continue; const hd=Math.min(w && w.head!=null ? w.head : 7.4, H-0.25), sl=Math.min(w && w.sill!=null ? w.sill : 2.2, Math.max(0, hd-1)); seg(s, .32, 0, sl); seg(s, .32, hd+.1, H); }   // 与 buildLevelStatic 里的窗台墙 / 过梁同一口径
+    if(s.t==='d') seg(s, (s.wd||lintelWdOf(s))/S, openHeadOf(s), H);
+    else if(s.t==='g'){ const w=entById(s._id); if(w ? w.fullHeight : s.fc) continue; const hd=Math.min(w && w.head!=null ? w.head : 7.4, H-0.25), sl=Math.min(w && w.sill!=null ? w.sill : 2.2, Math.max(0, hd-1)); const th=winWallTh(s); seg(s, th, 0, sl); seg(s, th, hd+.1, H); }   // 与 buildLevelStatic 里的窗台墙 / 过梁同一口径
   }
   for(const r of effRuns()) for(let i=0;i+1<r.path.length;i++){ const a=r.path[i], b=r.path[i+1], dx=b[0]-a[0], dy=b[1]-a[1]; if(Math.hypot(dx,dy)<0.05) continue;
     const n=runNormal(dx,dy,a[0],a[1]), d=r.depth; low.push([a, b, [b[0]+n[0]*d,b[1]+n[1]*d], [a[0]+n[0]*d,a[1]+n[1]*d]]); }
@@ -15296,7 +15309,7 @@ function buildCurtain3D(scene, s, w){
   const c0=w.curtain; if(!c0) return;
   { const sp=curtainSpan(s, w); if(!sp) return; s=sp.s; w=sp.w; }
   const c=w.curtain;
-  const f=segFrame(s); if(f.L<0.3) return;
+  const f=curtainFrame(s); if(f.L<0.3) return;
   const k=curtainSide(w, s), nx=f.nx*k, ny=f.ny*k;
   const headH = w.fullHeight ? CEIL_H : Math.min(w.head!=null ? w.head : 7.4, CEIL_H-0.25);
   const sillH = w.fullHeight ? 0 : Math.min(w.sill!=null ? w.sill : 2.2, Math.max(0, headH-1));
@@ -15566,8 +15579,9 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
       const glH = Math.max(1, headH-sillH-0.1);
       const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy);
       const sub=(a,b)=>({x1:s.x1+dx*a, y1:s.y1+dy*a, x2:s.x1+dx*b, y2:s.y1+dy*b});
-      const sill = wallMesh(s, sillH, .32, matWall, true); if(sill) scene.add(sill);
-      const head = wallMesh(s, CEIL_H-(headH+0.1), .32, matWall, true); if(head){ head.position.y=headH+0.1+(CEIL_H-headH-0.1)/2; scene.add(head); }
+      const wth = winWallTh(s);
+      const sill = wallMesh(s, sillH, wth, matWall, true); if(sill) scene.add(sill);
+      const head = wallMesh(s, CEIL_H-(headH+0.1), wth, matWall, true); if(head){ head.position.y=headH+0.1+(CEIL_H-headH-0.1)/2; scene.add(head); }
       const r1 = wallMesh(s, .12, .3, matF); if(r1){ r1.position.y=sillH+0.02; scene.add(r1); }
       const r2 = wallMesh(s, .12, .3, matF); if(r2){ r2.position.y=headH-0.02; scene.add(r2); }
       const gl = wallMesh(s, glH, .1, (wDoc && wDoc.frost) ? matFrost : matGlass); if(gl){ gl.castShadow=false; gl.position.y=sillH+0.05+glH/2; scene.add(gl); }

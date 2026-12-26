@@ -11204,6 +11204,69 @@ async function run3DTest() {
       T('scene-fp-home', false, 'EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
     }
 
+    /* 窗台下 / 窗头上的墙和两边一样厚（三联窗中间那扇也是）：以前固定 0.32ft，墙厚一点就凹一条台阶；软影也按同一个厚度贴，不会埋进墙里 */
+    try {
+      const keepDoc = DOC,
+        keepItems = state.items,
+        keepPlan = three.camMode;
+      const seg = (id, kind, x1, y1, x2, y2) => ({
+        id,
+        kind,
+        geom: { t: 'seg', x1, y1, x2, y2 },
+        thick: 0.8,
+        src: 'user',
+      });
+      const win = (id, x1, x2) => ({
+        id,
+        geom: { t: 'seg', x1, y1: 0, x2, y2: 0 },
+        pos: 0.5,
+        width: x2 - x1,
+        sill: 2.5,
+        head: 6.5,
+        style: 'fixed',
+        frame: '#17181b',
+        glass: 0.2,
+        src: 'user',
+      });
+      const d = SCHEMA.Project.blankDoc('thick wall');
+      d.imported = true;
+      d.plan = {};
+      d.walls = [
+        seg('w01', 'wall', 0, 0, 4, 0),
+        seg('w02', 'wall', 13, 0, 18, 0),
+        seg('w03', 'wall', 18, 0, 18, 12),
+        seg('w04', 'wall', 18, 12, 0, 12),
+        seg('w05', 'wall', 0, 12, 0, 0),
+      ];
+      d.windows = [win('n01', 4, 7), win('n02', 7, 10), win('n03', 10, 13)];
+      DOC = d;
+      state.items = [];
+      geoChanged();
+      const th = d.windows.map((w) => +winWallTh(winSegOf(w)).toFixed(2));
+      buildStatic3D();
+      await wait(60);
+      three.scene.updateMatrixWorld(true);
+      const face = (x, y) => {
+        const h = new THREE.Raycaster(new THREE.Vector3(x, y, 6), new THREE.Vector3(0, 0, -1))
+          .intersectObject(three.staticGroup, true)
+          .find((q) => !q.object.material.transparent);
+        return h ? +h.point.z.toFixed(2) : null;
+      };
+      const z = [face(2, 8), face(8.5, 8), face(8.5, 1)];
+      DOC = keepDoc;
+      state.items = keepItems;
+      geoChanged();
+      buildStatic3D();
+      await wait(60);
+      T(
+        'scene-window-wall-flush',
+        th.join() === '0.8,0.8,0.8' && Math.abs(z[0] - 0.4) < 0.02 && z.every((q) => Math.abs(q - z[0]) < 0.02),
+        '窗那截墙厚 ' + th + 'ft · 墙面位置：实墙 / 窗头上 / 窗台下 ' + z + ' · ' + keepPlan
+      );
+    } catch (e) {
+      T('scene-window-wall-flush', false, 'EXC ' + e.message);
+    }
+
     /* 门高 8' + 玻璃门：门洞上沿跟着抬、门扇中间是玻璃（只碰得到透明材质）；去掉以后回到原样 */
     try {
       const e = DOC.doors.find((x) => x.kind === 'swing' && x.geom.t === 'seg' && !x.dark) || DOC.doors[0],
