@@ -20274,8 +20274,8 @@ function plyStrip(C, path, wide, W, th, mat){
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); geo.setIndex(idx);
   const mm=new T.Mesh(geo,mat); mm.castShadow=mm.receiveShadow=true; C.g.add(mm); return mm;
 }
-/* 软垫：侧面轮廓 loop（[z,y] 闭合、逆时针，已采样）沿 x 铺满 W，两头按 r 收圆、沿宽度中间微鼓（crown）；dip(x,z) = 往下陷多少 */
-function padSweep(C, loop, W, r, crown, dip, mat){
+/* 软垫：侧面轮廓 loop（[z,y] 闭合、逆时针，已采样）沿 x 铺满 W，两头按 r 收圆、沿宽度中间微鼓（crown）；dip(x,z) = 往下陷多少；x0 = 这块的中心 */
+function padSweep(C, loop, W, r, crown, dip, mat, x0){
   const T=C.THREE, n=loop.length, pos=[], uv=[], idx=[], nor=[];
   let area=0; for(let i=0;i<n;i++){ const p=loop[i], q=loop[(i+1)%n]; area+=p[0]*q[1]-q[0]*p[1]; }
   if(area<0) loop=loop.slice().reverse();
@@ -20294,12 +20294,12 @@ function padSweep(C, loop, W, r, crown, dip, mat){
   geo.computeVertexNormals();
   const N=geo.attributes.normal;                                       // 首尾那条接缝的法线取平均，不留一道折痕
   for(let a=0;a<xs.length;a++){ const p=a*S, q=p+n, v=new T.Vector3(N.getX(p)+N.getX(q),N.getY(p)+N.getY(q),N.getZ(p)+N.getZ(q)).normalize(); N.setXYZ(p,v.x,v.y,v.z); N.setXYZ(q,v.x,v.y,v.z); }
-  const mm=new T.Mesh(geo,mat); mm.castShadow=mm.receiveShadow=true; C.g.add(mm);
+  const mm=new T.Mesh(geo,mat); mm.position.x=x0||0; mm.castShadow=mm.receiveShadow=true; C.g.add(mm);
   const e=xs[0][1], flat=loop.map((p,i)=>new T.Vector2(p[0]-nor[i][0]*e, p[1]-nor[i][1]*e)), tris=T.ShapeUtils.triangulateShape(flat,[]);   // 两头的侧面
   for(const sx of [-1,1]){ const x=sx*W/2, cp=[], cu=[], cn=[];
     for(const t of tris) for(const i of (sx<0?t:[t[0],t[2],t[1]])){ const p=flat[i]; cp.push(x,p.y-(dip?dip(x,p.x):0),p.x); cu.push(p.x,p.y); cn.push(sx,0,0); }
     const cg=new T.BufferGeometry(); cg.setAttribute('position',new T.Float32BufferAttribute(cp,3)); cg.setAttribute('uv',new T.Float32BufferAttribute(cu,2)); cg.setAttribute('normal',new T.Float32BufferAttribute(cn,3));
-    const cmh=new T.Mesh(cg,mat); cmh.castShadow=cmh.receiveShadow=true; C.g.add(cmh); }
+    const cmh=new T.Mesh(cg,mat); cmh.position.x=x0||0; cmh.castShadow=cmh.receiveShadow=true; C.g.add(cmh); }
   return mm;
 }
 /* POÄNG 扶手椅 68×82×100（brief: work/briefs/poang.md；结构对照 v19 裸框 / v12 后视 / v10 尺寸图，坐标 = docs/research/17 §3.10）。
@@ -22336,17 +22336,18 @@ MODELS['kiddiecouch'] = (C) => {
   // 上層坐垫 ×2（内收、大圆角 = 蓬松；顶面正好 30.5cm）
   C.rb(cm(80.6), cm(14), cm(80.8), cm(4), vel, -cm(42.55), base, 0);
   C.rb(cm(80.6), cm(14), cm(80.8), cm(4), vel, +cm(42.55), base, 0);
-  // 三角靠背垫 ×2：截面在 z-y 面（'zy' 沿 x 拉伸，world z=-px）。
-  // 01_main/13_side 实拍：前立面竖直（顶前角大圆角），顶窄带微后仰，斜面在背面落到座面。
-  // 顶高 57.6+倒角0.8 = 58.4 正好 spec 总高；底边 30.4 陷进座面（顶 30.5）无 z-fighting。
-  // S29-14：靠背在后（−z，2D 图例的深色条也画在 −d/2）—— world z = −px，所以 px 取正：竖直的前立面在 z=−30.5、斜面落到后沿 z=−40.8。
-  // 以前 px 取了负值，两块靠背建在前沿（全目录座椅里只有它高处 z 质心为正）
-  const prof=[[30.5,30.4],[30.5,55.6],[30.74,56.5],[31.4,57.16],[32.3,57.4],
-              [35.5,57.6],[40.8,30.4]].map(p=>[cm(p[0]),cm(p[1])]);
-  // S29-14 目检：每块靠背以前只有 32.5cm 宽、两块都挤在中缝两侧（占一块坐垫宽的 39%）。官方尺寸图 02_measurements 与实拍 01_main
-  // 在靠背前立面那个深度上量：靠背 ≈ 坐垫宽的 3/4（左 409/545px、右 490/648px），各自居中在自己那块坐垫上 → 63cm
-  const pw=cm(63);
-  for(const sx of [-1,1]) C.ext(prof, pw, vel, sx*cm(42.55)-pw/2, 0, 0, 'zy', cm(0.8));
+  /* 靠背垫 ×2 = 等腰三棱柱（官方「2 × Support Pillows」尺寸图：长 25.5″ × 底深 12.5″ × 高 12.5″ = 64.8 × 31.8 × 31.8cm；01_main / 13_side：三条棱都是圆的）。
+     以前底边只有约 10cm 深、前面是竖直的，看着像一片板。底边坐在坐垫顶（30.5），整件高照官方 23″（58.4）—— 尖棱倒圆、垫子压下去，露出 27.9cm。
+     靠背在后（−z，S29-14）：底边 z −40.6 … −8.8，后沿贴着坐垫后沿；每块居中在自己那块坐垫上 */
+  const y0=30.3, y1=58.4, zc=-24.7, hb=17.4, prof=[];
+  { const P=[[zc-hb,y0],[zc+hb,y0],[zc,y1+3.72]], R=[2.2,2.2,3.4];                      // 三个顶点各倒一段圆弧：倒完之后底深正好 31.8、顶正好落在 y1
+    for(let i=0;i<3;i++){ const c=P[i], u=P[(i+2)%3], v=P[(i+1)%3], n=(q)=>{ const x=q[0]-c[0], y=q[1]-c[1], l=Math.hypot(x,y); return [x/l,y/l]; };
+      const a=n(u), b=n(v), half=Math.acos(a[0]*b[0]+a[1]*b[1])/2, d=R[i]/Math.tan(half), m=n([c[0]+a[0]+b[0], c[1]+a[1]+b[1]]), o=[c[0]+m[0]*R[i]/Math.sin(half), c[1]+m[1]*R[i]/Math.sin(half)];
+      const A=Math.atan2(c[1]+a[1]*d-o[1], c[0]+a[0]*d-o[0]); let B=Math.atan2(c[1]+b[1]*d-o[1], c[0]+b[0]*d-o[0]); while(B<A) B+=Math.PI*2;
+      for(let k=0;k<=8;k++){ const t=A+(B-A)*k/8; prof.push([cm(o[0]+R[i]*Math.cos(t)), cm(o[1]+R[i]*Math.sin(t))]); } } }
+  const loop=[]; for(let i=0;i<prof.length;i++){ const p=prof[i], q=prof[(i+1)%prof.length], n=Math.max(1,Math.round(Math.hypot(q[0]-p[0],q[1]-p[1])/cm(2.5)));   // 长边加密，圆棱旁边的法线不被拉花
+    for(let k=0;k<n;k++) loop.push([p[0]+(q[0]-p[0])*k/n, p[1]+(q[1]-p[1])*k/n]); }
+  for(const sx of [-1,1]) padSweep(C, loop, cm(64.8), cm(1.6), 0, null, vel, sx*cm(42.55));
   // 水平重心归零
   C.g.updateMatrixWorld(true);
   const bb=new T.Box3().setFromObject(C.g), off=new T.Vector3(); bb.getCenter(off);

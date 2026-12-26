@@ -1745,6 +1745,60 @@ async function run3DTest() {
       );
       disposeOwned(g);
     }
+    /* models-1：Kiddie Couch 的靠背垫 = 等腰三棱柱，官方尺寸图 25.5″ × 12.5″ × 12.5″（宽 64.8、底深 31.8cm）。以前底边只有约 10cm 深、前面是竖直的。
+       从正上方往下打一排射线量截面：底深、半高处的深度、尖顶在底边正中 */
+    {
+      const sp = CATALOG.find((c) => c.id === 'kiddiecouch-0');
+      const g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp);
+      g.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster();
+      const top = (x, z) => {
+        rc.set(new THREE.Vector3(cm2ft(x), 4, cm2ft(z)), new THREE.Vector3(0, -1, 0));
+        const h = rc.intersectObject(g, true)[0];
+        return h ? h.point.y * 30.48 : 0;
+      };
+      const span = (f, lo, hi) => {
+        let a = null,
+          b = null;
+        for (let v = lo; v <= hi; v += 0.25)
+          if (f(v)) {
+            if (a == null) a = v;
+            b = v;
+          }
+        return a == null ? { n: 0, c: 0 } : { n: b - a, c: (a + b) / 2, a, b };
+      };
+      const base = span((z) => top(42.5, z) > 31.5, -45, 45),
+        mid = span((z) => top(42.5, z) > 44.5, -45, 45),
+        tip = span((z) => top(42.5, z) > 57, -45, 45),
+        wide = span((x) => top(x, base.c) > 50, 2, 84);
+      T(
+        'kiddiecouch-backrest-section',
+        base.n > 28 &&
+          base.n < 33 &&
+          mid.n > base.n * 0.4 &&
+          mid.n < base.n * 0.75 &&
+          tip.n > 0 &&
+          Math.abs(tip.c - base.c) < 2 &&
+          wide.n > 61 &&
+          wide.n < 66 &&
+          base.a > -42 &&
+          base.b < 0,
+        '底深 ' +
+          base.n.toFixed(1) +
+          'cm（z ' +
+          (base.a || 0).toFixed(1) +
+          ' … ' +
+          (base.b || 0).toFixed(1) +
+          '）· 半高处 ' +
+          mid.n.toFixed(1) +
+          'cm · 尖顶偏底边正中 ' +
+          (tip.c - base.c).toFixed(1) +
+          'cm · 宽 ' +
+          wide.n.toFixed(1) +
+          'cm'
+      );
+      disposeOwned(g);
+    }
     T(
       'catalog-climbers',
       CATALOG.filter((c) => c.kind === 'climber').length >= 13,
