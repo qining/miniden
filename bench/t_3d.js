@@ -1799,6 +1799,101 @@ async function run3DTest() {
       );
       disposeOwned(g);
     }
+    /* models-1：吸顶灯贴着天花、灯罩往下鼓、整件在天花面以下。以前灯罩转反了（圆的一面朝上），灯体在天花之上，室内只看得见中间一小块底盘。
+       光源也要在罩子外面：光追的阴影光线会被实心的罩子挡住（光源按半径 0.13ft 的小球采样） */
+    {
+      const out = [];
+      let okBody = true,
+        okDome = true,
+        okSrc = true;
+      const src = [];
+      for (const id of ['cl-flush', 'cl-flush-l']) {
+        const sp = CATALOG.find((c) => c.id === id);
+        const g = furn3D({ uid: -1, ref: id, x: 0, y: 0, rot: 0 }, sp);
+        g.updateMatrixWorld(true);
+        const v = new THREE.Vector3(),
+          bb = new THREE.Box3().setFromObject(g, true),
+          sz = bb.getSize(new THREE.Vector3());
+        const glow = [],
+          lights = [];
+        g.traverse((o) => {
+          if (o.isPointLight) lights.push(o.getWorldPosition(new THREE.Vector3()));
+          if (!o.isMesh || !(o.material.emissiveIntensity >= 1.5)) return;
+          const P = o.geometry.attributes.position;
+          for (let i = 0; i < P.count; i++) {
+            v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+            glow.push([Math.hypot(v.x, v.z), v.y]);
+          }
+        });
+        const cm = (f) => f * 30.48,
+          fw = cm(sz.x) / sp.w,
+          fh = cm(sz.y) / sp.h;
+        okBody =
+          okBody &&
+          bb.max.y <= CEIL_H + 0.003 &&
+          CEIL_H - bb.max.y < 0.05 &&
+          fw >= 0.92 &&
+          fw <= 1.02 &&
+          fh >= 0.92 &&
+          fh <= 1.02;
+        const lo = glow.reduce((a, q) => (q[1] < a[1] ? q : a)),
+          wide = glow.reduce((a, q) => (q[0] > a[0] ? q : a));
+        okDome = okDome && lo[0] < 0.1 && wide[1] > lo[1] + cm2ft(sp.h) * 0.5 && wide[0] > cm2ft(sp.w) * 0.45;
+        out.push(
+          id +
+            '：顶在天花下 ' +
+            cm(CEIL_H - bb.max.y).toFixed(1) +
+            'cm、底在天花下 ' +
+            cm(CEIL_H - bb.min.y).toFixed(1) +
+            'cm（目录高 ' +
+            sp.h +
+            '）· 填充率 ' +
+            (fw * 100).toFixed(0) +
+            ' / ' +
+            (fh * 100).toFixed(0) +
+            '% · 罩子最低点离轴 ' +
+            cm(lo[0]).toFixed(1) +
+            'cm、最宽处比它高 ' +
+            cm(wide[1] - lo[1]).toFixed(1) +
+            'cm'
+        );
+        /* 从下半球 6ft 外往光源打一圈射线（含离地平线 5° 的，光源小球的上沿 / 正中各一遍），到光源之前不许碰到自己的灯体。
+           从外往里打：射线检测剔除背面，从罩子里面往外打什么都碰不到 */
+        const rc = new THREE.Raycaster();
+        let blocked = 0,
+          n = 0;
+        const L = lights[0];
+        if (L)
+          for (const el of [5, 20, 45, 70, 90])
+            for (let a = 0; a < 12; a++) {
+              const e = (el * Math.PI) / 180,
+                t = (a / 12) * Math.PI * 2,
+                d = new THREE.Vector3(Math.cos(e) * Math.cos(t), -Math.sin(e), Math.cos(e) * Math.sin(t));
+              for (const off of [0, 0.13]) {
+                n++;
+                const aim = L.clone().setY(L.y + off);
+                rc.set(aim.clone().addScaledVector(d, 6), d.clone().negate());
+                if (rc.intersectObject(g, true).some((h) => h.distance < 6 - 1e-3)) blocked++;
+              }
+            }
+        okSrc = okSrc && lights.length === 1 && blocked === 0 && L.y + 0.13 <= lo[1] && L.y > CEIL_H - 1;
+        src.push(
+          id +
+            '：' +
+            lights.length +
+            ' 个光源 · 在罩底下 ' +
+            (L ? cm(lo[1] - L.y).toFixed(1) : '—') +
+            'cm · 从下方打向它的 ' +
+            n +
+            ' 条射线被自己的灯体挡住 ' +
+            blocked
+        );
+        disposeOwned(g);
+      }
+      T('clflush-below-ceiling', okBody, out.join(' ｜ '));
+      T('clflush-shade-faces-down', okDome, out.join(' ｜ '));
+      T('clflush-light-outside-shade', okSrc, src.join(' ｜ '));
+    }
     T(
       'catalog-climbers',
       CATALOG.filter((c) => c.kind === 'climber').length >= 13,
@@ -11264,7 +11359,7 @@ async function run3DTest() {
                   '）'
               );
 
-              /* r2c（复核第 2 轮 R2-03 = 真实点击 R2-02）：灯的描边框包住看得见的灯体。吸顶灯（cl-flush）的灯罩、筒灯（dl-4）的灯杯 / 筒体
+              /* r2c（复核第 2 轮 R2-03 = 真实点击 R2-02）：灯的描边框包住看得见的灯体。筒灯（dl-4）的灯杯 / 筒体（吸顶灯的灯罩以前也是）
                  有一大半在天花面以上（俯瞰不画天花，看得见），以前框只按目录高度区间（天花下 9cm）画，灯罩从框的上沿冒出去。
                  量的是画出来的框（描边 mesh 的包围盒，经过它这一帧的 matrixWorld）与这件所有 mesh 的包围盒 */
               const lampCov = [];

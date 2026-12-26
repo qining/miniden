@@ -15634,9 +15634,8 @@ function sel3DSync(){
   selHiVis();
   if(is3D()) requestRender();   // 复核第 1 轮 R1-01：2D 里（拖家具每一步都 drawFurniture）只维护描边组、不出帧 —— 以前藏着的 3D 画布每一步整帧画一遍；进俯瞰时 setCamMode 自己会要一帧
 }
-/* 灯：框的高度区间 = 目录高度区间 ∪ 看得见的灯体（这件组的局部坐标）。吸顶灯的灯罩、筒灯的灯杯 / 筒体有一大半在天花面以上 ——
-   室内被天花挡着，俯瞰不画天花就看得见；以前框只按目录高度（天花下几厘米）画，灯罩从框的上沿冒出去（复核第 2 轮 R2-03）。
-   灯罩朝上本身是模型的老问题（08467e9 起），另外记着，不在这里改 */
+/* 灯：框的高度区间 = 目录高度区间 ∪ 看得见的灯体（这件组的局部坐标）。筒灯的灯杯 / 筒体有一大半在天花面以上（吸顶灯的灯罩以前也是，models-1 改正了）——
+   室内被天花挡着，俯瞰不画天花就看得见；以前框只按目录高度（天花下几厘米）画，灯体从框的上沿冒出去（复核第 2 轮 R2-03） */
 function lampSpanY(g, v){
   let y0=v[0], y1=v[1];
   g.updateMatrixWorld(true);
@@ -27446,11 +27445,17 @@ function furn3D(it, spec){
       can.position.set(0, CEIL_H+.30, 0); g.add(can);                          // 筒体（藏在天花上方）
       P(CEIL_H-0.04, 26, 1.25);
     } else if(kind==='ceilingLight'){
-      const r=wf/2;
-      const dome=new THREE.Mesh(new THREE.SphereGeometry(r,24,12,0,Math.PI*2,Math.PI*0.52,Math.PI*0.48), emis);
-      dome.position.set(0, CEIL_H-hf*0.15, 0); dome.rotation.x=Math.PI; g.add(dome);
-      cyl(r*0.55, .07, trim, 0, CEIL_H-.07);
-      P(CEIL_H-hf*0.5, 28, 0);      // 吸顶灯=全向泛光
+      /* 吸顶灯：贴着天花一圈金属底盘，下面扣一只往下鼓的乳白玻璃罩，整件都在天花面以下、总高 = 目录高度。
+         以前灯罩那半球转反了（圆的一面朝上），灯体在天花之上：室内抬头只看见中间一小块底盘，俯瞰里灯罩冒在天花上面 */
+      const r=wf/2, pan=Math.min(cm2ft(2.2), hf*0.25), top=CEIL_H-0.004;
+      const ring=new THREE.Mesh(new THREE.LatheGeometry([[0,-pan],[r*0.985,-pan],[r,-pan*0.72],[r,-pan*0.12],[r*0.985,0],[0,0]].map(q=>new THREE.Vector2(q[0],q[1])), 56), trim);
+      ring.position.set(0, top, 0); ring.receiveShadow=true; g.add(ring);
+      const R=r*0.95, D=hf-0.004-pan, prof=[];                                   // 自下而上：罩底正中 → 罩口
+      for(let i=0;i<=16;i++){ const t=i/16*Math.PI/2; prof.push(new THREE.Vector2(R*Math.pow(Math.sin(t),0.78), -D*Math.pow(Math.cos(t),0.9))); }
+      const dome=new THREE.Mesh(new THREE.LatheGeometry(prof, 56), emis);
+      dome.position.set(0, top-pan, 0); g.add(dome);
+      /* 光源落在罩底下面一点：光追里阴影光线会被实心的罩子挡住（光源按半径 0.13ft 的小球采样），放在罩里 = 整间屋收不到它的直接光 */
+      P(CEIL_H-hf-0.16, 28, 0);      // 吸顶灯=全向泛光
     } else if(kind==='vanityLight'){
       const n = wf>cm2ft(75)?4:3;
       box(wf, .10, .16, trim, 0, CEIL_H-3.1);                  // 背板（镜上方 ~2.0m）
