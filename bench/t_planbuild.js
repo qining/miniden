@@ -21116,10 +21116,10 @@ async function runPBTest() {
         setView('2d');
         await tick();
         const cols = new Set(rows.map((r) => r.sl));
-        /* S29d：多了「墙」一行（全高 / 矮墙 / 自动剖切，只在俯瞰显示）—— 俯瞰里 4 行 */
+        /* S29d：多了「墙」一行（全高 / 矮墙 / 自动剖切，只在俯瞰显示）—— 俯瞰里 4 行；2026-12-26：窗外下面多了「住在几楼」= 5 行 */
         T(
           'pb-s28d-r2-scene-rows-grid',
-          rows.length === 4 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
+          rows.length === 5 && cols.size === 1 && rows.every((r) => r.sl > r.lr && r.lines === 1),
           rows.map((r) => r.n + ' 控件左缘 ' + r.sl + ' / 标签右缘 ' + r.lr + ' · ' + r.lines + ' 行').join(' · ')
         );
       } catch (e) {
@@ -21652,6 +21652,7 @@ async function runPBTest() {
           cfH: '不写文档：同上',
           cfPrice: '不写文档：同上',
           lvCeil: { pick: () => {}, vals: [100, 99999, -5] },
+          envFloor: { pick: () => {}, vals: [0, -5, 61, 99999, 'x'] }, // 住在几楼（DOC.env.floor，1–60；空 = 自动）
           pRot: '不写文档：家具（state.items）旋转，轮㉓ 有拒收断言',
           pZ: '不写文档：家具离地，S19a 有拒收断言',
           mirZ: { pick: selK('fx', mir67), vals: [0, 999, -5] },

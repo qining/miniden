@@ -4463,6 +4463,90 @@ export const FLOWS = [
   },
 
   {
+    name: 'env-floor',
+    title:
+      '住在几楼（真实键鼠）：室内视角 → 真点「场景 ▾」→ 真打 25 回车 = 窗外换成 25 楼看下去的城市（真截图窗口里的画面变了）→ 真点 − / ＋ → 真 ⌘Z 退回去 → 夜晚 → 真刷新还在 → 换一份户型是自动、换回来是 25',
+    run: async (t) => {
+      await t.step('进室内视角，打开「场景 ▾」');
+      await t.key('3', 'Digit3', 51);
+      await t.waitFor(`state.view==='fp' && !!three && !!three.panorama && three.camMode==='fp'`, 60000, '室内视角');
+      await t.waitFor(`document.querySelector('#loading3d').style.display==='none'`, 30000, '场景好了');
+      const st = `({f:DOC.env.floor||0, box:document.querySelector('#envFloor').value, key:panoramaKey(three.preset,!!three.night), live:three.panorama===panorama(three.preset,!!three.night) && three.scene.background===three.panorama, u:undoRing.length, auto:document.querySelector('#envFloorAuto').classList.contains('on')})`;
+      const a = await t.eval(st);
+      await t.click('#btnScene');
+      await t.waitFor(`document.querySelector('#scenePanel').style.display!=='none'`, 4000, '场景面板');
+      const row = await t.eval(
+        `(()=>{const q=(s)=>document.querySelector(s).getBoundingClientRect(), r=q('#envFloorRow'), e=q('#envSeg'), p=q('#scenePanel'), b=q('#envFloorSeg');return {below:r.top>=e.bottom-1, in:b.right<=p.right, h:r.height};})()`
+      );
+      t.assert(
+        'env-floor-default-auto',
+        a.f === 0 && a.box === '' && a.auto && a.live && !/F\d/.test(a.key) && row.below && row.in && row.h < 46,
+        `缺省「自动」· ${a.key} · 就在「窗外」下面 ${JSON.stringify(row)}`
+      );
+
+      await t.step('真打 25 回车：窗外按 25 楼的高度画');
+      await t.type('#envFloor', '25');
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`DOC.env.floor===25`, 5000, '25 楼');
+      const b = await t.eval(st);
+      await t.shot('env-floor-25');
+      await t.click('#envFloorUp');
+      const c = await t.eval(st);
+      await t.click('#envFloorDn');
+      const d = await t.eval(st);
+      t.assert(
+        'env-floor-typed',
+        /dF25$/.test(b.key) && b.live && b.box === '25' && b.u === a.u + 1 && c.f === 26 && c.live && d.f === 25,
+        `${a.key} → ${b.key} · ＋ ${c.f} · − ${d.f} · 撤销环 +${b.u - a.u}`
+      );
+
+      await t.step('夜晚也跟着；真 ⌘Z 退回自动、⌘⇧Z 回来（昼夜不受影响）');
+      await t.click('#dnNight');
+      await t.waitFor(`three.night===true`, 5000, '夜');
+      const n = await t.eval(st);
+      await t.shot('env-floor-25-night');
+      for (let i = 0; i < 4 && (await t.eval(`DOC.env.floor||0`)); i++) await t.key('z', 'KeyZ', 90, 4);
+      const u = await t.eval(st);
+      await t.key('Z', 'KeyZ', 90, 12);
+      for (let i = 0; i < 3 && (await t.eval(`DOC.env.floor||0`)) !== 25; i++) await t.key('Z', 'KeyZ', 90, 12);
+      const r = await t.eval(st);
+      t.assert(
+        'env-floor-undo-redo-night',
+        /nF25$/.test(n.key) &&
+          n.live &&
+          u.f === 0 &&
+          u.box === '' &&
+          u.key === 'seattle-cityn' &&
+          u.live &&
+          r.f === 25 &&
+          r.live,
+        `夜 ${n.key} · ⌘Z → ${u.key} · ⌘⇧Z → ${r.key}`
+      );
+
+      await t.step('真刷新还在；新户型是自动，换回来还是 25');
+      await t.click('#dnDay');
+      await t.reload();
+      await t.waitFor(`!!DOC && DOC.env.floor===25`, 15000, '刷新后');
+      const id = await t.eval(`PLAN_ID`);
+      await t.eval(`(()=>{createBlankPlan();})()`);
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const x = await t.eval(`({f:DOC.env.floor||0, box:document.querySelector('#envFloor').value})`);
+      await t.eval(`switchPlan(${JSON.stringify(id)}, true)`);
+      await t.key('3', 'Digit3', 51);
+      await t.waitFor(
+        `state.view==='fp' && !!three && three.camMode==='fp' && /F25$/.test(panoramaKey(three.preset,!!three.night))`,
+        60000,
+        '换回来'
+      );
+      const y = await t.eval(st);
+      t.assert(
+        'env-floor-per-plan-and-reload',
+        x.f === 0 && y.f === 25 && y.box === '25' && y.live,
+        `新户型 ${x.f || '自动'} · 换回来 ${y.f}（${y.key}）`
+      );
+    },
+  },
+  {
     name: 'photo-freeze',
     title: '光追进行中那份场景被冻结（切视角 / 走动 / 删家具 / 撤销被拒并给出提示）· 3D 里点住家具手抖不挪',
     async run(t) {
