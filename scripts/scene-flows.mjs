@@ -22,7 +22,7 @@ const STORIES = [
           { ref: 'idanas_qm', bed: 1 },
           { ref: 'kivik2' },
           { ref: 'vihals' },
-          { ref: 'fridge-36' },
+          { mod: 'fridge' },
           { label: '灶台前', at: [11.9, 4.2] },
           { label: '马桶前', at: [4.4, 25.6] },
           { label: '衣柜里', at: [14, 27.2] },
@@ -43,7 +43,7 @@ const STORIES = [
           { ref: 'songesand_qm', near: [4.2, 5.5], bed: 2 },
           { ref: 'kivik3' },
           { ref: 'docksta' },
-          { ref: 'fridge-36' },
+          { mod: 'fridgeIn' },
           { ref: 'micke' },
           { label: '主卧衣帽间', at: [31.7, 28.3] },
         ],
@@ -64,7 +64,13 @@ const STORIES = [
       {
         lv: 'lv2',
         from: [12.1, 24.3],
-        to: [{ ref: 'soderhamn3' }, { ref: 'lisabo140' }, { ref: 'fridge-36' }, { ref: 'lagkapten140' }],
+        to: [
+          { ref: 'soderhamn3' },
+          { ref: 'lisabo140' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
+          { ref: 'lagkapten140' },
+        ],
       },
       {
         lv: 'lv3',
@@ -91,7 +97,8 @@ const STORIES = [
         to: [
           { ref: 'kivik3' },
           { ref: 'lisabo140' },
-          { ref: 'fridge-36' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
           { ref: 'malm_qm', bed: 2 },
           { ref: 'trotten' },
           { ref: 'bekant160' },
@@ -121,7 +128,8 @@ const STORIES = [
         to: [
           { ref: 'ekholma3' },
           { ref: 'lisabo140' },
-          { ref: 'fridge-36' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
           { ref: 'malm_km', bed: 2 },
           { ref: 'songesand_qm', bed: 2 },
           { ref: 'malm_qm', bed: 2 },
@@ -135,7 +143,7 @@ const STORIES = [
 /* 在页面里跑：障碍 = 墙 / 窗 / 洁具 / 台面 / 柱 / 楼梯 / 落地家具，逐格算到最近障碍的距离，再按「身宽」从大到小泛洪，
    得到走到每个目标时最窄处有多宽（cm）。地毯、挂墙高处的东西、天花灯不算 */
 function walkProbe({ from, to }) {
-  /* global effWalls, S, effRuns, runNormal, state, itemSpec, isBuiltIn, DOC, floorPts */
+  /* global effWalls, S, effRuns, runNormal, runPointAt, state, itemSpec, isBuiltIn, DOC, floorPts */
   const segs = [];
   const boxes = [];
   for (const w of effWalls())
@@ -156,7 +164,7 @@ function walkProbe({ from, to }) {
   for (const r of effRuns())
     for (let i = 0; i + 1 < r.path.length; i++) {
       const [a, b] = [r.path[i], r.path[i + 1]];
-      const n = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1]);
+      const n = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1], r); // r = 认「换到另一侧」
       box(
         (a[0] + b[0]) / 2 + (n[0] * r.depth) / 2,
         (a[1] + b[1]) / 2 + (n[1] * r.depth) / 2,
@@ -237,6 +245,24 @@ function walkProbe({ from, to }) {
   for (const g of to) {
     if (g.at) {
       goals.push({ label: g.label, hit: (x, y) => Math.hypot(x - g.at[0], y - g.at[1]) < 1.2 });
+      continue;
+    }
+    if (g.mod) {
+      /* 台面上的冰箱 / 烤箱高柜：要站得到它门前（不是走到它旁边），离门 58 cm 以内 */
+      let q = null;
+      let m = null;
+      let r = null;
+      for (const e of effRuns())
+        for (const x of e.modules || []) if (!q && x.type === g.mod) [q, m, r] = [runPointAt(e, x.at), x, e];
+      goals.push({
+        label: g.mod + (q ? ' 门前' : '（没放）'),
+        hit: (x, y) => {
+          if (!q) return false;
+          const [dx, dy] = [x - q.p[0], y - q.p[1]];
+          const out = dx * q.n[0] + dy * q.n[1] - r.depth;
+          return out > 0 && out < 1.9 && Math.abs(dx * Math.cos(q.th) + dy * Math.sin(q.th)) < (m.w || 2) / 2;
+        },
+      });
       continue;
     }
     const c = here.filter((i) => i.ref === g.ref);
