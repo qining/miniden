@@ -628,6 +628,7 @@
     padding:6px 10px; border-radius:6px; pointer-events:none;
   }
   #wMsg:not(:empty){display:block;}
+  #toast.act{pointer-events:auto;} #toast .toastBtn{margin-left:10px; padding:3px 12px;}
   #toast{position:absolute; left:50%; bottom:56px; transform:translateX(-50%); z-index:9999; max-width:min(600px, calc(100% - 48px)); width:max-content;
     padding:8px 14px; border-radius:8px; background:var(--menu-bg); border:1px solid var(--line); box-shadow:var(--shadow-pop); color:var(--text);
     font-size:13px; line-height:1.5; text-align:center; pointer-events:none; opacity:0; transition:opacity .2s;}
@@ -1038,6 +1039,7 @@
       <option value="shower">淋浴</option><option value="mirror">镜子</option>
     </select>
     <label class="wlbl">旋转 <input id="fxRot" type="number" min="0" max="359" step="1" value="0"> °</label>
+    <button class="btn" id="fxRot90" type="button" title="转 90°（R = 15°，[ ] = 1°）">↻ +90°</button>
   </span>
   <span id="outletCtl">
     <select id="olKind" title="点位类型（按类别分组：电源 / 网络电视 / 水 / 燃气 / 风）"><option value="std">普通插座</option></select>
@@ -2971,6 +2973,8 @@ function deleteCurrentPlan(){
     wMsg('删除「'+cur.name+'」会连同它的存档一起删掉（'+(LAY.list.length>1 ? '它的 '+LAY.list.length+' 套方案和每套的家具' : '已摆家具')+'也在里面）。再点一次确认，或切到别的户型。', true);
     return false;
   }
+  flushPendingDocWrites(); save(); saveGeo();   // 撤销要能整份拿回来：先把还没写的写进去，再留一份原样的存档
+  const back = {id:PLAN_ID, meta:cur, kv:[PLANS.docKeyFor(PLAN_ID), PLANS.itemsKeyFor(PLAN_ID), badDocKey()].map(k=>[k, STORE.get(k)])};
   const next = PLANS.removePlan(PLAN_REG, PLAN_ID);
   if(!next){ disarmPlanDel(); wMsg('这份户型删不掉：'+BUILTIN_WORD+'不能删，或它是最后一份', true); return false; }
   try{ STORE.remove(PLANS.docKeyFor(PLAN_ID)); STORE.remove(PLANS.itemsKeyFor(PLAN_ID)); STORE.lsRemove(PLANS.revKeyFor(PLAN_ID)); delete planRevKnown[PLAN_ID];   // S28-04：修订号一起删（别的页还开着这份 → 它下一次写就知道这份没了）
@@ -2980,7 +2984,19 @@ function deleteCurrentPlan(){
   PLAN_REG = next;
   saveRegistry();
   switchPlan(target, true);
-  toast('已删除户型「'+cur.name+'」', 3500);
+  toastDo('已删除户型「'+cur.name+'」', '撤销', ()=>undeletePlan(back), 10000);
+  return true;
+}
+/* 刚删的那份整份放回来（墙、家具、每套方案），并切回去 */
+function undeletePlan(back){
+  if(PLANS.planById(PLAN_REG, back.id)) return false;
+  if(photoFrozen('撤销删除')) return false;
+  if(planFullNow()){ toast(planLimitMsg(), 6000); return false; }
+  for(const [k, v] of back.kv) if(v!=null) STORE.set(k, v);
+  delete planRevKnown[back.id];
+  PLAN_REG = {...PLAN_REG, plans:PLAN_REG.plans.concat([back.meta])};
+  saveRegistry(); switchPlan(back.id, true);
+  toast('「'+back.meta.name+'」回来了', 3000);
   return true;
 }
 /* ---------- S24c：方案的切换 / 新建 / 复制 / 改名 / 删除（research/13 U8） ----------
@@ -5817,10 +5833,23 @@ function riders(it){ const sp=itemSpec(it); if(!sp || !LAMP_ON.includes(sp.kind)
   return state.items.filter(o=>{ if(o===it || !onCurLevel(o)) return false; const q=itemSpec(o); return q && q.kind==='tableLamp' && Math.abs(itemZ(o)-top)<0.02 && GEO_PTS.pointInPoly([o.x,o.y], P); }).map(o=>({it:o, ox:o.x-it.x, oy:o.y-it.y, rider:true})); }
 /* 壁挂件还认通高壁炉墙的正面（电视贴在上面） */
 function breastFaces(it){ const B=[]; for(const o of state.items){ if(o===it || !onCurLevel(o)) continue; const sp=itemSpec(o); if(fpBreast(sp)) B.push(itCorners(o, sp)); } return B.length ? GEO_PTS.wallFaces(B, 0.3, true) : []; }
+/* 壁挂件（电视 / 挂画 / 镜前灯）：靠近一面墙就转过去、背面贴上墙皮，再让开两头的侧墙 —— 以前只贴不转，拖到侧墙上半截插在墙里 */
+function hungSnap(spec, x, y, rFt){
+  const W=cm2ft(spec.w), D=cm2ft(spec.d), faces=placementObstacles().faces; let b=null, bd=Math.max(1.2, rFt);
+  faces.forEach((q, i)=>{ const ex=q.b[0]-q.a[0], ey=q.b[1]-q.a[1], L=Math.hypot(ex,ey); if(L<0.8) return;
+    const t=((x-q.a[0])*ex+(y-q.a[1])*ey)/L, dn=(x-q.a[0])*q.n[0]+(y-q.a[1])*q.n[1]; if(t<0 || t>L || dn<-0.6) return;
+    const g=Math.abs(dn-D/2); if(g<bd){ bd=g; b={q, i, dn}; } });
+  if(!b) return null;
+  const n=b.q.n, rot=normDeg(Math.round(Math.atan2(-n[0], n[1])*18000/Math.PI)/100), x1=x+n[0]*(D/2-b.dn), y1=y+n[1]*(D/2-b.dn);
+  const sn=sidePush(x1, y1, n, W/2);
+  return {x:FT4(sn.x), y:FT4(sn.y), faces:[b.i], rot};
+}
 function snapItemPos(it, spec, x, y, rFt, noSnap, opt){
+  if(!noSnap && spec && spec.kind==='vanityLight' && !(opt && opt.noRotate)){ const h=hungSnap(spec, x, y, rFt); if(h) return h; }
   if(noSnap || !spec || isLight(spec)) return {x, y, faces:[], rot:null};
   if(spec.z>0 && spec.kind!=='fireplace'){ const bf=breastFaces(it), r1=opt && opt.rot0!=null ? opt.rot0 : (it.rot||0), sb=bf.length ? GEO_PTS.snapBox({cx:x, cy:y, w:cm2ft(spec.w), d:cm2ft(spec.d), rot:r1}, bf, rFt) : null;
-    if(sb && sb.faces.length) return {x:FT4(x+sb.dx), y:FT4(y+sb.dy), faces:sb.faces.map(()=>-1), rot:null}; }
+    if(sb && sb.faces.length) return {x:FT4(x+sb.dx), y:FT4(y+sb.dy), faces:sb.faces.map(()=>-1), rot:null};
+    if(!(opt && opt.noRotate)){ const h=hungSnap(spec, x, y, rFt); if(h) return h; } }
   const r0 = opt && opt.rot0!=null ? opt.rot0 : (it.rot||0);
   const rr = (opt && opt.noRotate) ? null : wallAlignRot(spec, x, y, r0, rFt);
   const sn=GEO_PTS.snapBox({cx:x, cy:y, w:cm2ft(spec.w), d:cm2ft(spec.d), rot: rr!=null ? rr : r0}, placementObstacles().faces, rFt);
@@ -6819,7 +6848,7 @@ window.addEventListener('keydown', ev=>{
       if(drag && drag.mode==='wMove'){ if(drag.net) wnetApply(drag.net, null); else if(drag.seg){ drag.seg.x1=drag.ox1; drag.seg.y1=drag.oy1; drag.seg.x2=drag.ox2; drag.seg.y2=drag.oy2; } drag=null; build2D(); return; }
       if(drag && drag.mode==='pMove'){ if(drag.pts) drag.pts.forEach((q,i)=>{ q[0]=drag.orig[i][0]; q[1]=drag.orig[i][1]; }); drag=null; build2D(); return; }
       if(drag && (drag.mode==='dMove'||drag.mode==='dEnd'||drag.mode==='nMove'||drag.mode==='nEnd')){ drag.link.rollback(); drag=null; build2D(); return; }
-      if(drag && drag.mode==='fxMove'){ const f=selFixture(); if(f) Object.assign(f, drag.o); drag=null; build2D(); return; }
+      if(drag && drag.mode==='fxMove'){ const f=selFixture(); if(f){ Object.assign(f, drag.o); if(drag.rot0) f.rot=drag.rot0; else delete f.rot; } drag=null; build2D(); return; }
       if(drag && drag.mode==='stMove'){ const st=selStair(); if(st) st.path=drag.orig.map(p=>[p[0],p[1]]); drag=null; build2D(); return; }
       if(drag && drag.mode==='olMove'){ const o=selOutlet(); if(o){ for(const k of Object.keys(drag.o)){ if(drag.o[k]===undefined) delete o[k]; else o[k]=drag.o[k]; } } drag=null; build2D(); return; }
       /* S29-09：正在画的线 = 收口（够成形就留下：墙 ≥ 2 个点、柱 ≥ 3、台面 / 楼梯 ≥ 2，和点「完成 Esc」一样；一步撤销），
@@ -9028,7 +9057,35 @@ function startRunDrag(ev, p0){
   svg.setPointerCapture(ev.pointerId);
   drawWallEdit(); updateWallBarFromSel();
 }
+/* 洁具背靠墙：马桶水箱 / 浴缸长边 / 洗手台 / 淋浴的背面贴到最近那面墙皮上，另一边碰到侧墙就推开（不穿墙）；墙角淋浴把角转进墙角。
+   放下、拖动同一条；离墙远（背面离墙皮 > 27cm）= 不吸。返回 {cx, cy, rot} 或 null */
+/* 背已经贴在法线 n 的墙上：两头碰到侧墙就沿墙推开（或 15cm 以内吸过去）。half = 沿墙方向的半宽 */
+function sidePush(x, y, n, half){
+  const hit=[]; for(const [i, q] of placementObstacles().faces.entries()){ if(Math.abs(q.n[0]*n[0]+q.n[1]*n[1])>0.3) continue;
+    const ex=q.b[0]-q.a[0], ey=q.b[1]-q.a[1], L=Math.hypot(ex,ey)||1, t=((x-q.a[0])*ex+(y-q.a[1])*ey)/L, dn=(x-q.a[0])*q.n[0]+(y-q.a[1])*q.n[1];
+    if(t<-0.05 || t>L+0.05 || dn<-0.05 || dn>half+0.5) continue; hit.push({i, n:q.n, d:half-dn}); }
+  hit.sort((a,b)=>b.d-a.d); const h=hit[0]; return h ? {x:x+h.n[0]*h.d, y:y+h.n[1]*h.d, face:h} : {x, y, face:null};
+}
+var FX_BACK_TYPES=['toilet','tub','shower','basin','counter','vanity'];
+function fxBackAt(f, cx, cy, w, d){
+  if(!FX_BACK_TYPES.includes(f.t)) return null;
+  const east=f.t==='toilet' && f.dir!=='S', hd=(east ? w : d)/2;   // 旧朝向的马桶水箱在局部 +x，其余的背都在局部 −y
+  const faces=placementObstacles().faces; let b=null, bg=0.9;
+  for(const q of faces){ const ex=q.b[0]-q.a[0], ey=q.b[1]-q.a[1], L=Math.hypot(ex,ey); if(L<0.8) continue;
+    const t=((cx-q.a[0])*ex+(cy-q.a[1])*ey)/L, dn=(cx-q.a[0])*q.n[0]+(cy-q.a[1])*q.n[1]; if(t<-0.3 || t>L+0.3 || dn<-0.2) continue;
+    const g=Math.abs(Math.max(0, dn-hd))+Math.max(0, hd-dn)*0.2; if(dn-hd<0.9 && g<bg){ bg=g; b={q, dn}; } }
+  if(!b) return null;
+  const n=b.q.n, R0=Math.atan2(-n[0], n[1])*180/Math.PI;
+  let rot=normDeg(Math.round((R0-(east ? 90 : 0))*100)/100), x=cx+n[0]*(hd-b.dn), y=cy+n[1]*(hd-b.dn);
+  const sn=sidePush(x, y, n, (east ? d : w)/2); x=sn.x; y=sn.y;
+  const c=f.form==='neo' ? -1 : f.form==='quad' ? 1 : 0;
+  if(c && Math.abs(w-d)<0.05){ const loc=[Math.cos(rot*Math.PI/180), Math.sin(rot*Math.PI/180)];   // 靠着哪一侧的墙：局部 ±x
+    const m=sn.face && sn.face.n; if(m && (m[0]*loc[0]+m[1]*loc[1]>0 ? -1 : 1)!==c) rot=normDeg(rot+(c<0 ? 90 : -90)); }
+  return {cx:x, cy:y, rot};
+}
 function fixtureWallSnap(cx, cy, type){
+  if(type==='toilet' || type==='tub' || type==='shower' || type==='basin'){ const nx=FX_NEXT[type]||{}, dm=nx.form ? fxDimsFor(type, nx.form, nx.wcm, nx.size) : null, D=FX_DEFS[type];
+    return fxBackAt({t:type, form:nx.form, dir:nx.dir}, cx, cy, dm ? dm[0] : D.w, dm ? dm[1] : D.d); }
   // 台柜/镜子：吸附到最近实墙内表面——长边平行墙、短边（厚度）贴墙，
   // 法线指向点击侧（点哪边就贴哪边）。返回 null = 附近无墙，自由放置。
   if(!['counter','mirror','vanity'].includes(type)) return null;
@@ -9063,7 +9120,7 @@ function fixtureWallSnap(cx, cy, type){
 function startFxDrag(ev, p0){
   const f=selFixture(); if(!f) return;
   drag={mode:'fxMove', px:p0[0], py:p0[1], cX:ev.clientX, cY:ev.clientY,
-        o:{x1:f.x1,y1:f.y1,x2:f.x2,y2:f.y2}, moved:false, undoKey:'drag:fx:'+f.id};
+        o:{x1:f.x1,y1:f.y1,x2:f.x2,y2:f.y2}, rot0:f.rot, moved:false, undoKey:'drag:fx:'+f.id};
   svg.setPointerCapture(ev.pointerId);
   drawWallEdit(); updateWallBarFromSel();
 }
@@ -11075,6 +11132,11 @@ function wallEditMove(ev){
     const f=selFixture(); if(!f) return;
     const dx=FT2(p0[0]-drag.px), dy=FT2(p0[1]-drag.py);
     f.x1=drag.o.x1+dx; f.y1=drag.o.y1+dy; f.x2=drag.o.x2+dx; f.y2=drag.o.y2+dy;
+    /* 拖到墙边 = 背靠墙（按住 Alt 不吸）；离开墙就转回起手的角度。内置户型自带的洁具照旧原样平移 */
+    let r=drag.rot0||0;
+    if(f.src==='user' && !ev.altKey){ const w=f.x2-f.x1, d=f.y2-f.y1, k=fxBackAt(f, (f.x1+f.x2)/2, (f.y1+f.y2)/2, w, d);
+      if(k){ r=k.rot; f.x1=FT4(k.cx-w/2); f.x2=FT4(k.cx+w/2); f.y1=FT4(k.cy-d/2); f.y2=FT4(k.cy+d/2); } }
+    if(r) f.rot=r; else delete f.rot;
     build2Dlight(); return;
   }
   if(drag.mode==='stMove'){
@@ -15128,7 +15190,8 @@ function showPhotoResult(cv, info){
     cap.textContent = info.lost
       ? `⚠ 显卡上下文被重置，只完成 ${info.spp}/${info.want} 次采样（用时 ${info.secs.toFixed(0)}s）`
         + ' —— 画面会偏噪，建议降一档质量重跑'
-      : `${info.spp} 次采样 · 用时 ${info.secs.toFixed(0)}s`;
+      : `用时 ${info.secs.toFixed(0)} 秒`;
+    cap.title = info.spp+' 次采样';
     box.appendChild(cap);
   }
   const img=new Image(); img.src=cv.toDataURL('image/png');
@@ -16233,7 +16296,7 @@ function ptRender(samples, ptOpts){
       ptDispose();
       renderer.setSize(canvas.clientWidth||canvas.width, canvas.clientHeight||canvas.height, false);
       renderer.setPixelRatio(savedPR);
-      three.photo = null; bar.style.display = 'none';
+      three.photo = null; bar.style.display = 'none'; bar.title='';
       if(three._resizePending || three.lowRes){ three._resizePending=false; clearTimeout(three.hiTimer); three.lowRes=false; three.resize(); }
       wallCutApply(); selHiVis();   // S29d：拍完照回到原来的档位 / 描边
       requestShadowUpdate(); requestRender();
@@ -16306,13 +16369,18 @@ function ptRender(samples, ptOpts){
     };
     try{ calibrate(); }catch(e){ console.warn('分块标定失败，用默认 8x8:', e.message); }
 
+    /* 进度条只写百分比和还要多久；采样数 / 三角形 / 分块这些收进悬停提示。机器扛不住这一档时才多说一句 */
+    const fmt = (v)=> v>=60 ? Math.floor(v/60)+' 分 '+String(Math.round(v%60)).padStart(2,'0')+' 秒' : Math.max(1, Math.round(v))+' 秒';
+    let lastEta=0;
+    const progUI=(frac, eta, note)=>{ if(eta) lastEta=eta;
+      lbl.textContent='正在拍效果图 '+(frac*100).toFixed(1)+'%'+(lastEta>1 ? ' · 约剩 '+fmt(lastEta) : '')+(weakGPU ? ' · 有点慢，可以取消后换「快速预览」' : '');
+      bar.title='光线追踪 '+spp+'/'+samples+' 次采样 · 已用 '+fmt((performance.now()-t0)/1000)+' · '+fmtNum(PT.nTri)+' 三角形 / '+PT.nLight+' 光源'+(denoiseOn ? ' · 降噪开' : '')
+        +(perTile>0 ? ' · '+perTile.toFixed(0)+'ms/块 @'+TX+'x'+TX : '')+(weakGPU ? ' · 单块仍需 '+weakGPU+'ms' : '')+(note ? ' · '+note : ''); };
     const step = ()=>{
       if(cancelled){ finish(true); return; }
       if(ctxLost){ finish(false); return; }        // 上下文没了：拿现有采样收工并告知
       if(!fenceReady()){                           // 上一批 GPU 还没画完就别再排新的
-        const el0 = ((performance.now()-t0)/1000).toFixed(1);
-        lbl.textContent = '光线追踪 '+(((spp + tile/NT)/samples)*100).toFixed(1)+'%（'+spp+'/'+samples
-          +' spp · 已用 '+el0+'s · 等待 GPU…）';
+        progUI((spp + tile/NT)/samples, 0, '等待 GPU');
         setTimeout(step, 8); return;
       }
       // 按实测单块耗时调批量，目标一批 ~40ms：太小调度开销大，太大踩看门狗。
@@ -16363,12 +16431,7 @@ function ptRender(samples, ptOpts){
       const frac = (spp + tile/NT) / samples;
       const el = (now-t0)/1000;
       const eta = frac>0.004 ? Math.max(0, el/frac - el) : 0;
-      const fmt = (v)=> v>=60 ? Math.floor(v/60)+'分'+String(Math.round(v%60)).padStart(2,'0')+'秒' : v.toFixed(0)+'秒';
-      lbl.textContent = '光线追踪 '+(frac*100).toFixed(1)+'%（'+spp+'/'+samples+' spp · 已用 '+fmt(el)+
-        (eta>1?' · 约剩 '+fmt(eta):'')+' · '+fmtNum(PT.nTri)+' 三角形 / '+PT.nLight+' 光源'+
-        (denoiseOn?' · 降噪开':'')
-        +(perTile>0?' · '+perTile.toFixed(0)+'ms/块 @'+TX+'x'+TX:'')+'）'
-        +(weakGPU? ' ⚠ 单块仍需 '+weakGPU+'ms，这台机器建议降到快速预览档' : '');
+      progUI(frac, eta);
       if(spp >= samples){ finish(false); return; }
       setTimeout(step, 0);
     };
@@ -28369,6 +28432,7 @@ document.querySelectorAll('#wtoolSeg button, #decoToolSeg button').forEach(b=>{
     document.querySelectorAll('#wtoolSeg button, #decoToolSeg button').forEach(x=>{ if(x.dataset.t!=='pipette') x.classList.toggle('on',x===b); });   // 吸管按钮的高亮只由 pipSet 管（= PIP.on）
     wallEdit.sel=null; drawWallEdit(); updateWallBarFromSel(); };
 });
+$('#fxRot90').onclick=()=>{ $('#fxRot90').blur(); if(!selFixture()){ wMsg('先点一件洁具，再转它', true); return; } $('#fxRot').value=((+$('#fxRot').value||0)+90)%360; $('#fxRot').onchange(); };
 $('#fxRot').onchange=()=>{
   const f=selFixture(); if(!f) return;
   let v=Math.round((+($('#fxRot').value)||0));
@@ -32099,6 +32163,12 @@ $('#photoCancel').onclick=()=>{ if(three&&three.photo) three.photo.cancel(); };
 $('#photoModal').onclick=(e)=>{ if(e.target.id==='photoModal') e.target.style.display='none'; };
 /* 底图对照 */
 let _toastTimer=null;
+/* 带一个按钮的提示（撤销这一类）：几秒内点得到 */
+function toastDo(msg, label, fn, ms){
+  toast(msg, ms); const t=document.getElementById('toast'); if(!t) return;
+  const b=document.createElement('button'); b.type='button'; b.className='btn toastBtn'; b.textContent=label; b.onclick=()=>{ b.remove(); t.style.opacity='0'; t.classList.remove('act'); fn(); };
+  t.append(' ', b); t.classList.add('act'); toastPlace();
+}
 function toast(msg, ms){   // 非阻塞提示（headless 下 window.alert 会永久阻塞页面）
   /* S28-66：挂进画布（#stage），摆在左下角提示行 / 编辑提示的上方（以前 fixed 在窗口底边，三种宽度下都压住「? 快捷键」3.5–8 秒）；
      菜单底色 + 描边 + 阴影（设计 token），role=status 给读屏 */
@@ -32106,9 +32176,9 @@ function toast(msg, ms){   // 非阻塞提示（headless 下 window.alert 会永
   const host=$('#stage') || document.body;
   if(!t){ t=document.createElement('div'); t.id='toast'; t.setAttribute('role','status'); t.setAttribute('aria-live','polite'); host.appendChild(t); }
   else if(t.parentElement!==host) host.appendChild(t);
-  t.textContent=msg=unitTxt(String(msg==null ? '' : msg)); t.style.opacity = msg ? '1' : '0';
+  t.textContent=msg=unitTxt(String(msg==null ? '' : msg)); t.style.opacity = msg ? '1' : '0'; t.classList.remove('act');
   toastPlace();
-  clearTimeout(_toastTimer); _toastTimer=setTimeout(()=>{ t.style.opacity='0'; }, ms||3500);
+  clearTimeout(_toastTimer); _toastTimer=setTimeout(()=>{ t.style.opacity='0'; t.classList.remove('act'); }, ms||3500);
 }
 /* 竖直位置：画布底边往上，让过横向上和它重叠的那些角落元素（提示行 / 编辑提示 / 清单芯片） */
 function toastPlace(){

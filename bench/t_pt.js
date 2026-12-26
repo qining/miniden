@@ -398,7 +398,8 @@ async function runPT() {
         pctB.every((v, i) => i === 0 || v >= pctB[i - 1] - 0.01),
       '降噪关 ' + pctA.length + ' 次 / 降噪开 ' + pctB.length + ' 次采样点，各自单调'
     );
-    T('pt-progress-fine-grained', pctA.length >= 20, pctA.length + ' 次进度更新（粒度太粗会让用户以为卡住了）');
+    // 文案只剩百分比和剩余时间：「等待 GPU」、毫秒数不再算一次变化，8 次采样至少 8 次
+    T('pt-progress-fine-grained', pctA.length >= 8, pctA.length + ' 次进度更新（粒度太粗会让用户以为卡住了）');
     T(
       'pt-fence-throttles',
       typeof WebGL2RenderingContext !== 'undefined' && !!three.renderer.getContext().fenceSync,

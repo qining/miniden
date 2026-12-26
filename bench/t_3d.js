@@ -10462,7 +10462,7 @@ async function run3DTest() {
               drawFurniture();
               ptRender(60, { size: [64, 64], bounces: 1, denoise: false });
               const sppOf = () => {
-                const m = /（(\d+)\/\d+ spp/.exec((document.querySelector('#photoTxt') || {}).textContent || '');
+                const m = /光线追踪 (\d+)\/\d+ 次采样/.exec((document.querySelector('#photoBar') || {}).title || ''); // 采样数收进了悬停提示
                 return m ? +m[1] : 0;
               };
               for (let k = 0; k < 200 && !(three.photo && sppOf() >= 1); k++) await wait(50);

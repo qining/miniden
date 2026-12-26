@@ -8022,4 +8022,119 @@ export const FLOWS = [
       await t.waitFor(`docImported() && !!DOC.baseImage`, 8000, '导入');
     },
   },
+  {
+    name: 'novice-placing',
+    title:
+      '新手走查 · 放东西（真实鼠标）：真画一间房 → 右墙边点一下放马桶 = 水箱靠墙、不穿墙 → 浴缸先放屋中间、拖到下墙 = 贴墙，点「+90°」转 → 电视拖到左墙 = 自动转过去贴上、不穿墙 → 删掉这份户型，点提示里的「撤销」= 墙、洁具、家具整份回来 → 拍效果图时进度只有百分比和剩余时间',
+    run: async (t) => {
+      await t.step('空白户型，画房间：真点两个对角');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const o = await t.eval(
+        `(()=>{const P=floorPts();return {x:Math.min(...P.map(p=>p[0]))+3, y:Math.min(...P.map(p=>p[1]))+3};})()`
+      );
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '改户型');
+      await t.click('#wtoolSeg button[data-t="rect"]');
+      await t.click(await t.planPoint(o.x, o.y));
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '第一个角');
+      await t.click(await t.planPoint(o.x + 14, o.y + 11));
+      await t.waitFor(`effRooms().length===1`, 6000, '围成一间');
+      const R = await t.eval(`(()=>{const b=polyBB(effRooms()[0].poly); return {x0:b[0],y0:b[1],x1:b[2],y1:b[3]};})()`);
+      // 一件东西的四个角离房间内墙皮最多伸出多少（ft；≤ 0 = 没穿墙），以及背面（局部 −y / 旧马桶的 +x）朝哪
+      const out = (kind) =>
+        t.eval(`(()=>{const R=${JSON.stringify(R)};
+          const f=${kind === 'fx' ? 'selFixture()' : 'state.items.find(i=>i.uid===selected)'}; if(!f) return null;
+          const sp=${kind === 'fx' ? 'null' : 'itemSpec(f)'};
+          const c=sp ? GEO_PTS.obbCorners(f.x,f.y,cm2ft(sp.w),cm2ft(sp.d),f.rot||0) : GEO_PTS.obbCorners((f.x1+f.x2)/2,(f.y1+f.y2)/2,f.x2-f.x1,f.y2-f.y1,f.rot||0);
+          const r=(f.rot||0)*Math.PI/180, east=!sp && f.t==='toilet' && f.dir!=='S', l=east?[1,0]:[0,-1];
+          const back=[l[0]*Math.cos(r)-l[1]*Math.sin(r), l[0]*Math.sin(r)+l[1]*Math.cos(r)].map(v=>Math.round(v));
+          const over=Math.max(...c.map(p=>Math.max(R.x0-p[0], p[0]-R.x1, R.y0-p[1], p[1]-R.y1)));
+          const gap={'1,0':R.x1-Math.max(...c.map(p=>p[0])), '-1,0':Math.min(...c.map(p=>p[0]))-R.x0, '0,1':R.y1-Math.max(...c.map(p=>p[1])), '0,-1':Math.min(...c.map(p=>p[1]))-R.y0}[back.join()];
+          return {over:+over.toFixed(3), back:back.join(), gap:gap==null?null:+gap.toFixed(3), rot:f.rot||0};})()`);
+
+      await t.step('装修 → 放洁具：马桶点在右墙边');
+      await t.click('#modeDeco');
+      await t.click('#decoToolSeg button[data-t="fx"]');
+      await t.eval(
+        `(()=>{const s=document.querySelector('#fxType'); s.value='toilet'; s.dispatchEvent(new Event('change'));})()`
+      );
+      await t.click(await t.planPoint(R.x1 - 0.7, R.y0 + 4));
+      const wc = await out('fx');
+      t.assert(
+        'novice-toilet-back-to-wall',
+        !!wc && wc.over < 0.02 && wc.back === '1,0' && Math.abs(wc.gap) < 0.02,
+        JSON.stringify(wc)
+      );
+
+      await t.step('浴缸点在屋中间 → 真拖到左下角 → 点 +90°');
+      await t.eval(
+        `(()=>{const s=document.querySelector('#fxType'); s.value='tub'; s.dispatchEvent(new Event('change'));})()`
+      );
+      const mid = await t.planPoint(R.x0 + 7, R.y0 + 5);
+      await t.click(mid);
+      const tub0 = await out('fx');
+      await t.click('#decoToolSeg button[data-t="deco"]');
+      await t.click(mid);
+      await t.drag(mid, await t.planPoint(R.x0 + 2.2, R.y1 - 0.9), { steps: 14 });
+      const tub1 = await out('fx');
+      await t.shot('novice-bath');
+      await t.click('#fxRot90');
+      const tub2 = await out('fx');
+      t.assert(
+        'novice-tub-drag-snaps-and-turns',
+        tub0.rot === 0 && tub1.over < 0.02 && Math.abs(tub1.gap) < 0.02 && (tub2.rot - tub1.rot + 360) % 360 === 90,
+        `屋中间 ${JSON.stringify(tub0)} · 拖到墙边 ${JSON.stringify(tub1)} · +90° 后 ${tub2.rot}°`
+      );
+
+      await t.step('摆家具：挂墙电视 → 真拖到左墙');
+      await t.click('#modeFurn');
+      const tv = await t.eval(
+        `(()=>{const c=CATALOG.find(c=>+c.z>0 && c.w>80 && c.d<20 && !isLight(c) && c.kind!=='fireplace'); addItem(c.id); const i=state.items.find(i=>i.uid===selected); return {id:c.id, x:i.x, y:i.y};})()`
+      );
+      await t.drag(await t.planPoint(tv.x, tv.y), await t.planPoint(R.x0 + 0.5, R.y0 + 4), { steps: 16 });
+      const tv1 = await out('item');
+      await t.shot('novice-tv');
+      t.assert(
+        'novice-tv-turns-onto-side-wall',
+        tv1.over < 0.02 && tv1.back === '-1,0' && Math.abs(tv1.gap) < 0.02,
+        `${tv.id} ${JSON.stringify(tv1)}`
+      );
+
+      await t.step('户型 ▾ → 删除两下 → 点提示里的「撤销」');
+      const st = `JSON.stringify([DOC.walls.map(w=>w.geom), DOC.fixtures.filter(f=>f.src==='user').map(f=>[f.t,f.x1,f.y1,f.rot||0]), state.items.map(i=>[i.ref,i.x,i.y,i.rot,i.z]), effRooms().length])`;
+      const before = await t.eval(`[PLAN_ID, ${st}]`);
+      await t.click('#btnPlanDel');
+      await t.click('#btnPlanDel');
+      await t.waitFor(`PLAN_ID===BUILTIN_PLAN_ID`, 8000, '删掉以后回到示例');
+      const gone = await t.eval(`STORE.get(PLANS.docKeyFor(${JSON.stringify(before[0])}))===null`);
+      await t.click('#toast .toastBtn');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '撤销删除');
+      const after = await t.eval(`[PLAN_ID, ${st}]`);
+      await t.reload();
+      await t.waitFor(`state.items.length===1`, 8000, '刷新后家具还在');
+      const again = await t.eval(`[PLAN_ID, ${st}]`);
+      t.assert(
+        'novice-delete-plan-undo',
+        gone && after[0] === before[0] && after[1] === before[1] && again[1] === before[1],
+        `删掉=${gone} · 撤销后一样=${after[1] === before[1]} · 刷新后一样=${again[1] === before[1]}`
+      );
+
+      await t.step('拍效果图：进度只写百分比和剩余时间');
+      await t.click('[data-view="3d"]').catch(() => t.eval(`setView('3d')`));
+      await t.eval(`(()=>{setView('3d'); setCamMode('fp');})()`);
+      await t.eval(`new Promise(r=>setTimeout(r, 1500))`);
+      const pg =
+        await t.eval(`new Promise(res=>{const seen=[], b=document.querySelector('#photoBar'), l=document.querySelector('#photoTxt');
+        const mo=new MutationObserver(()=>seen.push([l.textContent, b.title])); mo.observe(l,{childList:true,characterData:true,subtree:true});
+        ptRender(4,{size:[64,64],bounces:2,onDone:()=>{mo.disconnect(); res(seen);}}); setTimeout(()=>res(seen), 60000);})`);
+      const run = pg.filter((x) => /%/.test(x[0]));
+      t.assert(
+        'novice-photo-progress-plain',
+        run.length > 0 && run.every((x) => !/spp|三角形|光源|ms/.test(x[0])) && run.some((x) => /三角形/.test(x[1])),
+        `「${(run[run.length - 1] || [''])[0]}」· 悬停「${(run[run.length - 1] || ['', ''])[1]}」`
+      );
+    },
+  },
 ];
