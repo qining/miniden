@@ -123,11 +123,11 @@ p.fixture('toilet', 456, 1372, 527, 1481, { dir: 'S', rot: 270 });
 p.fixture('tub', 453, 1500, 658, 1620, {});
 p.fixture('mirror', 430, 1210, 436, 1350, { fa: 'E' });
 
-// 一字厨房：灶 → 洗碗机 → 水槽，冰箱单独摆（白色法式对开）
+// 一字厨房：灶 + 微波炉一体烟机 → 洗碗机 → 水槽 → 冰箱（上方短吊柜）
 p.run({
   path: [
     [p.X(1048), p.Y(451)],
-    [p.X(1048), p.Y(861)],
+    [p.X(1048), p.Y(988)],
   ],
   depth: p.L(88),
   topH: 3,
@@ -139,6 +139,8 @@ p.run({
     { at: p.L(534 - 451), type: 'cooktop', w: 2.5 },
     { at: p.L(645 - 451), type: 'dishwasher', w: 2 },
     { at: p.L(746 - 451), type: 'sink', w: 1.9 },
+    { at: p.L(924 - 451), type: 'fridge', w: 3, over: true }, // 冰箱上方那段短吊柜
+    { at: p.L(534 - 451), type: 'hood', w: 2.5, hood: 'micro' },
   ],
 });
 
@@ -152,7 +154,6 @@ const items = [
   it('vihals', 740, 465, 0),
   it('vihals-chair-1', 640, 465, 270),
   it('vihals-chair-1', 840, 465, 90),
-  it('fridge-36', 985, 924, 90),
   it('washer-27', 1006, 1151, 90),
   it('dryer-27', 1006, 1151, 90, { z: 3.26 }),
   it('dl-6', 845, 1180, 0),

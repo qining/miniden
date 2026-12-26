@@ -335,19 +335,33 @@ p.counter([1558, 221], [1558, 652], 50, {
   upper: { h: 107, gap: 55, c: 'same' },
   modules: [
     { at: p.L(377 - 221), type: 'cooktop', w: 3 },
+    { at: p.L(377 - 221), type: 'hood', w: 3 },
     { at: p.L(491 - 221), type: 'sink', w: 2.6 },
     { at: p.L(560 - 221), type: 'dishwasher', w: 2 },
   ],
 });
-p.counter([1608, 221], [1746, 221], 51, kit);
-// 烤箱高柜（一整面到 8 ft）。背边故意画在前沿：两侧都是室内时 app 把柜体往轮廓中心那边伸，贴南墙画会翻进走廊
-p.counter([1608, 600], [1746, 600], 52, { ...kit, topH: 8 });
+const tallTop = { upper: { h: 107, gap: 55, c: 'same' } };
+p.counter([1608, 221], [1828, 221], 51, {
+  ...kit,
+  ...tallTop,
+  modules: [{ at: p.L(1787 - 1608), type: 'fridgeIn', w: p.L(82) }],
+});
+// 南墙一整面高柜：储物 / 微波炉 + 烤箱 / 储物
+p.counter([1608, 652], [1746, 652], 52, {
+  ...kit,
+  ...tallTop,
+  side: -1,
+  modules: [
+    { at: p.L(19), type: 'tall', w: p.L(38) },
+    { at: p.L(69), type: 'oven', oven: 'combo', w: p.L(62) },
+    { at: p.L(119), type: 'tall', w: p.L(38) },
+  ],
+});
 /* 岛台：柜体朝哪边是 app 按轮廓顶点平均位置猜的 —— 背边画在远离那个点的一侧 */
 const avgX = p.doc.floorOutline.reduce((s, q) => s + q[0], 0) / p.doc.floorOutline.length;
 const isl = avgX > p.X(1745) ? 1708 : 1783;
 p.counter([isl, 367], [isl, 513], 75, kit);
 for (const y of [398, 440, 482]) p.it('bergmund_bar', 1797, y, 90);
-p.it('fridge-36', 1786, 257, 0);
 p.it('pendant', 1745, 410);
 p.it('pendant', 1745, 470);
 
@@ -373,27 +387,27 @@ p.fx('shower', 1425, 2024, 1588, 2104, 'S', { form: 'rect', frame: 'none' });
 p.fx('toilet', 1663, 2040, 1723, 2078, 'E');
 
 /* ---------- 家具 ---------- */
-// 起居：大 L 形沙发用两件三人沙发拼
-p.it('stoense23', 2200, 455, 90);
-p.it('ekholma3', 2050, 440, 270);
-p.it('ekholma3', 2180, 590, 180);
+// 起居：大 L 形沙发，拐角在西南
+p.it('tatarlonn', 2200, 440, 90);
+p.it('kivik-l', 2136, 521, 180, { color: '#cfc8ba' });
 p.it('listerby_ct', 2170, 450, 90);
 p.it('murphy-0', 2330, 390, 100);
 p.it('murphy-0', 2315, 480, 100);
-p.it('borgeby', 2060, 580);
+p.it('borgeby', 2292, 596);
+p.it('blidvader-0', 2292, 596, 0, { z: 1.378 });
 p.it('nyfors-0', 2050, 335, 0);
 p.it('vittsjo_sh', 2040, 772, 180);
-p.it('blodflaeder-seine', 1930, 785, 180, { z: 4.4 });
-// 壁炉在图上靠北墙，目录没有壁炉：用电视 + 边柜占位
-p.it('tv-65', 2150, 224, 0, { z: 4 });
-p.it('besta180', 2150, 240, 0);
-// 餐厅 8 人：两张桌子拼长桌
-for (const y of [385, 499]) p.it('lisabo140', 1390, y, 90);
+p.it('art-tall-b', 1930, 785, 180, { z: 2.8 });
+// 壁炉在图上靠北墙，电视挂在壁炉台上方
+p.it('fp-gas36', 2150, 231, 0);
+p.it('tv-65', 2150, 224, 0, { z: 4.757 });
+// 餐厅 8 人
+p.it('karskar300', 1390, 442, 90);
 for (const y of [350, 414, 470, 534]) {
-  p.it('teodores', 1343, y, 270);
-  p.it('teodores', 1437, y, 90);
+  p.it('teodores', 1336, y, 270);
+  p.it('teodores', 1444, y, 90);
 }
-p.it('pendant', 1390, 442);
+p.it('ring-2t', 1390, 442);
 p.it('colin-0', 1511, 440, 90);
 // 门厅 / 走廊
 p.it('colin-0', 1040, 718, 0);
@@ -419,7 +433,11 @@ p.it('stoense23', 1990, 1880, 0);
 p.it('malm_km', 1990, 1809, 0);
 p.it('storklinta_ns', 1880, 1743, 0);
 p.it('storklinta_ns', 2100, 1743, 0);
-p.it('blodflaeder-seine', 1990, 1725, 0, { z: 5 });
+p.it('art-wide-b', 1990, 1725, 0, { z: 4.6 });
+p.it('halgatt-0', 1880, 1743, 0, { z: 1.739 });
+p.it('halgatt-0', 2100, 1743, 0, { z: 1.739 });
+p.it('inndyr-0', 1990, 1921, 0);
+p.it('ring-2t', 1990, 1900);
 p.it('murphy-0', 1785, 2060, 215);
 p.it('hemnes_d8', 1980, 2083, 180);
 p.it('tv-65', 1980, 2101, 180, { z: 4.3 });

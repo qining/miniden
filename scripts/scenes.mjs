@@ -84,7 +84,7 @@ await sleep(3000);
 const payload = {
   miniden: 'backup',
   doc: scene.doc,
-  furniture: { items: scene.items.map((i, k) => ({ uid: k + 1, ...i })), customCat: [], unit: 'ft' },
+  furniture: { items: scene.items.map((i, k) => ({ uid: k + 1, ...i })), customCat: scene.customCat || [], unit: 'ft' },
 };
 const rep = await ev(`(async()=>{
   const cr=document.querySelector('#firstRun'); if(cr) cr.style.display='none';

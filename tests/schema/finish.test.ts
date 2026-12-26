@@ -124,6 +124,13 @@ function fullDoc(): Rec {
       top: 'marble',
       upper: { h: 70, gap: 50, c: 'same' },
       hw: 'chrome',
+      fall: 'both',
+      modules: [
+        { at: 1, type: 'oven', w: 2, oven: 'combo', to: 'ceil' },
+        { at: 3, type: 'hood', w: 2, hood: 'micro' },
+        { at: 4.5, type: 'fridgeIn', w: 1, face: 'panel' },
+        { at: 4.5, type: 'fridge', w: 1, over: true },
+      ],
     },
   ];
   d.floorMat = 'walnutHerring';
@@ -234,6 +241,13 @@ const PROPS: Array<[string, unknown[]]> = [
   ['runs[0].upper.h', ['abc', -1, 999, null, [], {}]],
   ['runs[0].upper.gap', ['abc', -1, 999, null, [], {}]],
   ['runs[0].upper.c', ['red', 3, null, XSS, [], {}]],
+  /* scene-b3：厨房构件（瀑布边 + 模块上的可选外观字段） */
+  ['runs[0].fall', ['left', 3, null, XSS, [], {}]],
+  ['runs[0].modules[0].to', ['roof', 3, null, XSS, [], {}]],
+  ['runs[0].modules[0].oven', ['triple', 3, null, XSS, [], {}]],
+  ['runs[0].modules[1].hood', ['duct', 3, null, XSS, [], {}]],
+  ['runs[0].modules[2].face', ['glass', 3, null, XSS, [], {}]],
+  ['runs[0].modules[3].over', ['yes', 3, null, XSS, [], {}]],
   ['runs[0].hw', ['zzz', 3, null, XSS, [], {}]],
   /* S29-01：台面深 / 台面高 / 柜体高（以前不在表里：UI 写出 150cm 深的台面，刷新后整份存档读不动） */
   ['runs[0].depth', ['x', -1, 0, 4.92, null, {}]],
@@ -306,6 +320,22 @@ describe('sanitizeDoc × validate：三百多组「属性 × 坏值」', () => {
     expect(d.rooms[0].tile).toEqual({ mat: 'subwayWhite', lay: 'half', grout: 'white' });
     expect(d.runs[0].upper).toEqual({ h: 70, gap: 50 });
     expect(d.rooms[0].wallColor).toBe('#cfd1cd');
+  });
+
+  it('模块只丢坏的外观字段：位置 / 类型 / 宽都留着，JSON Schema 认得全部字段', () => {
+    const d = fullDoc();
+    d.runs[0].modules[0].oven = 'triple';
+    sanitizeDoc(d);
+    expect(d.runs[0].modules[0]).toEqual({ at: 1, type: 'oven', w: 2, to: 'ceil' });
+    expect(d.runs[0].modules.length).toBe(4);
+    const def = (projectSchema() as any).definitions.run;
+    expect(Object.keys(def.properties.modules.items.properties).sort()).toEqual(
+      ['at', 'face', 'hood', 'over', 'oven', 'to', 'type', 'w'].sort()
+    );
+    expect(def.properties.modules.items.properties.type.enum).toEqual(
+      expect.arrayContaining(['tall', 'oven', 'fridgeIn', 'hood'])
+    );
+    expect(def.properties.fall.enum).toEqual(['a', 'b', 'both']);
   });
 
   it('别的楼层里的房间 / 门也洗', () => {

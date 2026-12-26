@@ -695,6 +695,154 @@ export const FLOWS = [
   },
 
   {
+    name: 'kitchen-and-fireplace',
+    title:
+      '空白户型从零：画一圈墙 → 画台面 → 下拉里选高柜 / 双层壁挂烤箱 / 灶台 / 烟机一个个点上去 → 装吊柜（自动让位）→ 摆 L 形沙发和壁炉、电视拖到壁炉上自己抬高 → 3D 里看得见 → 真撤销重做 → 真刷新还在',
+    run: async (t) => {
+      await t.step('新建空白户型，画一圈外墙');
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const c = await t.eval(
+        `(()=>{const P=floorPts(),x=P.map(p=>p[0]),y=P.map(p=>p[1]);return {x1:Math.min(...x)+1,y1:Math.min(...y)+1,x2:Math.max(...x)-1,y2:Math.max(...y)-1};})()`
+      );
+      const at = async (x, y) => t.click(await t.planPoint(x, y));
+      await t.click('#btnWallEdit');
+      await t.waitFor('wallEdit.on', 5000, '改户型');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      for (const [x, y] of [
+        [c.x1, c.y1],
+        [c.x2, c.y1],
+        [c.x2, c.y2],
+        [c.x1, c.y2],
+        [c.x1, c.y1],
+      ])
+        await at(x, y);
+      await t.waitFor(`DOC.walls.length===4 && wallEdit.drawPts.length===0`, 6000, '外墙收口');
+      await t.click('#wDone');
+
+      await t.step('装修 → 台面工具：沿上墙画一条 11 ft 的台面');
+      await t.click('#modeDeco');
+      await t.waitFor(`wallEdit.on && wallEdit.area==='deco'`, 5000, '装修');
+      await t.click('#decoToolSeg button[data-t="run"]');
+      const x0 = c.x1 + 0.3;
+      const yW = c.y1 + 0.2;
+      await at(x0, yW);
+      await at(x0 + 11, yW);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`(DOC.runs||[]).length===1`, 6000, '台面 +1');
+
+      await t.step('放模块：高柜 → 双层烤箱 → 灶台 → 烟机（每样一次点击）');
+      const put = async (v, dx) => {
+        const n = await t.eval(`(DOC.runs[0].modules||[]).length`);
+        await t.eval(
+          `(()=>{const s=document.querySelector('#runModule');s.value=${JSON.stringify(v)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+        );
+        await at(x0 + dx, yW + 1.2);
+        await t.waitFor(`(DOC.runs[0].modules||[]).length===${n + 1}`, 6000, v + ' 放上去');
+      };
+      await put('tall', 1.2);
+      await put('oven:double', 3.4);
+      await put('cooktop', 8);
+      await put('hood', 8.6);
+      await t.eval(`document.querySelector('#runModule').value=''`);
+      const mods = await t.eval(
+        `DOC.runs[0].modules.map(m=>({t:m.type,v:runVarOf(m),a:+(m.at-m.w/2).toFixed(2),b:+(m.at+m.w/2).toFixed(2)}))`
+      );
+      const by = (k) => mods.find((m) => m.t === k);
+      t.assert(
+        'kitchen-modules-placed',
+        by('oven').v === 'double' && Math.abs(by('oven').a - by('tall').b) < 0.03 && by('hood').a === by('cooktop').a,
+        mods.map((m) => m.t + ' ' + m.a + '–' + m.b).join(' · ')
+      );
+
+      await t.step('吊柜装 90 cm：高柜和烟机那两段自动让开');
+      await t.click('#mrUpper');
+      await t.click('#upH button[data-v="90"]');
+      const up = await t.eval(
+        `(()=>{const r=DOC.runs[0],U=upperPieces(r),x=r.path[0][0];return {seg:U.pieces.map(p=>[p.a[0]-x,p.b[0]-x].map(v=>+v.toFixed(1))),warn:U.skipped.length};})()`
+      );
+      t.assert(
+        'kitchen-uppers-yield',
+        up.seg.length === 2 && up.seg[0][0] >= by('oven').b - 0.1 && up.seg[0][1] <= by('hood').a + 0.1 && !up.warn,
+        JSON.stringify(up)
+      );
+      await t.shot('kitchen-plan');
+      await t.click('#wDone');
+
+      await t.step('摆 L 形沙发、壁炉、电视（搜索 → 点卡片 → 真拖）');
+      const add = async (q, id) => {
+        await t.type('#catSearch', q);
+        const card = `.catCard:has(.ph[data-thumb="${id}"])`;
+        await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 8000, '搜得到 ' + id);
+        const n = await t.eval('state.items.length');
+        await t.click(card);
+        await t.waitFor(`state.items.length===${n + 1}`, 6000, id);
+        return t.eval('state.items[state.items.length-1].uid');
+      };
+      const pos = (u) => t.eval(`(()=>{const i=state.items.find(q=>q.uid===${u});return {x:i.x,y:i.y,z:i.z||0};})()`);
+      const drag = async (u, x, y) => {
+        const p = await pos(u);
+        await t.drag(await t.planPoint(p.x, p.y), await t.planPoint(x, y));
+      };
+      const fp = await add('壁炉', 'fp-ashley');
+      const fx = c.x2 - 2.6;
+      await drag(fp, fx, yW + 0.8);
+      const tv = await add('电视', 'tv-55');
+      const z0 = (await pos(tv)).z;
+      await drag(tv, fx, yW + 0.3);
+      const sofa = await add('转角沙发', 'kivik-l');
+      const sp = await pos(sofa);
+      /* 抓靠背那一条（外包矩形的中心是空的拐角） */
+      const g0 = await t.planPoint(sp.x, sp.y - 3.4);
+      const g1 = await t.planPoint(c.x1 + 6, c.y2 - 4.6 - 3.4);
+      await t.drag(g0, g1);
+      const z1 = (await pos(tv)).z;
+      const red = await t.eval(`[...furnWhy].map(([u,w])=>state.items.find(i=>i.uid===u).ref+':'+w)`);
+      t.assert(
+        'fireplace-tv-lifted',
+        z1 > z0 + 0.5 && !red.length,
+        `电视离地 ${z0.toFixed(2)} → ${z1.toFixed(2)} ft · 标红 ${red.join(' ') || '无'}`
+      );
+      await t.shot('living-plan');
+
+      await t.step('进 3D 室内：高柜、烟机、炉火、沙发都在');
+      await t.click('#btnFP');
+      await t.waitFor(`state.view==='fp' && three && three.staticGroup && !geoDirty3D`, 30000, '3D 建好');
+      const seen =
+        await t.eval(`(()=>{three.scene.updateMatrixWorld(true);const r=DOC.runs[0],x=r.path[0][0],y=r.path[0][1];
+        const hit=(p,d)=>new THREE.Raycaster(new THREE.Vector3(...p),new THREE.Vector3(...d)).intersectObject(three.staticGroup,true)[0];
+        const tall=hit([x+1,6,y+5],[0,0,-1]), hood=hit([x+8,3.4,y+1],[0,1,0]);let fire=0;three.furnGroup.traverse(o=>{if(o.isMesh&&o.material&&o.material.userData.fire)fire++;});
+        const b=new THREE.Box3().setFromObject(three.furnMap.get(${sofa}).g);
+        return {tall:tall?+(tall.point.z-y).toFixed(2):null,hood:hood?+hood.point.y.toFixed(2):null,fire,sofaW:+(b.max.x-b.min.x).toFixed(1)};})()`);
+      t.assert(
+        'kitchen-3d-visible',
+        seen.tall > 1.8 && seen.hood > 4.8 && seen.hood < 5.6 && seen.fire > 0 && seen.sofaW > 9,
+        JSON.stringify(seen)
+      );
+      await t.shot('kitchen-3d');
+      await t.click('#btn2d');
+
+      await t.step('真 Ctrl+Z 退掉拖沙发 / 摆沙发，真 Ctrl+Shift+Z 回来；真刷新');
+      const n = await t.eval('state.items.length');
+      await t.key('z', 'KeyZ', 90, 2);
+      await t.key('z', 'KeyZ', 90, 2);
+      const n1 = await t.eval('state.items.length');
+      await t.key('z', 'KeyZ', 90, 10);
+      await t.key('z', 'KeyZ', 90, 10);
+      const state = `JSON.stringify([state.items.map(i=>[i.ref,+i.x.toFixed(2),+i.y.toFixed(2),+(i.z||0).toFixed(2)]),DOC.runs[0].modules,DOC.runs[0].upper,SCHEMA.Project.validate(DOC).length])`;
+      const before = await t.eval(state);
+      await t.eval('STORE.flush&&STORE.flush()');
+      await t.reload();
+      const after = await t.eval(state);
+      t.assert(
+        'kitchen-undo-redo-reload',
+        n === 3 && n1 === 2 && before === after && /"kivik-l"/.test(after),
+        `${n} → ${n1} → 重做 → 刷新一致=${before === after}`
+      );
+    },
+  },
+
+  {
     name: 'outlet-tool',
     title: '电源插座：插座工具 → 悬停看预览 → 点墙放一个 → 改类型 / 离地高 → 沿墙拖 → 真实刷新还在 → Delete',
     run: async (t) => {

@@ -22,7 +22,7 @@ const STORIES = [
           { ref: 'idanas_qm', bed: 1 },
           { ref: 'kivik2' },
           { ref: 'vihals' },
-          { ref: 'fridge-36' },
+          { mod: 'fridge' },
           { label: '灶台前', at: [11.9, 4.2] },
           { label: '马桶前', at: [4.4, 25.6] },
           { label: '衣柜里', at: [14, 27.2] },
@@ -43,7 +43,7 @@ const STORIES = [
           { ref: 'songesand_qm', near: [4.2, 5.5], bed: 2 },
           { ref: 'kivik3' },
           { ref: 'docksta' },
-          { ref: 'fridge-36' },
+          { mod: 'fridgeIn' },
           { ref: 'micke' },
           { label: '主卧衣帽间', at: [31.7, 28.3] },
         ],
@@ -64,7 +64,14 @@ const STORIES = [
       {
         lv: 'lv2',
         from: [12.1, 24.3],
-        to: [{ ref: 'soderhamn3' }, { ref: 'lisabo140' }, { ref: 'fridge-36' }, { ref: 'lagkapten140' }],
+        to: [
+          { ref: 'soderhamn3' },
+          { ref: 'fp-gas36' },
+          { ref: 'karskar240' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
+          { ref: 'lagkapten140' },
+        ],
       },
       {
         lv: 'lv3',
@@ -82,16 +89,18 @@ const STORIES = [
   {
     id: 'house-3200k',
     who: '一家五口加常来住的长辈：楼下客房给老人，挑空的大起居要坐得下一大家人',
-    buy: ['lv1/kivik3', 'lv1/listerby_ct', 'lv1/saltsjobaden-3', 'lv1/saltsjobaden-3', 'lv1/besta180'],
+    buy: ['lv1/kivik-l', 'lv1/listerby_ct', 'lv1/saltsjobaden-3', 'lv1/karskar300'],
     budget: 25000,
     walk: [
       {
         lv: 'lv1',
         from: [29.8, 55.5],
         to: [
-          { ref: 'kivik3' },
-          { ref: 'lisabo140' },
-          { ref: 'fridge-36' },
+          { ref: 'kivik-l' },
+          { ref: 'fp-tower' },
+          { ref: 'karskar300' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
           { ref: 'malm_qm', bed: 2 },
           { ref: 'trotten' },
           { ref: 'bekant160' },
@@ -112,16 +121,18 @@ const STORIES = [
   },
   {
     id: 'flat-large',
-    who: '孩子离家的夫妇，常请客：两张沙发围起来聊天，餐厅坐八个人',
-    buy: ['ekholma3', 'ekholma3', 'listerby_ct', 'colin-0'],
+    who: '孩子离家的夫妇，常请客：大转角沙发围起来聊天，一张长桌坐八个人',
+    buy: ['kivik-l', 'karskar300', 'listerby_ct', 'colin-0'],
     budget: 20000,
     walk: [
       {
         from: [7.6, 25],
         to: [
-          { ref: 'ekholma3' },
-          { ref: 'lisabo140' },
-          { ref: 'fridge-36' },
+          { ref: 'kivik-l' },
+          { ref: 'fp-gas36' },
+          { ref: 'karskar300' },
+          { mod: 'fridgeIn' },
+          { mod: 'oven' },
           { ref: 'malm_km', bed: 2 },
           { ref: 'songesand_qm', bed: 2 },
           { ref: 'malm_qm', bed: 2 },
@@ -135,7 +146,7 @@ const STORIES = [
 /* 在页面里跑：障碍 = 墙 / 窗 / 洁具 / 台面 / 柱 / 楼梯 / 落地家具，逐格算到最近障碍的距离，再按「身宽」从大到小泛洪，
    得到走到每个目标时最窄处有多宽（cm）。地毯、挂墙高处的东西、天花灯不算 */
 function walkProbe({ from, to }) {
-  /* global effWalls, S, effRuns, runNormal, state, itemSpec, isBuiltIn, DOC, floorPts */
+  /* global effWalls, S, effRuns, runNormal, runPointAt, state, itemSpec, isBuiltIn, DOC, floorPts */
   const segs = [];
   const boxes = [];
   for (const w of effWalls())
@@ -156,7 +167,7 @@ function walkProbe({ from, to }) {
   for (const r of effRuns())
     for (let i = 0; i + 1 < r.path.length; i++) {
       const [a, b] = [r.path[i], r.path[i + 1]];
-      const n = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1]);
+      const n = runNormal(b[0] - a[0], b[1] - a[1], a[0], a[1], r); // r = 认「换到另一侧」
       box(
         (a[0] + b[0]) / 2 + (n[0] * r.depth) / 2,
         (a[1] + b[1]) / 2 + (n[1] * r.depth) / 2,
@@ -239,6 +250,24 @@ function walkProbe({ from, to }) {
       goals.push({ label: g.label, hit: (x, y) => Math.hypot(x - g.at[0], y - g.at[1]) < 1.2 });
       continue;
     }
+    if (g.mod) {
+      /* 台面上的冰箱 / 烤箱高柜：要站得到它门前（不是走到它旁边），离门 58 cm 以内 */
+      let q = null;
+      let m = null;
+      let r = null;
+      for (const e of effRuns())
+        for (const x of e.modules || []) if (!q && x.type === g.mod) [q, m, r] = [runPointAt(e, x.at), x, e];
+      goals.push({
+        label: g.mod + (q ? ' 门前' : '（没放）'),
+        hit: (x, y) => {
+          if (!q) return false;
+          const [dx, dy] = [x - q.p[0], y - q.p[1]];
+          const out = dx * q.n[0] + dy * q.n[1] - r.depth;
+          return out > 0 && out < 1.9 && Math.abs(dx * Math.cos(q.th) + dy * Math.sin(q.th)) < (m.w || 2) / 2;
+        },
+      });
+      continue;
+    }
     const c = here.filter((i) => i.ref === g.ref);
     if (g.near)
       c.sort((a, b) => Math.hypot(a.x - g.near[0], a.y - g.near[1]) - Math.hypot(b.x - g.near[0], b.y - g.near[1]));
@@ -311,7 +340,7 @@ const flowOf = (story) => ({
       JSON.stringify({
         miniden: 'backup',
         doc: scene.doc,
-        furniture: { items: rest.map((i, k) => ({ uid: k + 1, ...i })), customCat: [], unit: 'ft' },
+        furniture: { items: rest.map((i, k) => ({ uid: k + 1, ...i })), customCat: scene.customCat || [], unit: 'ft' },
       })
     );
 
@@ -343,13 +372,23 @@ const flowOf = (story) => ({
       const uid = await t.eval('state.items[state.items.length-1].uid');
       const at = () =>
         t.eval(`(()=>{const i=state.items.find(x=>x.uid===${uid});return {x:i.x,y:i.y,rot:i.rot||0};})()`);
+      /* 抓哪儿：先抓中心；中心点不中它（L 形沙发空着的拐角、餐桌正上方的吊灯）就往旁边找一处露出来的 */
+      const drag = async (q, steps) => {
+        const [dx, dy] =
+          await t.eval(`(()=>{const i=state.items.find(x=>x.uid===${uid}),s=itemSpec(i),r=(i.rot||0)*Math.PI/180;
+          for(const [a,b] of [[0,0],[0,-.35],[.35,0],[-.35,0],[.35,.3],[-.35,-.3]]){
+            const u=a*s.w/30.48,v=b*s.d/30.48,x=u*Math.cos(r)-v*Math.sin(r),y=u*Math.sin(r)+v*Math.cos(r);
+            const m=new DOMPoint((i.x+x)*S,(i.y+y)*S).matrixTransform(svg2d.getScreenCTM()),f=(document.elementFromPoint(m.x,m.y)||document.body).closest('.furn');
+            if(f && +f.dataset.uid===i.uid) return [x,y];}
+          return [0,0];})()`);
+        await t.drag(await t.planPoint(q.x + dx, q.y + dy), await t.planPoint(b.x + dx, b.y + dy), { steps });
+      };
       let p = await at();
-      await t.drag(await t.planPoint(p.x, p.y), await t.planPoint(b.x, b.y), { steps: 14 });
+      await drag(p, 14);
       /* 靠墙会自己转向；还不对就按「转 90°」，转完再挪正 */
       for (let k = 0; k < 4 && ((((await at()).rot - b.rot) % 360) + 360) % 360 > 1; k++) await t.click('#pRot90');
       p = await at();
-      if (Math.hypot(p.x - b.x, p.y - b.y) > 0.4)
-        await t.drag(await t.planPoint(p.x, p.y), await t.planPoint(b.x, b.y), { steps: 8 });
+      if (Math.hypot(p.x - b.x, p.y - b.y) > 0.4) await drag(p, 8);
       p = await at();
       if (Math.hypot(p.x - b.x, p.y - b.y) > 0.8 || p.rot % 360 !== b.rot % 360)
         off.push(
