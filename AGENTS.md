@@ -230,7 +230,7 @@ open('/tmp/planner_check.js','w').write(m.group(1))
 #     + 重新生成 12 个 bench HTML（4 脚本 × source/dist/公开入口，work/ 下 gitignore）
 #     改完 app.html / bench/*.js 之后必跑（dist 与根 planner.html 都是构建产物，不同步就是过期副本）
 
-# 3) 交互测试台（t_walledit 261 / t_3d 400 / t_planbuild 1027 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
+# 3) 交互测试台（t_walledit 261 / t_3d 406 / t_planbuild 1040 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
 #    推荐直接 node scripts/run-bench.mjs）
 # 4) 校准回归（§1.1）
 # 5) 视觉验证（截图 + 放大目检，见 §4）
@@ -1192,6 +1192,15 @@ fixture 里那个合成包裹（`ovP:{2:{poly:[…]}}`）不真实但与 oracle 
 - **出图页尺寸标注** `sheetDims`：偏好在 `md_sheetDims`，缺省关；关着时出图页与以前相同。字框按 `textEm` 估，不实测
 - **夜里的曝光** `nightExpose`：每件灯具 ≤ 3000 lm 恒为 1.25，只有更亮的灯才收。老的落地灯 / 台灯模型里点光写死 0.25–0.5（约 5 lm），没按目录流明走，在 3D 里几乎不照亮房间（没改，待定）
 - **房间名在家具之上**（`#roomLbls`，不接点击；calib 和出图页不走这一层），家具名由 `furnLblDodge` 让位
+
+### 5.4.12 对齐 / 镜像 / 右键菜单 / 整层复制 / 存机位（2026-12-26，ux-1）
+
+- **镜像** `items[].flip`（只认 `true`）：3D 不用负缩放，`flipGroup` 在 `mergeByMaterial` 之前把镜像烘进几何（顶点 / 法线反号、换绕序、节点变换共轭，贴图 u 在每个网格里再反一次）。新加建模分支要在合并之前调它；新加「按左右算占地」的地方要像 `footParts` 一样看 `flip`。2D 在 `flipShape` 里整个包一层，字和照片翻回来
+- **对齐 / 等距** `alignItems`：外框用 `itemBox`，不要用 `obbCorners`（它把圆的件缩到 0.72）
+- **右键菜单** `ctxOpen2D` / `ctxShow`：每一项只许调已有的按钮或函数。画线工具在手时不弹（弹了会把工具换掉，t_planbuild 第 3 节守着）；`ctxClose` 在 `pointerdown` 捕获阶段，测试里点「外面」要点在菜单矩形之外
+- **整层复制** `LV.cloneLevel`：id 避开每一层已有的；新加带引用的字段（指向墙 / 台面 / 洁具的 id）要在这里跟着改
+- **存机位** `DOC.views`（文档顶层，不分楼层；规则在 `finish.ts` 的 `VIEWS_RULE`）：整图缩放、移动这一层、删楼层都会动它；存 / 删一个机位 = 改文档，别的方案的撤销记录照「共用部分改过」作废
+- 后台跑 bench 时别在命令末尾接 `cat` / `grep`：退出码变成 0，红的看着像绿的（这一轮真的因此把没验过的提交推了上去，事后单独导出那个提交补跑）
 
 ### 5.4.8 程序化全景预设（S4a 经验，S4b 加预设时必读）
 

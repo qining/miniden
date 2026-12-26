@@ -458,12 +458,86 @@ const ENV_RULE: Rule = {
     return o;
   },
 };
+/* 存下来的室内机位（doc.views，可选；不写 = 一个都没存）。x / y = 站位（ft，平面坐标），yaw / pitch = 朝向（度；yaw 0 = 朝 +y、90 = 朝 +x），
+   fov = 视野（度），lv = 站在哪一层（没有楼层的户型不写），night = 夜里存的（只有 true 一种写法）。
+   坏了的字段：能补缺省就补，没有坐标 / 朝向的整条丢掉；多于上限的丢掉后面的 */
+export const VIEWS_MAX = 24;
+export const VIEW_NAME_MAX = 30;
+export const VIEW_FOV = [20, 110] as const;
+export const VIEW_PITCH = 75;
+const VIEW_KEYS = ['id', 'name', 'x', 'y', 'yaw', 'pitch', 'fov', 'lv', 'night'];
+const VIEW_FAULTS: Array<[string, (v: Rec) => boolean, string]> = [
+  ['id', (v) => isStr(v.id) && ID_RE.test(v.id), '机位 id 不合法'],
+  ['name', (v) => strOk(v.name, VIEW_NAME_MAX), '机位名必须是 1–' + VIEW_NAME_MAX + ' 字的文本'],
+  ['x', (v) => isNum(v.x) && Math.abs(v.x) <= 1e4, '机位没有合法的坐标'],
+  ['y', (v) => isNum(v.y) && Math.abs(v.y) <= 1e4, '机位没有合法的坐标'],
+  ['yaw', (v) => isNum(v.yaw) && Math.abs(v.yaw) <= 360, '机位朝向必须是 ±360 度以内的数'],
+  ['pitch', (v) => isNum(v.pitch) && Math.abs(v.pitch) <= VIEW_PITCH, '机位俯仰必须在 ±' + VIEW_PITCH + ' 度以内'],
+  ['fov', (v) => isNum(v.fov) && v.fov >= VIEW_FOV[0] && v.fov <= VIEW_FOV[1], '机位视野必须在 20–110 度之间'],
+  ['lv', (v) => v.lv === undefined || (strOk(v.lv, 64) && v.lv !== ''), '机位所在楼层认不出'],
+  ['night', (v) => v.night === undefined || v.night === true, 'night 只认 true；不写 = 白天'],
+];
+function walkViews(v: unknown, at: string, drop: (p: string, m: string) => void): Rec[] | undefined {
+  if (!Array.isArray(v)) {
+    drop(at, '机位列表必须是数组');
+    return undefined;
+  }
+  const out: Rec[] = [];
+  const ids = new Set<string>();
+  v.forEach((raw, i) => {
+    const p = `${at}[${i}]`;
+    if (!isObj(raw)) {
+      drop(p, '机位不是对象');
+      return;
+    }
+    const bad = VIEW_FAULTS.filter((f) => !f[1](raw));
+    for (const f of bad) drop(`${p}.${f[0]}`, f[2]);
+    for (const k of Object.keys(raw)) if (!VIEW_KEYS.includes(k)) drop(`${p}.${k}`, '机位里认不出的键');
+    if (bad.some((f) => ['x', 'y', 'yaw'].includes(f[0]))) return;
+    if (out.length >= VIEWS_MAX) {
+      drop(p, `最多存 ${VIEWS_MAX} 个机位`);
+      return;
+    }
+    const o: Rec = {};
+    for (const k of VIEW_KEYS) if (raw[k] !== undefined && !bad.some((f) => f[0] === k)) o[k] = raw[k];
+    if (o.id !== undefined && ids.has(o.id as string)) {
+      drop(`${p}.id`, '机位 id 重复');
+      delete o.id;
+    }
+    if (o.id === undefined) {
+      let n = 1;
+      while (ids.has('v' + n) || v.some((e) => isObj(e) && e.id === 'v' + n)) n++;
+      o.id = 'v' + n;
+    }
+    ids.add(o.id as string);
+    if (o.name === undefined) o.name = '机位 ' + (out.length + 1);
+    if (o.pitch === undefined) o.pitch = 0;
+    if (o.fov === undefined) o.fov = 68;
+    out.push(o);
+  });
+  return out.length ? out : undefined;
+}
+const VIEWS_RULE: Rule = {
+  key: 'views',
+  ok: (v) => {
+    let n = 0;
+    const r = walkViews(v, '', () => n++);
+    return n === 0 && !!r;
+  },
+  msg: '机位列表是空的：一个都没存时不写这个字段',
+  fix: (v, at, drop) => {
+    if (Array.isArray(v) && !v.length) drop(at, '机位列表是空的：一个都没存时不写这个字段');
+    return walkViews(v, at, drop);
+  },
+  fresh: true,
+};
 /** S29-02 / S28g：非当前层的外壳里能放的文档级字段只有 floorMat 与这一层的 baseImage（LEVEL_KEYS）；kitchenLook 只在顶层 */
 const LEVEL_DOC_RULES: Rule[] = [FLOORMAT_RULE, BASEIMG_RULE];
 const DOC_RULES: Rule[] = [
   FLOORMAT_RULE,
   BASEIMG_RULE,
   ENV_RULE,
+  VIEWS_RULE,
   {
     key: 'kitchenLook',
     ok: (v) => isObj(v) && issuesOf(v, KITCHEN_RULES).length === 0,
@@ -1170,5 +1244,26 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
     },
     run: { ...S_RUN_LOOK, side: { enum: [1, -1] }, fall: { enum: RUN_FALLS.slice() } },
     kitchenLook: { type: 'object', properties: S_RUN_LOOK },
+    views: {
+      type: 'array',
+      minItems: 1,
+      maxItems: VIEWS_MAX,
+      items: {
+        type: 'object',
+        required: ['id', 'name', 'x', 'y', 'yaw', 'pitch', 'fov'],
+        properties: {
+          id: { type: 'string', pattern: ID_RE.source },
+          name: { type: 'string', minLength: 1, maxLength: VIEW_NAME_MAX, pattern: TRIMMED_PATTERN },
+          x: { type: 'number', minimum: -1e4, maximum: 1e4 },
+          y: { type: 'number', minimum: -1e4, maximum: 1e4 },
+          yaw: { type: 'number', minimum: -360, maximum: 360 },
+          pitch: { type: 'number', minimum: -VIEW_PITCH, maximum: VIEW_PITCH },
+          fov: { type: 'number', minimum: VIEW_FOV[0], maximum: VIEW_FOV[1] },
+          lv: { type: 'string', minLength: 1, maxLength: 64 },
+          night: { const: true },
+        },
+        additionalProperties: false,
+      },
+    },
   };
 }

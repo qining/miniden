@@ -8693,4 +8693,92 @@ export const FLOWS = [
       );
     },
   },
+  {
+    name: 's30p-level-and-views',
+    title:
+      '用惯专业工具的人 · 整层复制 + 存机位：空白户型画一间 → 楼层 ▾「复制这一层」→ 二层和一层一样、一步 ⌘Z 撤得掉 → 进室内「存下这个机位」、改名 → 换到一层俯瞰 → 点名字飞回二层那个机位 → 刷新后还在 → 删掉',
+    run: async (t) => {
+      await t.eval(
+        `(()=>{createBlankPlan(); setWallEdit(true,'build'); document.querySelector('#wtoolSeg button[data-t="wall"]').click(); wallEdit.drawPts=[[0,0],[24,0],[24,16],[0,16],[0,0]]; applyDrawWallChain(); insertWindowAt([8,0],{}); insertDoorAt([16,16],{}); setWallEdit(false); addItem('kivik-3',{x:12,y:5}); fit2DToContent();})()`
+      );
+      await t.step('楼层 ▾ → 复制这一层');
+      await t.click('#lvDup');
+      const s = `(()=>{const v=LV.sortedLevels(DOC).map(l=>LV.levelContentOf(DOC,l.id)); return {n:v.length, w:v.map(c=>[c.walls.length,c.windows.length,c.doors.length,c.rooms.length].join()), on:levelName(DOC.level), f:state.items.map(i=>i.lv)};})()`;
+      const a = await t.eval(s);
+      await t.key('Escape', 'Escape', 27);
+      await t.key('z', 'KeyZ', 90, 4);
+      const un = await t.eval(`[hasLevelsNow(), state.items.length]`);
+      await t.key('z', 'KeyZ', 90, 12);
+      const re = await t.eval(s);
+      await t.shot('复制出来的二层');
+      t.assert(
+        's30p-dup-level-click',
+        a.n === 2 &&
+          a.w[0] === a.w[1] &&
+          a.on === '二层' &&
+          a.f.join() === 'lv1,lv2' &&
+          un[0] === false &&
+          un[1] === 1 &&
+          JSON.stringify(re.w) === JSON.stringify(a.w),
+        JSON.stringify([a, un, re.w])
+      );
+
+      await t.step('进室内 → 场景 ▾ → 存下这个机位 → 改名');
+      await t.key('3', 'Digit3', 51);
+      await t.waitFor(
+        `!!three && state.view==='fp' && three.camMode==='fp' && document.querySelector('#loading3d').style.display==='none'`,
+        60000,
+        '室内就绪'
+      );
+      await t.eval(`(()=>{fpJumpTo(6,10); three.fpYaw=2.2; three.fpPitch=-0.1; fpAim();})()`);
+      await t.click('#btnViewSave');
+      await t.click('#viewList .vr button[title="改名"]');
+      await t.type('#viewList input', '沙发对面');
+      await t.key('Enter', 'Enter', 13);
+      const nm = await t.eval(
+        `[viewList().map(v=>[v.name,v.lv].join('@')).join(), document.querySelector('#viewList .vg span').textContent]`
+      );
+      await t.shot('存下的机位');
+      const p0 = await t.eval(`[three.cam.position.x, three.cam.position.y, three.cam.position.z, three.fpYaw]`);
+      await t.eval(`(()=>{closeMenus(); switchLevel('lv1'); setView('doll');})()`);
+      await t.waitFor(
+        `three.camMode==='doll' && document.querySelector('#loading3d').style.display==='none'`,
+        20000,
+        '俯瞰'
+      );
+      await t.click('#viewList .vg');
+      await t.waitFor(
+        `state.view==='fp' && three.camMode==='fp' && Math.abs(three.cam.position.x-6)<0.01`,
+        20000,
+        '飞回机位'
+      );
+      const p1 = await t.eval(
+        `[three.cam.position.x, three.cam.position.y, three.cam.position.z, three.fpYaw, DOC.level]`
+      );
+      t.assert(
+        's30p-view-click-back',
+        nm[0] === '沙发对面@lv2' &&
+          nm[1] === '沙发对面' &&
+          p1[4] === 'lv2' &&
+          p0.every((v, i) => Math.abs(v - p1[i]) < 0.02),
+        JSON.stringify([nm, p0, p1])
+      );
+      await t.reload();
+      const kept = await t.eval(`viewList().map(v=>v.name).join()`);
+      await t.key('2', 'Digit2', 50);
+      await t.waitFor(
+        `!!three && three.camMode==='doll' && document.querySelector('#loading3d').style.display==='none'`,
+        60000,
+        '俯瞰'
+      );
+      await t.click('#btnScene');
+      await t.click('#viewList .vr button[title="删除"]');
+      const gone = await t.eval(`['views' in DOC, document.querySelector('#viewDiv').style.display]`);
+      t.assert(
+        's30p-view-persist-delete',
+        kept === '沙发对面' && gone[0] === false && gone[1] === 'none',
+        JSON.stringify([kept, gone])
+      );
+    },
+  },
 ];

@@ -12581,6 +12581,165 @@ async function run3DTest() {
       T('s30p-flip-mesh-baked', false, 'EXC ' + e.message);
     }
 
+    /* ===== 存下来的室内机位（DOC.views） ===== */
+    try {
+      const docV = JSON.stringify(DOC),
+        night0 = !!three.night,
+        c = LABELS[0].p;
+      delete DOC.views;
+      setView('fp');
+      await wait(150);
+      fpJumpTo(c[0], c[1]);
+      three.fpYaw = 1.1;
+      three.fpPitch = -0.2;
+      fpAim();
+      setDayNight(true);
+      const pose = () => {
+        const d = new THREE.Vector3();
+        three.cam.updateMatrixWorld(true);
+        three.cam.getWorldDirection(d);
+        return [three.cam.position.x, three.cam.position.y, three.cam.position.z, d.x, d.y, d.z, three.cam.fov];
+      };
+      const a = pose(),
+        id = viewSave(),
+        near = (p, q) => p.every((v, i) => Math.abs(v - q[i]) < 0.01);
+      const bad = SCHEMA.Project.validate(DOC).length,
+        saved = JSON.parse(JSON.stringify(DOC.views[0]));
+      setDayNight(false);
+      setView('doll');
+      await wait(200);
+      viewGo(id);
+      await wait(200);
+      const b = pose();
+      T(
+        's30p-view-roundtrip',
+        !!id &&
+          near(a, b) &&
+          three.night === true &&
+          state.view === 'fp' &&
+          !bad &&
+          saved.night === true &&
+          saved.fov === 68,
+        a.map((v) => v.toFixed(2)) +
+          ' → ' +
+          b.map((v) => v.toFixed(2)) +
+          ' · 夜 ' +
+          three.night +
+          ' · ' +
+          JSON.stringify(saved)
+      );
+      /* 视野按存的来；导出再读进来还在；上限 */
+      DOC.views[0].fov = 40;
+      viewGo(id);
+      const f40 = three.cam.fov,
+        imp = importDocFromJSON(exportDocJSONNow());
+      while (viewList().length < SCHEMA.Finish.VIEWS_MAX) viewSave();
+      const over = viewSave(),
+        nMax = viewList().length,
+        names = new Set(viewList().map((v) => v.name)).size;
+      T(
+        's30p-view-export-cap',
+        f40 === 40 &&
+          !imp.errs.length &&
+          !imp.fixed &&
+          imp.doc.views[0].fov === 40 &&
+          over === null &&
+          nMax === SCHEMA.Finish.VIEWS_MAX &&
+          names === nMax,
+        '视野 ' + f40 + ' · 导入后机位 ' + imp.doc.views.length + ' · 上限 ' + nMax + '（再存 = ' + over + '）'
+      );
+      /* 机位落在墙里 / 房子外面：不崩，照样过去，说一声 */
+      const W = effWalls().find((s) => s.t === 'w'),
+        said = [];
+      const toast0 = toast;
+      toast = (m) => said.push(m);
+      DOC.views = [
+        Object.assign({}, saved, { id: 'v1', x: (W.x1 + W.x2) / 2, y: (W.y1 + W.y2) / 2 }),
+        Object.assign({}, saved, { id: 'v2', x: -500, y: -500 }),
+      ];
+      viewGo('v1');
+      viewGo('v2');
+      const at = three.cam.position.x;
+      toast = toast0;
+      T(
+        's30p-view-buried',
+        /墙里/.test(said[0] || '') && /房子外面/.test(said[1] || '') && Math.abs(at + 500) < 0.01,
+        said.map((s) => s.slice(0, 40)).join(' ｜ ')
+      );
+      DOC = JSON.parse(docV);
+      setDayNight(night0);
+      saveGeo();
+      setView('doll');
+      await wait(150);
+    } catch (e) {
+      T('s30p-view-roundtrip', false, 'EXC ' + e.message);
+    }
+
+    /* 3D 俯瞰里右键点一件：同一张菜单；拖开不弹 */
+    try {
+      const cv = three.canvas,
+        keepI = state.items,
+        p = LABELS[0].p;
+      setCamMode('doll');
+      state.items = [{ uid: 992, ref: 'kivik-3', x: p[0], y: p[1], rot: 0 }];
+      if (hasLevelsNow()) state.items[0].lv = DOC.level;
+      selOnly(null);
+      sync3D();
+      three.cam.position.set(p[0], 45, p[1] + 4);
+      three.controls.target.set(p[0], 0, p[1]);
+      three.controls.update();
+      three.cam.updateMatrixWorld(true); // project() 用的是逆矩阵，不刷新就按上一帧的镜头算
+      const q = new THREE.Vector3(p[0], 1.2, p[1]).project(three.cam),
+        r = cv.getBoundingClientRect(),
+        X = r.left + ((q.x + 1) / 2) * r.width,
+        Y = r.top + ((1 - q.y) / 2) * r.height;
+      const cap = cv.setPointerCapture;
+      cv.setPointerCapture = () => {};
+      cv.releasePointerCapture = () => {};
+      const go = async (dx) => {
+        const ev = (n, x, b) =>
+          cv.dispatchEvent(
+            new PointerEvent(n, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: Y,
+              button: 2,
+              buttons: b,
+              pointerId: 1,
+              pointerType: 'mouse',
+            })
+          );
+        ev('pointerdown', X, 2);
+        if (dx) ev('pointermove', X + dx, 2);
+        ev('pointerup', X + dx, 0);
+        await wait(60);
+        const m = document.querySelector('#ctxMenu');
+        return m.style.display === 'none'
+          ? ''
+          : [...m.querySelectorAll('button')].map((b) => b.firstChild.textContent).join('/');
+      };
+      const w0 = await go(0),
+        s0 = selected;
+      ctxClose();
+      const w1 = await go(60);
+      ctxClose();
+      delete cv.setPointerCapture;
+      delete cv.releasePointerCapture;
+      void cap;
+      T(
+        's30p-ctx-3d',
+        /^复制\/镜像\/旋转 90°/.test(w0) && s0 === 992 && w1 === '',
+        w0 + ' · 选中 ' + s0 + ' · 拖开 「' + w1 + '」'
+      );
+      state.items = keepI;
+      selOnly(null);
+      sync3D();
+      setCamMode('doll');
+    } catch (e) {
+      T('s30p-ctx-3d', false, 'EXC ' + e.message);
+    }
+
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');
   } catch (e) {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);

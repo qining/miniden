@@ -572,6 +572,19 @@ export interface PlanExtras {
   }>; // 图纸 px（内部示意墙：投影范围外的特例，不经 effWalls）
 }
 
+/** 存下来的室内机位（只在文档顶层；规则与洗法在 finish.ts 的 VIEWS_RULE） */
+export interface SavedView {
+  id: string;
+  name: string;
+  x: number; // ft
+  y: number;
+  yaw: number; // 度：0 = 朝 +y（平面图往下），90 = 朝 +x
+  pitch: number; // 度：往上为正
+  fov: number; // 度（竖直视野）
+  lv?: string; // 站在哪一层；没有楼层的户型不写
+  night?: true; // 夜里存的
+}
+
 export interface ProjectDoc {
   schema: 1;
   name: string;
@@ -597,6 +610,7 @@ export interface ProjectDoc {
   levels?: Level[]; // S17（ADR-0007）：楼层表；缺 = 单层（与以前逐字节一致）
   level?: string; // S17：当前层 id（它的内容就是文档顶层这些数组）
   env: EnvState;
+  views?: SavedView[]; // 存下来的室内机位（纯增量可选字段；不写 = 没存）
   baseImage?: BaseImage; // S7：用户底图（可选）
   floorOutline?: Pt[][]; // S11：地板轮廓（ft 多边形，导出/导入往返用）。纯增量可选字段，不进 docToLegacy 投影
   plan?: PlanExtras; // S11b：户型专属构件/参考快照（同上，不进投影）
@@ -1332,6 +1346,7 @@ export function projectSchema(): object {
       runs: { type: 'array', items: { $ref: '#/definitions/run' } },
       outlets: { type: 'array', items: { $ref: '#/definitions/outlet' } },
       floorMat: { type: 'string', minLength: 1, maxLength: 40 },
+      views: FIN.views, // 存下来的室内机位
       kitchenLook: FIN.kitchenLook, // S26 M02 / S27e：户型自带厨房的柜门 / 台面 / 吊柜 / 拉手
       floorAuto: { type: 'boolean' }, // S28-49：地板轮廓跟着墙走（自己画的户型；导入时丢掉导出那一刻的 floorOutline）
       stairs: { type: 'array', items: { $ref: '#/definitions/stair' } },
