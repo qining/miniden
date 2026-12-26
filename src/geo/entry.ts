@@ -36,6 +36,7 @@ import * as Placement from './placement';
   imgTransform: Trace.imgTransform,
   // S28g：标定距离的解析与防呆（S28-23）
   parseDistance: Trace.parseDistance,
+  maybeFeet: Trace.maybeFeet,
   distanceSanity: Trace.distanceSanity,
   // S15：点位被家具挡住的判据（单位 ft）
   pointBlockers: Points.pointBlockers,

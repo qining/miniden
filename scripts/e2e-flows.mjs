@@ -7877,4 +7877,149 @@ export const FLOWS = [
       );
     },
   },
+  {
+    name: 'novice-lengths',
+    title:
+      "新手走查 · 尺寸输入（真实键鼠）：设置里点「英尺」→ 新建空白户型 → 画墙真打 19'6\" / 26' 回车 = 那么长、光标旁写着单位 → 墙厚框打 6in、窗宽打 4'、打错字 / 超范围都说明原因 → 真刷新、再新建一份：单位和面积还是英尺 → 导入照片：填了距离没点两点被拦住、26 当成米时问是不是英尺并一键改",
+    run: async (t) => {
+      const typeKeys = async (str) => {
+        for (const c of str)
+          await t.key(c, c === "'" || c === '"' ? 'Quote' : /\d/.test(c) ? 'Digit' + c : 'Key', c.charCodeAt(0));
+      };
+      const tip = `document.querySelector('#toast') ? document.querySelector('#toast').textContent : ''`;
+      // 点进框里、全选、真打字、回车：和人改一个数一样（框里原来的数还在）
+      const fill = async (sel, v) => {
+        await t.click(sel);
+        await t.eval(`new Promise(r=>setTimeout(r, 300))`); // 收口之后右栏还会重排一次，等它排完再打字
+        await t.eval(`(()=>{const e=document.querySelector(${JSON.stringify(sel)}); e.focus(); e.select();})()`);
+        await t.cdp('Input.insertText', { text: v });
+        await t.key('Enter', 'Enter', 13);
+      };
+      await t.step('⚙ → 英尺；新建空白户型 → 画墙');
+      await ensureProTools(t);
+      await t.click('#unitSeg button[data-u="ft"]');
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const u0 = await t.eval(`state.unit`);
+      const o = await t.eval(
+        `(()=>{const P=floorPts();return {x:Math.min(...P.map(p=>p[0]))+2, y:Math.min(...P.map(p=>p[1]))+2};})()`
+      );
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '改户型');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+
+      await t.step("点起点，光标往右，真打 19'6\" 回车；再往下打 12' 回车");
+      await t.click(await t.planPoint(o.x, o.y));
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '起点');
+      const h = await t.planPoint(o.x + 6, o.y + 0.1);
+      await t.mouse('mouseMoved', h.x, h.y);
+      await typeKeys('19\'6"');
+      const near = await t.eval(`[...document.querySelectorAll('#wedit text')].map(e=>e.textContent).join('|')`);
+      await t.shot('novice-typed');
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===2`, 5000, '第一段');
+      const h2 = await t.planPoint(o.x + 19.5, o.y + 5);
+      await t.mouse('mouseMoved', h2.x, h2.y);
+      await typeKeys('3x');
+      await t.key('Escape', 'Escape', 27);
+      await typeKeys("12'");
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`wallEdit.drawPts.length===3`, 5000, '第二段');
+      const L = await t.eval(
+        `(()=>{const p=wallEdit.drawPts; return [1,2].map(i=>+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]).toFixed(2));})()`
+      );
+      await t.key('Enter', 'Enter', 13);
+      t.assert(
+        'novice-typed-feet-inches',
+        u0 === 'ft' && L[0] === 19.5 && L[1] === 12 && near.includes('19\'6"') && near.includes('='),
+        `新户型单位 ${u0} · 光标旁「${near}」· 两段 ${L} ft`
+      );
+
+      await t.step("墙厚打 6in；加窗：窗宽打 4'、打 abc、打 50'");
+      await fill('#wThick', '6in');
+      await t.eval(`document.activeElement.blur()`);
+      const th = await t.eval(
+        `[wThickCm(), document.querySelector('#wThick').lenText(), document.querySelector('#wThick').parentElement.textContent]`
+      );
+      await t.click('#wtoolSeg button[data-t="win"]');
+      const put = async (v) => {
+        await fill('#waW', v);
+        return t.eval(`[+(winToolVals().w).toFixed(2), document.querySelector('#waW').lenText(), ${tip}]`);
+      };
+      const w1 = await put("4'"),
+        w2 = await put('abc'),
+        w3 = await put("50'");
+      const pre = await t.eval(`[...document.querySelector('#waPreset').options].map(o=>o.textContent).join(' / ')`);
+      await t.shot('novice-window-fields');
+      t.assert(
+        'novice-fields-in-chosen-unit',
+        Math.abs(th[0] - 15.24) < 0.06 &&
+          th[1] === '6' &&
+          /in/.test(th[2]) &&
+          w1[0] === 4 &&
+          w1[1] === '48' &&
+          !/cm/.test(pre) &&
+          /″/.test(pre),
+        `墙厚 ${th[0]} cm 显示「${th[1]}」${th[2].trim()} · 窗宽 ${w1[0]} ft 显示「${w1[1]}」· 预设 ${pre}`
+      );
+      t.assert(
+        'novice-bad-and-clamped-say-why',
+        w2[0] === 4 &&
+          /认不出「abc」/.test(w2[2]) &&
+          Math.abs(w3[0] - 600 / 30.48) < 0.01 &&
+          /50'/.test(w3[2]) &&
+          /已按/.test(w3[2]),
+        `abc → 仍 ${w2[0]} ft「${w2[2]}」· 50' → ${w3[0]} ft「${w3[2]}」`
+      );
+
+      await t.step('真刷新 → 单位、面积还是英尺');
+      await t.reload();
+      const r = await t.evalRetry(
+        `({u:state.unit, on:document.querySelector('#unitSeg button.on').dataset.u, a:fmtArea(100)})`
+      );
+      t.assert('novice-unit-survives-reload', r.u === 'ft' && r.on === 'ft' && r.a === '100 sq ft', JSON.stringify(r));
+
+      await t.step('导入照片：先填距离不点图 → 拦住；点两点、填 26（米）→ 问是不是英尺 → 一键改');
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const img = new PNG({ width: 400, height: 300 });
+      img.data.fill(230);
+      const file = t.tmpPack('novice-dir.json', {})[0].replace(/\/[^/]+$/, '') + '/novice-plan.png';
+      fs.writeFileSync(file, PNG.sync.write(img));
+      await t.setFiles('#fileImg', [file]);
+      await t.waitFor(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`, 8000, '底图对话框');
+      const defU = await t.eval(`document.querySelector('#imgDistU').value`);
+      const id0 = await t.eval(`PLAN_ID`);
+      await t.type('#imgDist', '26');
+      await t.click('#imgOk');
+      const b1 = await t.eval(
+        `({open:getComputedStyle(document.querySelector('#imgModal')).display!=='none', same:PLAN_ID===${JSON.stringify(id0)}, why:document.querySelector('#imgDistWarn .t').textContent})`
+      );
+      t.assert(
+        'novice-import-needs-two-points',
+        defU === 'ftin' && b1.open && b1.same && /两头/.test(b1.why),
+        `缺省单位 ${defU} ·「${b1.why}」`
+      );
+      const pr = await t.rectOf('#imgPrev');
+      await t.click({ x: pr.x - pr.w * 0.45, y: pr.y });
+      await t.click({ x: pr.x + pr.w * 0.45, y: pr.y });
+      await t.eval(
+        `(()=>{const u=document.querySelector('#imgDistU'); u.value='m'; u.dispatchEvent(new Event('change'));})()`
+      );
+      const q = `({lbl:document.querySelector('#imgScaleLbl').textContent, why:document.querySelector('#imgDistWarn .t').textContent, shown:getComputedStyle(document.querySelector('#imgDistWarn')).display!=='none', btn:document.querySelector('#imgDistFix').textContent, m:imgDistMeters()})`;
+      const a1 = await t.eval(q);
+      await t.shot('novice-import-ask-feet');
+      await t.click('#imgOk');
+      const stay = await t.eval(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`);
+      await t.click('#imgDistFix');
+      const a2 = await t.eval(q);
+      t.assert(
+        'novice-import-asks-feet',
+        a1.shown && /英尺/.test(a1.why) && /×/.test(a1.lbl) && stay && !a2.shown && Math.abs(a2.m - 26 * 0.3048) < 1e-6,
+        `「${a1.lbl}」「${a1.why}」· 直接点导入先拦一次=${stay} · 一键「${a1.btn}」→ ${a2.m.toFixed(2)} m`
+      );
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage`, 8000, '导入');
+    },
+  },
 ];

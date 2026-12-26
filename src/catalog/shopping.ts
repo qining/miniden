@@ -135,6 +135,15 @@ export interface ShopList {
 }
 
 const num = (v: number) => +v.toFixed(1);
+/** 行里的尺寸一律按 cm 记（聚合键不随单位变）；导出时按界面选的单位写 */
+export type LenUnit = 'cm' | 'in';
+const dimsIn = (dims: string, u?: LenUnit) =>
+  u === 'in' && dims
+    ? dims
+        .split('×')
+        .map((v) => String(num(Number(v) / 2.54)))
+        .join('×')
+    : dims;
 const dimStr = (d: ShopInput['dims']) => (d ? `${num(d.w)}×${num(d.d)}×${num(d.h)}` : '');
 
 /** 聚合 + 排序 + 合计 */
@@ -333,6 +342,8 @@ export const DECO_USAGE_TITLE = '装修用量（估算，不含损耗、不计�
 export interface CsvOpts {
   /** 单价列的币种标签（'US$' / 'CA$'） */
   currency: string;
+  /** 尺寸列的单位（缺省 cm） */
+  lenUnit?: LenUnit;
   /** 地板用量（可选）：排在合计行之前，分类 =「地板」、数量 = 面积 */
   floors?: readonly ShopFloor[];
   /** S27d 装修用量（可选）：排在地板之后、合计行之前；不进合计 */
@@ -352,7 +363,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
     '单位',
     `单价（${opts.currency}）`,
     `小计（${opts.currency}）`,
-    '尺寸（cm，宽×深×高）',
+    `尺寸（${opts.lenUnit === 'in' ? '英寸' : 'cm'}，宽×深×高）`,
     '链接',
     '备注',
   ];
@@ -378,7 +389,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         '件',
         r.unit,
         r.subtotal,
-        r.dims,
+        dimsIn(r.dims, opts.lenUnit),
         r.url,
         note,
       ]

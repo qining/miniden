@@ -301,4 +301,11 @@ describe('S27d 装修用量：纯文本 / CSV 带上这一节，不进合计', (
     }).split('\n');
     expect(one.some((l) => l.startsWith('【'))).toBe(false);
   });
+  it('选了英尺：CSV 尺寸列按英寸写，表头跟着；缺省照旧 cm', () => {
+    const L = buildShoppingList([buy({ dims: { w: 254, d: 127, h: 76.2 } })]);
+    const inch = shoppingCSV(L, { currency: 'US$', lenUnit: 'in' });
+    expect(inch).toContain('尺寸（英寸，宽×深×高）');
+    expect(inch).toContain('"100×50×30"');
+    expect(shoppingCSV(L, { currency: 'US$' })).toContain('"254×127×76.2"');
+  });
 });

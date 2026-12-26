@@ -320,7 +320,8 @@ export function traceLines(gray: ArrayLike<number>, w: number, h: number, opts: 
 
 /* S28g（S28-23）：标定距离的解析 —— 一个框里能打 20'0" / 29′ 6″ / 20 ft 6 in / 6" / 8.99m / 899cm / 3660mm / 6米 / 610厘米；
    裸数字按 unit 解释（'m' 米 / 'cm' 厘米 / 'ftin' 英尺）；全角数字、全角小数点、全角 / 弯引号的撇号与双撇号先归一。
-   返回米；认不出、≤ 0、不是有限数 → null（调用方说「填法」，不猜） */
+   返回米；认不出、≤ 0、不是有限数 → null（调用方说「填法」，不猜）。
+   全 app 的长度框都走这一个（画墙键入、墙长、门窗、台面、家具尺寸、离地）：unit = 没写单位时按什么算（'in' = 英寸）；zero = 0 也算数（窗台、离地） */
 const VULGAR: Record<string, string> = {
   '\u00BC': '1/4',
   '\u00BD': '1/2',
@@ -330,8 +331,8 @@ const VULGAR: Record<string, string> = {
   '\u215D': '5/8',
   '\u215E': '7/8',
 };
-export type DistUnit = 'm' | 'cm' | 'ftin';
-export function parseDistance(raw: unknown, unit: DistUnit): number | null {
+export type DistUnit = 'm' | 'cm' | 'ftin' | 'in';
+export function parseDistance(raw: unknown, unit: DistUnit, zero = false): number | null {
   if (typeof raw !== 'string') return null;
   let s = raw.trim();
   if (!s) return null;
@@ -339,14 +340,15 @@ export function parseDistance(raw: unknown, unit: DistUnit): number | null {
     .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)) // 全角数字 / 字母
     .toLowerCase()
     .replace(/[\uFF0E\u3002]/g, '.') // 全角句点 / 句号
-    .replace(/[\u2032\u2019\uFF07\u00B4]/g, "'") // ′ ’ ＇ ´
-    .replace(/[\u2033\u201D\uFF02]/g, '"') // ″ ” ＂
+    .replace(/\uFF0C/g, '.') // 中文输入法里的小数点常打成 ，
+    .replace(/[\u2032\u2018\u2019\uFF07\u00B4]/g, "'") // ′ ‘ ’ ＇ ´
+    .replace(/[\u2033\u201C\u201D\uFF02]|''/g, '"') // ″ “ ” ＂ 和连打两个单撇
     .replace(/[\u2010-\u2015\u2212\uFF0D]/g, '-') // 各种连字符 / 破折号 / 减号
     .replace(/[\u00BC-\u00BE\u215B-\u215E]/g, (c) => ' ' + VULGAR[c]) // ½ ¼ ¾ ⅛ ⅜ ⅝ ⅞
     .replace(/\s+/g, ' ')
     .trim();
   const num = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
-  const pos = (v: number): number | null => (Number.isFinite(v) && v > 0 ? v : null);
+  const pos = (v: number): number | null => (Number.isFinite(v) && (v > 0 || (zero && v === 0)) ? v : null);
   // 英寸：6 / 6.5 / 1/2 / 6 1/2 / 6-1/2（北美图纸的标注大多是 12'-6" 或 12'-6 1/2"）
   const inch = '(\\d+[ -]\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?|\\.\\d+)';
   const inches = (t: string): number =>
@@ -369,7 +371,7 @@ export function parseDistance(raw: unknown, unit: DistUnit): number | null {
   m = s.match(new RegExp(`^${num}$`));
   if (m) {
     const v = parseFloat(m[1]);
-    return pos(unit === 'cm' ? v / 100 : unit === 'ftin' ? v * 0.3048 : v);
+    return pos(unit === 'cm' ? v / 100 : unit === 'ftin' ? v * 0.3048 : unit === 'in' ? v * 0.0254 : v);
   }
   return null;
 }
@@ -396,6 +398,15 @@ export function distanceSanity(
     }
   }
   return { ok, extent: ext, alt };
+}
+
+/* 单位填串的防呆：整张图落在「能住人」的范围（3–60 m）里、却比常见住宅大得多 —— 一居室的图标成 26 米宽，多半是 26 英尺。
+   长边超过 20 m、按英尺读是 4–20 m → 返回按英尺读的那段距离（米）；填的数本来就写了英尺 / 英寸的，调用方不问。
+   返回 null = 不用问 */
+export function maybeFeet(meters: number, pxDist: number, imgW: number, imgH: number): number | null {
+  if (!(meters > 0) || !(pxDist > 0)) return null;
+  const ext = Math.max(imgW, imgH) * (meters / pxDist);
+  return ext > 20 && ext * 0.3048 >= 4 && ext * 0.3048 <= 20 ? meters * 0.3048 : null;
 }
 
 export interface BaseImageLike {
