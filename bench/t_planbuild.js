@@ -25926,9 +25926,9 @@ async function runPBTest() {
           '12abc',
         ];
         /* 独立写死的期望（不拿实现的函数算）：预算 —— 空着 = 清掉、4.9 / 1200.1 照收，其余拒收；尺寸 —— cm 下全拒（5–1200cm 以外 / 不是数），
-           英寸下 4.9″ = 12.4cm 照收，其余拒 */
+           英寸下 4.9″ = 12.446cm 照收，其余拒 */
         const wantBudget72 = { '': null, ' ': null, 4.9: 4.9, 1200.1: 1200.1 };
-        const wantDimFt72 = { 4.9: 12.4 };
+        const wantDimFt72 = { 4.9: 12.446 }; // s30：英寸不再先取整到毫米
         const budgetV72 = () => (LAYOUTS.layoutById(LAY, LAY.cur).budget || { v: null }).v;
         const dimK72 = { pW: 'w', pD: 'd', pH: 'h' };
         const feedTyped72 = async (sel, v) => {
@@ -37228,6 +37228,89 @@ async function runPBTest() {
       } catch (e) {
         T('pb-fp-clean-exit', false, 'EXC ' + e.message);
       }
+    }
+    /* ===== 用惯专业工具的人走查（s30）：长度读回、旧档显示、点墙不误选洁具、⌘D ===== */
+    {
+      const u0 = state.unit,
+        keep = JSON.stringify(DOC),
+        sel0 = wallEdit.sel;
+      try {
+        /* 旧档：以前按整厘米填、存成两位小数的 ft —— 英尺单位下显示的数一个都不许变 */
+        state.unit = 'ft';
+        const old = [];
+        for (let c = 15; c <= 300; c++) {
+          const was = Math.round((c / 2.54) * 10) / 10,
+            now = Math.round((cmUI(FT2(c / 30.48)) / 2.54) * 10) / 10;
+          if (Math.abs(was - now) > 1e-9) old.push(c + ':' + was + '→' + now);
+        }
+        /* 新键入：1/4 英寸一档，存一遍读回来是同一个数 */
+        const typed = [];
+        for (let q = 24; q <= 480; q++) {
+          const v = q / 4;
+          if (inNum(cmUI(lenKeep(v / 12)) / 2.54) !== v) typed.push(v);
+        }
+        state.unit = 'cm';
+        const cmBad = [];
+        for (let c = 15; c <= 300; c++)
+          if (cmUI(lenKeep(c / 30.48)) !== c || lenKeep(c / 30.48) !== FT2(c / 30.48)) cmBad.push(c);
+        T(
+          's30-lengths-roundtrip',
+          !old.length && !typed.length && !cmBad.length,
+          '旧档变了的 ' + old.join(' ') + ' · 键入读不回 ' + typed.slice(0, 6) + ' · cm 模式变了 ' + cmBad.slice(0, 6)
+        );
+
+        /* 单位文字：成对 / 成串的厘米一起换，不动「px」和写法说明 */
+        state.unit = 'ft';
+        const ut = [
+          unitTxt('高 214 · 深 60 cm'),
+          unitTxt('方向键 1cm（Shift 10cm）'),
+          unitTxt('12–20 cm'),
+          unitTxt('1px = 1cm'),
+          cmDims('70 × 38 · 高 78'),
+        ];
+        state.unit = 'cm';
+        T(
+          's30-unit-text',
+          ut[0] === '高 84.3 · 深 23.6″' &&
+            ut[1] === '方向键 0.4″（Shift 3.9″）' &&
+            ut[2] === '4.7–7.9″' &&
+            ut[3] === '1px = 1cm' &&
+            ut[4] === '28 × 15 · 高 31″' &&
+            unitTxt('12–20 cm') === '12–20 cm' &&
+            cmDims('70 × 38') === '70 × 38',
+          JSON.stringify(ut)
+        );
+
+        /* 复制出来的门窗洁具：可选字段全带、id 不重、过校验；一步撤销回到原样 */
+        const st0 = JSON.stringify(DOC);
+        const f = pushUserFixture('toilet', 6, 6, 90, { hw: 'brass', bowl: 'elong' });
+        wallEdit.on = true;
+        wallEdit.area = 'build';
+        wallEdit.sel = { kind: 'fx', id: f.id };
+        const n0 = DOC.fixtures.length,
+          before = JSON.stringify(DOC.fixtures);
+        dupEditSel();
+        const g = selFixture();
+        const v = SCHEMA.Project.validate(DOC),
+          okV = Array.isArray(v) ? v.length === 0 : v && v.ok !== false;
+        const okF =
+          DOC.fixtures.length === n0 + 1 && g.id !== f.id && g.hw === 'brass' && g.bowl === 'elong' && g.rot === f.rot;
+        undoKey();
+        T(
+          's30-dup-fixture-fields',
+          okF && okV && JSON.stringify(DOC.fixtures) === before,
+          JSON.stringify(g) + ' · 校验 ' + okV + ' · 撤销后一致 ' + (JSON.stringify(DOC.fixtures) === before)
+        );
+        DOC = JSON.parse(st0);
+      } catch (e) {
+        T('s30-dup-fixture-fields', false, 'EXC ' + e.message);
+      }
+      state.unit = u0;
+      DOC = JSON.parse(keep);
+      wallEdit.sel = sel0;
+      setWallEdit(false);
+      geoChanged();
+      await tick();
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 

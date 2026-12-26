@@ -8052,6 +8052,258 @@ export const FLOWS = [
     },
   },
   {
+    name: 's30-edit',
+    title:
+      '用惯专业工具的人 · 改户型（真实键鼠，英尺）：长度框键入 36 / 30 / 25 / 25.5 / 12.25 读回同一个数 → 洁具 / 楼梯不写厘米 → 点浴缸背后墙的中线 = 选中墙、点浴缸里面 = 浴缸 → ⌘D 复制洁具 / 窗 / 门、放不下说原因、⌘Z 一步撤掉',
+    run: async (t) => {
+      const wait = (ms) => t.eval(`new Promise(r=>setTimeout(r, ${ms}))`);
+      const fill = async (sel, v) => {
+        await t.click(sel);
+        await wait(150);
+        await t.eval(`(()=>{const e=document.querySelector(${JSON.stringify(sel)}); e.focus(); e.select();})()`);
+        await t.cdp('Input.insertText', { text: v });
+        await t.key('Enter', 'Enter', 13);
+        await t.eval(`document.activeElement && document.activeElement.blur()`);
+        await wait(60);
+        await t.eval(`wallEdit.sel && updateWallBarFromSel()`); // 离开再选中它：框里是从存档读回来的数
+        return t.eval(
+          `(()=>{const e=document.querySelector(${JSON.stringify(sel)}); return e.lenText ? e.lenText() : e.value;})()`
+        );
+      };
+      const msg = () => t.eval(`document.querySelector('#wMsg').textContent`);
+      const sel = () => t.eval(`wallEdit.sel ? wallEdit.sel.kind+':'+wallEdit.sel.id : ''`);
+      const mod = 4; // Meta
+      const cmdD = () => t.key('d', 'KeyD', 68, mod);
+
+      await t.step('英尺 → 空白户型 → 真点两个对角画一间房');
+      await ensureProTools(t);
+      await t.click('#unitSeg button[data-u="ft"]');
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      const o = await t.eval(
+        `(()=>{const P=floorPts();return {x:Math.min(...P.map(p=>p[0]))+2, y:Math.min(...P.map(p=>p[1]))+2};})()`
+      );
+      await t.click('#btnWallEdit');
+      await t.waitFor(`wallEdit.on`, 5000, '改户型');
+      const bad = [];
+      const same = async (id, v) => {
+        const got = await fill(id, v);
+        if (got !== v) bad.push(`${id} ${v}→${got}`);
+      };
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      await same('#wThick', '4.5');
+      await t.click('#wtoolSeg button[data-t="rect"]');
+      await t.click(await t.planPoint(o.x, o.y));
+      await t.waitFor(`wallEdit.drawPts.length===1`, 5000, '第一个角');
+      await t.click(await t.planPoint(o.x + 15, o.y + 11));
+      await t.waitFor(`effRooms().length===1`, 6000, '围成一间');
+      const R = await t.eval(`(()=>{const b=polyBB(effRooms()[0].poly); return {x0:b[0],y0:b[1],x1:b[2],y1:b[3]};})()`);
+
+      await t.step('加窗：窗宽 / 窗台 / 窗高键入整英寸和 1/4 英寸');
+      await t.click('#wtoolSeg button[data-t="win"]');
+      for (const [id, v] of [
+        ['#waW', '30'],
+        ['#waSill', '36'],
+        ['#waH', '42.25'],
+      ])
+        await same(id, v);
+      await t.click(await t.planPoint(R.x0 + 4, R.y0 - 0.15));
+      await t.waitFor(`!!winSelEnt()`, 5000, '开窗');
+      for (const v of ['36', '30', '31.5', '28.25']) await same('#wWinSill', v);
+      for (const v of ['41', '36']) await same('#wWinH', v);
+      await t.shot('s30-window-inches');
+      const win0 = await t.eval(
+        `(()=>{const e=winSelEnt(); e.frost=true; e.curtain={style:'roller', color:'#aabbcc'}; geoChanged(); return JSON.parse(JSON.stringify(e));})()`
+      );
+
+      await t.step('⌘D：窗复制到同一面墙；⌘Z 撤掉');
+      const nW = await t.eval(`DOC.windows.length`);
+      await cmdD();
+      const w1 = await t.eval(
+        `(()=>{const e=winSelEnt(); return {n:DOC.windows.length, e:e&&JSON.parse(JSON.stringify(e)), valid:SCHEMA.Project.validate(DOC).length===undefined || SCHEMA.Project.validate(DOC).length===0, run:e?wallRunOf(e.id).segs.map(s=>s.id):[]};})()`
+      );
+      await t.shot('s30-dup-window');
+      const okW =
+        w1.n === nW + 1 &&
+        !!w1.e &&
+        w1.e.id !== win0.id &&
+        /^n/.test(w1.e.id) &&
+        w1.run.includes(win0.id) &&
+        ['sill', 'head', 'style', 'frost', 'frame'].every((k) => w1.e[k] === win0[k]) &&
+        JSON.stringify(w1.e.curtain) === JSON.stringify(win0.curtain) &&
+        Math.abs(Math.hypot(w1.e.geom.x2 - w1.e.geom.x1, w1.e.geom.y2 - w1.e.geom.y1) - 2.5) < 0.01;
+      await t.key('z', 'KeyZ', 90, mod);
+      const wU = await t.eval(`DOC.windows.length`);
+      t.assert('s30-dup-window', okW && wU === nW, JSON.stringify(w1) + ` · 撤销后 ${wU}/${nW} · ${await msg()}`);
+
+      await t.step('门：左墙放一扇 → ⌘D；短墙放不下 → 说原因');
+      await t.click('#wtoolSeg button[data-t="door"]');
+      await t.click(await t.planPoint(R.x0 - 0.15, R.y0 + 2.6));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='door'`, 5000, '放门');
+      await t.eval(
+        `(()=>{const d=entById(wallEdit.sel.id); d.h=7; d.side=-1; d.hinge=1; geoChanged(); updateWallBarFromSel();})()`
+      );
+      for (const v of ['32', '32.25', '30']) await same('#dWidth', v);
+      const d0 = await t.eval(`JSON.parse(JSON.stringify(entById(wallEdit.sel.id)))`);
+      await cmdD();
+      const d1 = await t.eval(`({n:DOC.doors.length, e:JSON.parse(JSON.stringify(entById(wallEdit.sel.id)))})`);
+      await t.shot('s30-dup-door');
+      const before = await t.eval(`JSON.stringify([DOC.doors,DOC.walls])`);
+      await cmdD();
+      const m2 = await msg();
+      const d2 = await t.eval(`DOC.doors.length`);
+      let full = d2 === 2 && (await t.eval(`JSON.stringify([DOC.doors,DOC.walls])`)) === before;
+      let why = m2;
+      if (!full) {
+        await cmdD();
+        why = await msg();
+        full = (await t.eval(`DOC.doors.length`)) === d2;
+      }
+      t.assert(
+        's30-dup-door',
+        d1.n === 2 &&
+          d1.e.id !== d0.id &&
+          d1.e.h === 7 &&
+          d1.e.side === -1 &&
+          d1.e.hinge === 1 &&
+          !!d1.e.hole &&
+          full &&
+          /放不下/.test(why),
+        `${JSON.stringify(d1.e)} · 再按：${why}`
+      );
+
+      await t.step('洁具：浴缸贴下墙；点它背后墙的中线 = 墙，点里面 = 浴缸');
+      await t.click('#modeDeco');
+      await t.click('#decoToolSeg button[data-t="fx"]');
+      await t.eval(
+        `(()=>{const s=document.querySelector('#fxType'); s.value='toilet'; s.dispatchEvent(new Event('change'));})()`
+      );
+      await wait(80);
+      const cardT = await t.eval(`document.querySelector('#inspBuild').innerText`);
+      await t.eval(
+        `(()=>{const s=document.querySelector('#fxType'); s.value='tub'; s.dispatchEvent(new Event('change'));})()`
+      );
+      await t.click(await t.planPoint(R.x0 + 4, R.y1 - 1.2));
+      await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='fx'`, 5000, '浴缸');
+      await wait(80);
+      const cardTub = await t.eval(
+        `document.querySelector('#inspBuild').innerText + [...document.querySelectorAll('#inspBuild [title]')].filter(e=>e.offsetParent && !/可以带单位/.test(e.title)).map(e=>e.title).join()`
+      );
+      await t.shot('s30-tub-inches');
+      const tub = await sel();
+      await t.eval(`(()=>{const f=selFixture(); f.hw='brass'; f.screen='half'; geoChanged();})()`);
+      const f0 = await t.eval(`JSON.parse(JSON.stringify(selFixture()))`);
+      await t.click('#decoToolSeg button[data-t="deco"]');
+      await t.click(await t.planPoint((f0.x1 + f0.x2) / 2, (f0.y1 + f0.y2) / 2));
+      await cmdD();
+      const f1 = await t.eval(`({n:DOC.fixtures.length, e:JSON.parse(JSON.stringify(selFixture()))})`);
+      await t.shot('s30-dup-tub');
+      const mD = await msg();
+      if (f1.n === 2) await t.key('z', 'KeyZ', 90, mod);
+      const fU = await t.eval(`DOC.fixtures.length`);
+      t.assert(
+        's30-dup-fixture',
+        f1.n === 2 &&
+          !!f1.e &&
+          f1.e.id !== f0.id &&
+          f1.e.hw === 'brass' &&
+          f1.e.screen === 'half' &&
+          (Math.abs(f1.e.x1 - f0.x1) > 0.5 || Math.abs(f1.e.y1 - f0.y1) > 0.5) &&
+          fU === 1,
+        `${JSON.stringify(f1)} · ${mD} · 撤销后 ${fU}`
+      );
+      await t.click('#btnWallEdit');
+      await t.click('#wtoolSeg button[data-t="select"]');
+      const cy = R.y1 + (await t.eval(`wThickCm()/30.48/2`));
+      await t.click(await t.planPoint((f0.x1 + f0.x2) / 2, cy));
+      const s1 = await sel();
+      await t.shot('s30-wall-behind-tub');
+      await t.click(await t.planPoint((f0.x1 + f0.x2) / 2, (f0.y1 + f0.y2) / 2));
+      const s2 = await sel();
+      // 浴缸挪到窗底下：点窗那一截 = 窗，不是墙、也不是浴缸
+      const wg = win0.geom;
+      await t.eval(
+        `(()=>{const f=DOC.fixtures.find(x=>x.id===${JSON.stringify(f0.id)}); f.y1=${R.y0}; f.y2=${R.y0}+${f0.y2 - f0.y1}; geoChanged();})()`
+      );
+      await t.click(await t.planPoint((wg.x1 + wg.x2) / 2, wg.y1));
+      const s3 = await sel();
+      await t.eval(
+        `(()=>{const f=DOC.fixtures.find(x=>x.id===${JSON.stringify(f0.id)}); f.y1=${f0.y1}; f.y2=${f0.y2}; geoChanged();})()`
+      );
+      t.assert(
+        's30-wall-behind-fixture',
+        /^w:/.test(s1) && s2 === tub && s3 === 'w:' + win0.id,
+        `墙中线 → ${s1} · 浴缸里 → ${s2} · 浴缸背后的窗 → ${s3}`
+      );
+
+      await t.step('台面深 / 台面高 / 楼梯');
+      await t.click('#modeDeco');
+      await t.click('#decoToolSeg button[data-t="run"]');
+      await same('#runDepth', '25');
+      await t.click(await t.planPoint(R.x1, R.y0 + 2));
+      await t.click(await t.planPoint(R.x1, R.y0 + 9));
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`!!selRun()`, 5000, '台面');
+      for (const v of ['25', '25.5', '24', '25.25']) await same('#runDepth', v);
+      for (const v of ['36', '34.5']) await same('#runTopH', v);
+      const dep = await t.eval(`[selRun().depth*12, selRun().topH*12]`);
+      await t.eval(
+        `(()=>{const r=selRun(); r.modules=[{type:'sink', at:3, w:2.5}]; wallEdit.runMod=0; wallEdit.runModOf=r.id; geoChanged(); updateWallBarFromSel();})()`
+      );
+      for (const v of ['33', '30.25']) await same('#runModW', v);
+      for (const v of ['40', '41.5']) await same('#runModAt', v);
+      await t.click('#btnWallEdit');
+      await t.click('#wtoolSeg button[data-t="select"]');
+      await t.click(await t.planPoint(R.x1 - 1.5, cy));
+      for (const v of ['170', '176.5', '175.25']) await same('#wLen', v);
+      for (let i = 0; i < 3; i++) await t.key('z', 'KeyZ', 90, mod);
+      await t.click('#wtoolSeg button[data-t="outlet"]');
+      await t.click(await t.planPoint(R.x0 + 9, R.y0 + 0.1));
+      await t.waitFor(`!!selOutlet()`, 5000, '插座');
+      for (const v of ['18', '42', '16.5']) await same('#olH', v);
+      await t.click('#wtoolSeg button[data-t="stair"]');
+      await same('#stW', '36');
+      await t.click(await t.planPoint(R.x0 + 10, R.y0 + 9));
+      await t.click(await t.planPoint(R.x0 + 10, R.y0 + 0.5));
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`!!selStair()`, 5000, '楼梯');
+      for (const v of ['40', '36.5']) await same('#stW', v);
+      const st = await t.eval(
+        `document.querySelector('#stInfo').textContent+' / '+document.querySelector('#wMsg').textContent`
+      );
+      await t.shot('s30-stair-inches');
+      await t.eval(`openMenu('crumbLevel')`);
+      await wait(100);
+      for (const v of ['96', '100.5']) await same('#lvCeil', v);
+      await t.eval(`closeMenus()`);
+      await t.click('#modeFurn');
+      await t.eval(`addItem(CATALOG.find(c=>+c.z>0 && c.w>80 && c.d<20 && !isLight(c)).id)`);
+      await wait(150);
+      for (const v of ['40', '36.25']) await same('#pZ', v);
+      await t.eval(`document.querySelector('#pOwnCopy').click()`);
+      await wait(150);
+      for (const v of ['50', '48.25']) await same('#pW', v);
+      t.assert(
+        's30-lengths-read-back',
+        !bad.length && Math.abs(dep[0] - 25.25) < 0.01 && Math.abs(dep[1] - 34.5) < 0.01,
+        bad.length ? '读回来不一样：' + bad.join('、') : `全部一致 · 台面存档 ${dep.map((v) => v.toFixed(2))} in`
+      );
+      const cmLeft = [cardT, cardTub, st].filter((s) => /\d ?cm|厘米/.test(s));
+      t.assert(
+        's30-no-cm-in-feet',
+        !cmLeft.length && /″/.test(cardT) && /″/.test(cardTub) && /″/.test(st),
+        JSON.stringify([cardT, cardTub, st]).slice(0, 700)
+      );
+
+      await t.step('切回厘米：同一扇窗显示整厘米');
+      await t.eval(`document.querySelector('#unitSeg button[data-u="cm"]').click()`);
+      const cm = await t.eval(
+        `(()=>{enterArea('build'); document.querySelector('#wtoolSeg button[data-t="select"]').click(); wallEdit.sel={kind:'w', id:${JSON.stringify(win0.id)}}; drawWallEdit(); updateWallBarFromSel(); return [document.querySelector('#wWinSill').lenText(), document.querySelector('#wWinH').lenText(), '', document.querySelector('#wWinH').closest('label').title];})()`
+      );
+      t.assert('s30-cm-unchanged', cm[0] === '72' && cm[1] === '91' && /到天花下 8cm/.test(cm[3]), JSON.stringify(cm));
+    },
+  },
+  {
     name: 'novice-placing',
     title:
       '新手走查 · 放东西（真实鼠标）：真画一间房 → 右墙边点一下放马桶 = 水箱靠墙、不穿墙 → 浴缸先放屋中间、拖到下墙 = 贴墙，点「+90°」转 → 电视拖到左墙 = 自动转过去贴上、不穿墙 → 删掉这份户型，点提示里的「撤销」= 墙、洁具、家具整份回来 → 拍效果图时进度只有百分比和剩余时间',

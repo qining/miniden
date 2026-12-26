@@ -777,7 +777,8 @@ export function customCmFromInput(
   const hi = unit === 'in' ? Math.floor((CUSTOM_MAX_CM / 2.54) * 10) / 10 : CUSTOM_MAX_CM;
   const why = '宽 / 深 / 高要在 ' + lo + '–' + hi + (unit === 'in' ? ' 英寸' : ' cm') + ' 之间';
   if (!Number.isFinite(n)) return { ok: false, why };
-  const cm = Math.round((unit === 'in' ? n * 2.54 : n) * 10) / 10;
+  /* 英寸留 3 位小数：先取整到毫米的话 36.25″ 读回来是 36.3″ */
+  const cm = unit === 'in' ? Math.round(n * 2.54 * 1000) / 1000 : Math.round(n * 10) / 10;
   if (!(cm >= min && cm <= CUSTOM_MAX_CM)) return { ok: false, why };
   return { ok: true, cm };
 }

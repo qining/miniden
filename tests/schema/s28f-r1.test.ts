@@ -108,7 +108,12 @@ describe('R1-04 / F2：存档里的宽深高与目录条目同一个范围；用
     expect(customCmFromInput('1', 'cm', 1)).toEqual({ ok: true, cm: 1 });
     expect(customCmFromInput('0.9', 'cm', 1).ok).toBe(false);
     expect(customCmFromInput('2.5', 'cm', 2.5)).toEqual({ ok: true, cm: 2.5 });
-    expect(customCmFromInput('0.4', 'in', 1)).toEqual({ ok: true, cm: 1 }); // 0.4″ = 1.016cm → 取到 0.1cm = 1.0
+    expect(customCmFromInput('0.4', 'in', 1)).toEqual({ ok: true, cm: 1.016 }); // s30：英寸不再先取整到毫米（36.25″ 以前读回 36.3″）；cm 照旧一位小数
+    for (const v of [36, 36.25, 25.5, 12.75]) {
+      const r = customCmFromInput(String(v), 'in');
+      expect(r.ok && Math.round((r.cm / 2.54) * 1000) / 1000).toBe(v);
+    }
+    expect(customCmFromInput('91.44', 'cm')).toEqual({ ok: true, cm: 91.4 });
     /* minCm 只能往下放到存档的下限、不能往上抬过 5cm：传 50 也照 5cm 算 */
     expect(customCmFromInput('6', 'cm', 50).ok).toBe(true);
     expect(customCmFromInput('0.5', 'cm', 0.2).ok).toBe(false);
