@@ -155,6 +155,9 @@ export interface Room {
   base?: RoomBase;
   /** S27b：天花颜色：#hex 或 'wall'（跟墙色走）；缺省 = 原来的白天花 */
   ceil?: string;
+  /** 挑空：这块没有楼板、下一层对应位置没有天花（只在二层及以上生效）；rail = 临空边的栏杆款式（缺省竖条） */
+  void?: boolean;
+  rail?: 'bars' | 'glass' | 'none';
   /** S27b：墙裙（护墙板），与墙砖二选一 */
   wains?: Wainscot;
 }
@@ -428,6 +431,7 @@ export interface Stair {
   w: number;
   steps?: number;
   src?: 'user';
+  rail?: 'bars' | 'glass' | 'none'; // 临空侧与楼梯口的栏杆（缺省竖条）
 }
 
 /* S17（ADR-0007）：楼层。当前层的内容在文档顶层；其余层的内容在各自的 levels[i] 里（LEVEL_KEYS 这些键）。 */
@@ -1686,6 +1690,7 @@ export function projectSchema(): object {
             items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
           },
           w: { type: 'number', minimum: 1, maximum: 10 },
+          rail: { enum: ['bars', 'glass', 'none'] },
           steps: { type: 'integer', minimum: 2, maximum: 40 },
           src: { enum: ['user'] },
         },

@@ -263,8 +263,13 @@ const POLY: Rule = {
   msg: 'poly 必须是 ≥3 个 [x, y]（ft）',
 };
 
+/** 栏杆款式：竖条（缺省）/ 玻璃 / 不要 */
+export const RAILS = ['bars', 'glass', 'none'] as const;
+const RAIL: Rule = { key: 'rail', ok: inList(RAILS), msg: '栏杆款式必须是 ' + RAILS.join(' / '), fresh: true };
 export const ROOM_RULES: Rule[] = [
   POLY,
+  { key: 'void', ok: (v) => typeof v === 'boolean', msg: '挑空必须是 true / false', fresh: true },
+  RAIL,
   { key: 'floor', ok: floorOk, msg: 'floor 必须是 {mat, angle?, lay?}', fix: fixFloor },
   { key: 'wallColor', ok: hexOk, msg: '墙色必须是 #rgb / #rrggbb' },
   { key: 'wallPaper', ok: paperOk, msg: '墙纸必须是 "paper:图案:色组"', fresh: true },
@@ -452,6 +457,7 @@ const ENTITY_RULES: Array<[string, Rule[]]> = [
   ['windows', WINDOW_RULES],
   ['fixtures', FIXTURE_RULES],
   ['runs', RUN_RULES],
+  ['stairs', [RAIL]],
 ];
 
 function walkContent(c: Rec, at: string, drop: (p: string, m: string) => void, fix: boolean, onlyFresh: boolean): void {
@@ -1030,6 +1036,8 @@ const S_RUN_LOOK = {
 export function finishSchemaProps(): Record<string, Record<string, unknown>> {
   return {
     room: {
+      void: { type: 'boolean' },
+      rail: { enum: RAILS.slice() },
       floor: {
         type: 'object',
         required: ['mat'],
