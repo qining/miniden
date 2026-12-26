@@ -2781,6 +2781,75 @@ async function run3DTest() {
       buildStatic3D();
       await wait(120);
       T('s12-3d-fridge-module', vByColor(STEEL) - s0 === 24, '钢模块顶点增量 ' + (vByColor(STEEL) - s0));
+      /* 场景对照（scenes/studio-1800）：灶台 / 水槽 / 洗碗机从人看过去的方向要真的看得见。
+         以前前两样是埋在台面板里的薄片、洗碗机的面板在靠墙那一侧 —— 三样都被台面 / 柜体挡住 */
+      {
+        r12.modules = [
+          { at: 1.4, type: 'cooktop', w: 2.3 },
+          { at: 3.4, type: 'dishwasher', w: 1.6 },
+          { at: 5.0, type: 'sink', w: 1.4 },
+        ];
+        buildStatic3D();
+        await wait(120);
+        three.scene.updateMatrixWorld(true);
+        const first = (o, d) => {
+          const h = new THREE.Raycaster(new THREE.Vector3(...o), new THREE.Vector3(...d))
+            .intersectObject(three.staticGroup, true)
+            .find((x) => !x.object.material.transparent);
+          return h ? h.object.material.color.getHex().toString(16) : 'none';
+        };
+        const at = (d) => runPointAt(r12, d);
+        const down = (d) => {
+          const q = at(d);
+          return first([q.p[0] + q.n[0] * 1.0, 3.6, q.p[1] + q.n[1] * 1.0], [0, -1, 0]);
+        };
+        const front = (d, y) => {
+          const q = at(d);
+          return first([q.p[0] + q.n[0] * 3.2, y, q.p[1] + q.n[1] * 3.2], [-q.n[0], 0, -q.n[1]]);
+        };
+        const got = { hob: down(1.4), sink: down(5.0), oven: front(1.4, 1.4), dw: front(3.4, 1.2) };
+        T(
+          'scene-run-modules-visible',
+          got.hob === '15171a' && got.sink === '5a5f65' && got.oven === '15171a' && got.dw === 'c9ccd0',
+          '从上往下 / 从正面看第一眼碰到的材质 ' + JSON.stringify(got)
+        );
+        r12.modules = [];
+      }
+      /* 室内白天：天花挡太阳（以前没窗的那一侧墙上也有阳光斑），俯瞰不挡；天花的填充光不能比顶光暗太多（以前深棕 → 白天花发褐） */
+      {
+        const cm = three.camMode,
+          nt = three.night,
+          cast = () => {
+            const l = [];
+            three.scene.traverse((o) => {
+              if (o.userData.shell) l.push(o.castShadow);
+            });
+            return l;
+          };
+        three.night = false;
+        three.camMode = 'fp';
+        applyLightMode();
+        const inside = cast(),
+          up = three.hemi.groundColor.clone().multiplyScalar(three.hemi.intensity),
+          dn = three.hemi.color.clone().multiplyScalar(three.hemi.intensity),
+          ratio = (up.g + three.amb.intensity) / (dn.g + three.amb.intensity);
+        three.camMode = 'doll';
+        applyLightMode();
+        const doll = cast();
+        three.camMode = cm;
+        three.night = nt;
+        applyLightMode();
+        T(
+          'scene-ceiling-blocks-sun-indoors',
+          inside.length > 0 && inside.every(Boolean) && !doll.some(Boolean),
+          '天花投影：室内 ' + JSON.stringify(inside) + ' · 俯瞰 ' + JSON.stringify(doll)
+        );
+        T(
+          'scene-ceiling-fill-not-brown',
+          ratio > 0.5 && up.b / up.r > 0.75,
+          '天花 / 地面填充光之比 ' + ratio.toFixed(2) + ' · 蓝 / 红 ' + (up.b / up.r).toFixed(2)
+        );
+      }
       DOC.runs = DOC.runs.filter((x) => x.id !== r12.id);
       geoChanged();
       buildStatic3D();
