@@ -2255,6 +2255,74 @@ async function run3DTest() {
           '草地起点在眼睛以下：公寓 ' + road(hi).toFixed(1) + '° · 多层独栋 ' + road(lo).toFixed(1) + '°'
         );
       }
+      /* 木地板（实拍对照）：不偏橙、缝细而柔、色差不成规律、贴图四边接得上；2D 底纹 / 清单色块（tint）与贴图同一个颜色，出图页的淡色不变 */
+      {
+        const rd = {};
+        for (const id of ['oakNatural', 'oakLight', 'walnut', 'greyWash', 'lvpGrey', 'oakHerring', 'oakChevron']) {
+          const tx = floorTexture(id),
+            cv = tx.map.image,
+            W = cv.width,
+            H = cv.height,
+            d = cv.getContext('2d').getImageData(0, 0, W, H).data,
+            L = (i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          const m = [0, 0, 0];
+          for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k];
+          const n = d.length / 4,
+            mean = m.map((v) => v / n),
+            ls = [];
+          for (let i = 0; i < d.length; i += 4 * 7) ls.push(L(i));
+          ls.sort((x, y) => x - y);
+          let edge = 0,
+            inner = 0;
+          for (let y = 0; y < H; y++) {
+            edge += Math.abs(L((y * W + W - 1) * 4) - L(y * W * 4)) / H;
+            for (const x of [W >> 2, W >> 1, (W * 3) >> 2])
+              inner += Math.abs(L((y * W + x) * 4) - L((y * W + x + 1) * 4)) / H / 3;
+          }
+          const tint = [1, 3, 5].map((i) => parseInt(floorPreset(id).tint.slice(i, i + 2), 16));
+          rd[id] = {
+            warm: mean[0] - mean[2],
+            seam: ls[Math.floor(ls.length * 0.004)] / ls[ls.length >> 1],
+            rep: (tx.size[0] * tx.size[1]) / (floorTileSize(floorPreset(id))[0] * floorTileSize(floorPreset(id))[1]),
+            edge,
+            inner,
+            off: Math.max(...tint.map((v, i) => Math.abs(v - mean[i]))),
+          };
+        }
+        const V = Object.values(rd),
+          say = (k, q) =>
+            Object.keys(rd)
+              .map((i) => i + ' ' + rd[i][k].toFixed(q))
+              .join(' · ');
+        T(
+          'b4-wood-not-orange',
+          rd.oakNatural.warm <= 66 && rd.walnut.warm <= 50 && rd.greyWash.warm > 4 && V.every((v) => v.off <= 9),
+          '红 − 蓝 ' + say('warm', 0) + ' ｜ 贴图平均色与 tint 差 ' + say('off', 0)
+        );
+        T(
+          'b4-wood-seams-soft',
+          V.every((v) => v.seam >= 0.62),
+          '最暗的 0.4% ÷ 中位 ' + say('seam', 2)
+        );
+        T(
+          'b4-wood-no-short-repeat',
+          V.every((v) => v.rep >= 2) && rd.oakHerring.edge < rd.oakHerring.inner * 2.5 + 2,
+          '贴图 ÷ 铺法最小周期 ' +
+            say('rep', 0) +
+            ' ｜ 人字拼左右边差 ' +
+            rd.oakHerring.edge.toFixed(1) +
+            '（中间相邻列 ' +
+            rd.oakHerring.inner.toFixed(1) +
+            '）'
+        );
+        T(
+          'b4-wood-paper-unchanged',
+          ['oakNatural', 'walnut', 'greyWash', 'oakHerring']
+            .map((i) => paperFloorPreset(floorPreset(i)).tint)
+            .join() === '#d5d0cb,#b8b4b1,#d1d0cf,#d5d0cb',
+          ['oakNatural', 'walnut', 'greyWash'].map((i) => paperFloorPreset(floorPreset(i)).tint).join(' ')
+        );
+      }
       T(
         's4b-env-tint-rows',
         PS4.every((p) => ENV_TINT[p] && ENV_TINT[p].day && ENV_TINT[p].night),
