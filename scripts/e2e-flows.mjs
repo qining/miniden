@@ -4700,7 +4700,8 @@ export const FLOWS = [
       const camF0 = await camOf();
       await t.mouse('mouseMoved', spot.x, spot.y);
       await t.keyDown('w', 'KeyW', 87);
-      await sleep(600);
+      /* 按到真的走出去为止（步长按帧时长算、每帧封顶 0.1s：CI 的软件 GL 一秒两三帧，固定按 600ms 只走得出 0.18 ft） */
+      for (let k = 0; k < 40 && dist((await camOf()).p, camF0.p) < 1.3; k++) await sleep(150);
       await t.keyUp('w', 'KeyW', 87);
       await sleep(200);
       const camF1 = await camOf();
@@ -5039,11 +5040,22 @@ export const FLOWS = [
         await t.waitFor(`state.view==='doll' && three.camMode==='doll'`, 12000, '回俯瞰');
         await sleep(900);
         const selD2 = await t.eval(`selUids()`);
-        const SD = await grab();
+        /* 连着两张一样才算画稳了：慢机器上固定等 900ms 时阴影 / 分辨率还在补，差值里混进框外的像素 */
+        const still = async () => {
+          let a = await grab();
+          for (let k = 0; k < 20; k++) {
+            await sleep(300);
+            const b = await grab();
+            if (a.data.equals(b.data)) return b;
+            a = b;
+          }
+          return a;
+        };
+        const SD = await still();
         const bD = await bbox(uids[0]);
         await esc();
-        await sleep(700);
-        const ND = await grab();
+        await sleep(300);
+        const ND = await still();
         const dD = diff(ND, SD, [bD]);
         const oneD = (a) => a.length === 1 && a[0] === uids[0];
         t.assert(

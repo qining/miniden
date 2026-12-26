@@ -30,6 +30,7 @@ const PROFILE_DIR = join(root, 'work', 'bench-profile', String(process.pid));
 
 // 与 AGENTS §3 的表格一致（dist 的 t_walledit budget 120000；t_3d 170000 → 200000 → 230000（目录多 30 件后实测 171–172s，与别的任务同时跑时有一次没出结果）：S29d 复核第 3 轮实测用到 167–171s 虚拟时间，见 home-v2 §S29d 复核第 3 轮；
 // t_planbuild 260000 / 280000 → 320000 / 340000：S28f-1 加了第 72 节以后源文件页实测用到 257.6s、公开入口页 259.1s（第 72 节末尾的 INFO pb-virtual-time），贴着旧预算的边；
+// → 460000 / 480000：S28g + 真实户型这一轮加到第 86 节后 CI 上跑到预算用完（NO TEST OUTPUT）；
 // → 360000 / 380000：S28f-2 复核第 2 轮加了第 79 节以后源文件页实测 302.1s，320s 的预算只剩 18s）
 const SPEC = {
   't_walledit.html': { pre: 'wetest', budget: 100000, win: '1700,1100' },
@@ -38,9 +39,9 @@ const SPEC = {
   't_3d_dist.html': { pre: 't3d', budget: 230000, win: '1400,950' },
   't_3d_app.html': { pre: 't3d', budget: 230000, win: '1400,950' },
   // E22 户型构建（plan-independent）：画墙/柱/门联动/洁具/导入后编辑/编辑→3D
-  't_planbuild.html': { pre: 'pbtest', budget: 360000, win: '1700,1100' },
-  't_planbuild_dist.html': { pre: 'pbtest', budget: 380000, win: '1700,1100' },
-  't_planbuild_app.html': { pre: 'pbtest', budget: 380000, win: '1700,1100' },
+  't_planbuild.html': { pre: 'pbtest', budget: 460000, win: '1700,1100' },
+  't_planbuild_dist.html': { pre: 'pbtest', budget: 480000, win: '1700,1100' },
+  't_planbuild_app.html': { pre: 'pbtest', budget: 480000, win: '1700,1100' },
   't_pt.html': { pre: 'tpt', budget: 600000, win: '1200,850' },
   't_pt_dist.html': { pre: 'tpt', budget: 600000, win: '1200,850' },
   't_pt_app.html': { pre: 'tpt', budget: 600000, win: '1200,850' },

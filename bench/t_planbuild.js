@@ -18,6 +18,28 @@ window.addEventListener('load', () => {
   setTimeout(runPBTest, 300);
 });
 
+/* bench 自己造的文件（new File([字符串])）直接把内容还给读它的人，不走真的读取。
+   真读取要跨浏览器进程，虚拟时间不等它：机器一慢，虚拟时钟跑过头、「导入」的确认框还没弹出来，一整批导入断言假红
+   （CI 上每次都中，2026-11-28 起；本机跑挤了也中）。真文件的读取由 E2E 的文件选择流程覆盖。
+   DataTransfer 交给 input.files 的是另一个 File 对象，所以按 名字 / 大小 / 修改时间 认 */
+(function inMemoryFiles() {
+  const Real = window.File,
+    kept = new Map(),
+    keyOf = (f) => [f.name, f.size, f.lastModified].join('|'),
+    realText = Blob.prototype.text;
+  let stamp = Date.now();
+  window.File = function File(parts, name, opt) {
+    const f = new Real(parts, name, Object.assign({ lastModified: ++stamp }, opt));
+    if (parts.every((x) => typeof x === 'string')) kept.set(keyOf(f), parts.join(''));
+    return f;
+  };
+  window.File.prototype = Real.prototype;
+  Blob.prototype.text = function () {
+    const k = this instanceof Real ? keyOf(this) : '';
+    return kept.has(k) ? Promise.resolve(kept.get(k)) : realText.call(this);
+  };
+})();
+
 async function runPBTest() {
   const log = [];
   const T = (name, ok, extra) =>
@@ -32554,7 +32576,10 @@ async function runPBTest() {
         };
         const offKey81 = (id) => STORE.lsGet('planner_imgoff_v1:' + (id == null ? PLAN_ID : id));
         const untilKeyGone81 = async (id) => {
-          for (let i = 0; i < 60 && offKey81(id) !== null; i++) await tick();
+          for (let i = 0; i < 60 && offKey81(id) !== null; i++) {
+            await STORE.flush(); // 等主存（IndexedDB）真的提交：只数 tick 的话虚拟时钟会跑在真实 IO 前面
+            await tick();
+          }
           return offKey81(id) === null;
         };
         const sameOff81 = (a) =>
@@ -35931,6 +35956,34 @@ async function runPBTest() {
         );
       });
 
+      /* 85.4c 拉斜后拐角留一截小台阶（轮廓 5 个点）：颜色跟着整面斜墙，不是只剩墙脚那一截；用量不掉 */
+      await sec83('pb-s28g-r4-face-follows-slant-sliver', async (nm) => {
+        const out = [];
+        for (const [w, h, dx, dy] of [
+          [10, 15.5, 3, 1],
+          [8, 9, 1.5, 0.5],
+        ]) {
+          await wipe83();
+          const ids = await box83(w, h),
+            r = effRooms()[0],
+            E = () => effRooms()[0].poly.map((p, i, P) => [p, P[(i + 1) % P.length]]),
+            len = ([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+          setFace(r, ...E().find(([a, b]) => Math.abs(a[0] - b[0]) < 0.01 && a[0] > X + w - 2), {
+            wall: { color: '#4f604f' },
+          });
+          await corner85(ids[1], 0, dx, dy);
+          const got = E().filter(([a, b]) => faceOf(effRooms()[0], a, b));
+          out.push([E().length, +Math.max(0, ...got.map(len)).toFixed(1), +(h - dy).toFixed(1)]);
+        }
+        T(
+          nm,
+          out.every(([, got, want]) => got > want * 0.9),
+          out
+            .map(([n, got, want]) => '轮廓 ' + n + ' 点 · 有颜色的最长一段 ' + got + 'ft（整面约 ' + want + '）')
+            .join(' ｜ ')
+        );
+      });
+
       /* 85.5 双击收尾：画房间的对角（点出来的 / 键入的）、画墙点回起点 —— 第二下不留起点，接着在屋里点一下不多出墙 */
       await sec83('pb-s28g-r3-dblclick-second-corner', async (nm) => {
         const out = [];
@@ -36682,7 +36735,7 @@ async function runPBTest() {
         T('pb-fp-clean-exit', false, 'EXC ' + e.message);
       }
     }
-    I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 360000 / 380000）');
+    I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 460000 / 480000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
