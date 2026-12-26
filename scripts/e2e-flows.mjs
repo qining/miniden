@@ -8422,6 +8422,63 @@ export const FLOWS = [
     },
   },
   {
+    name: 's30-night',
+    title:
+      '用惯专业工具的人 · 夜景曝光：同一间 14×12 ft 的房间，夜里分别摆一盏吸顶灯 / 两盏筒灯 + 两盏落地灯 / 一盏 6000 lm 落地灯，站在屋里看 → 6000 lm 不再一片白，平常的灯和以前一个亮度',
+    run: async (t) => {
+      await t.step('空白户型 + 一间房 + 浅绿墙');
+      await ensureProTools(t);
+      await t.click('#btnPlanNew');
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID`, 8000, '空白户型');
+      await t.eval(
+        `(()=>{enterArea('build'); placeRectRoom([2,2],[16,14],false); const r=effRooms()[0]; r.wallColor='#c9d4bd'; geoChanged(); setWallEdit(false);
+          const s=CATALOG.find(c=>c.cat==='沙发 / 单椅'&&c.w>180); addItem(s.id); const i=state.items[0]; i.x=9; i.y=12.2; i.rot=180; drawFurniture();})()`
+      );
+      await t.eval(`setView('fp')`);
+      await t.waitFor(`!!three && three.camMode==='fp'`, 60000, '室内');
+      await t.eval(`setDayNight(true); setLights(true);`);
+      const run = async (name, lamps) => {
+        await t.eval(
+          `(()=>{state.items=state.items.slice(0,1); for(const [id,x,y] of ${JSON.stringify(lamps)}){ addItem(id); const i=state.items[state.items.length-1]; i.x=x; i.y=y; } selOnly(null); drawFurniture(); sync3D(); applyLightMode();
+            three.cam.position.set(4, curElev()+5.2, 11.5); three.cam.lookAt(12, curElev()+4.4, 3); three.cam.updateMatrixWorld(true); updateLightPool(true); requestRender();})()`
+        );
+        await t.eval(`new Promise(r=>setTimeout(r, 900))`);
+        const px = await t.eval(
+          `(()=>{const c=document.createElement('canvas'); c.width=80; c.height=60; three.renderer.render(three.scene, three.cam); const g=c.getContext('2d'); g.drawImage(three.renderer.domElement,0,0,80,60); const d=g.getImageData(0,0,80,60).data; const v=[]; for(let i=0;i<d.length;i+=4) v.push(0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2]); v.sort((a,b)=>a-b);
+            return {exp:+three.renderer.toneMappingExposure.toFixed(3), med:Math.round(v[2400]), white:+(v.filter(x=>x>=250).length/v.length).toFixed(3)};})()`
+        );
+        await t.shot('s30-night-' + name);
+        return px;
+      };
+      const one = await run('one', [['cl-flush', 9, 8]]);
+      const many = await run('many', [
+        ['dl-6', 6, 5],
+        ['dl-6', 12, 5],
+        ['isjakt-0', 3, 3],
+        ['isjakt-0', 15, 3],
+      ]);
+      const pt = async (name) => {
+        await t.eval(
+          `(()=>{window._pt=null; ptRender(40,{size:[320,240], bounces:4, onDone:cv=>{ const c=document.createElement('canvas'); c.width=80; c.height=60; const g=c.getContext('2d'); g.drawImage(cv,0,0,80,60); const d=g.getImageData(0,0,80,60).data, v=[]; for(let i=0;i<d.length;i+=4) v.push(0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2]); v.sort((a,b)=>a-b); const im=new Image(); im.id='s30pt'; im.style.cssText='position:fixed;left:380px;top:120px;width:800px;z-index:99999'; im.src=cv.toDataURL(); document.body.appendChild(im); window._pt={med:Math.round(v[2400]), white:+(v.filter(x=>x>=250).length/v.length).toFixed(3)}; }}); return 1;})()`
+        );
+        await t.waitFor(`!!window._pt`, 90000, '效果图');
+        await t.shot('s30-night-render-' + name);
+        await t.eval(`document.querySelectorAll('#s30pt').forEach(e=>e.remove())`);
+        return t.eval(`window._pt`);
+      };
+      const manyR = await pt('many');
+      const big = await run('6000', [['hw-02e', 12, 5]]);
+      const bigR = await pt('6000');
+      t.info('s30-night-numbers', JSON.stringify({ one, many, big, manyR, bigR }));
+      t.assert(
+        's30-night-6000lm-not-white',
+        big.white < 0.1 && big.med < 230 && bigR.white < 0.1,
+        JSON.stringify([big, bigR])
+      );
+      t.assert('s30-night-normal-lamps-unchanged', one.exp === 1.25 && many.exp === 1.25, JSON.stringify([one, many]));
+    },
+  },
+  {
     name: 'novice-placing',
     title:
       '新手走查 · 放东西（真实鼠标）：真画一间房 → 右墙边点一下放马桶 = 水箱靠墙、不穿墙 → 浴缸先放屋中间、拖到下墙 = 贴墙，点「+90°」转 → 电视拖到左墙 = 自动转过去贴上、不穿墙 → 删掉这份户型，点提示里的「撤销」= 墙、洁具、家具整份回来 → 拍效果图时进度只有百分比和剩余时间',

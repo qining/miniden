@@ -11712,11 +11712,11 @@ function updateLightPool(force){
     const lv = hasLevelsNow() ? curLevelId() : null, byUid = lv ? new Map(state.items.map(i=>[i.uid, i])) : null;
     for(const [uid, rec] of (three.furnMap || new Map())){
       if(lv){ const it=byUid.get(uid); if(it && itemLevel(it)!==lv) continue; }
-      rec.g.traverse(o=>{ if(o.isLight && o.userData.lampSrc && lampLit(o)){ const w=o.getWorldPosition(new THREE.Vector3()), d=w.distanceTo(cp); src.push({o, w, d, s:lampScore(o, d)}); } });
+      rec.g.traverse(o=>{ if(o.isLight && o.userData.lampSrc && lampLit(o)){ const w=o.getWorldPosition(new THREE.Vector3()), d=w.distanceTo(cp); src.push({o, w, d, s:lampScore(o, d), u:uid}); } });
     }
     pickP = poolPick(src.filter(c=>c.o.isPointLight), P.pts.length, force ? null : P.curP);
     pickS = poolPick(src.filter(c=>c.o.isSpotLight), P.sps.length, force ? null : P.curS);
-    if(three.night) nightFill(src);
+    if(three.night){ nightFill(src); nightExpose(src); }
   }
   // 带阴影的那几格给贡献最大、本来就该投影的那几盏（以前是「前 6 盏灯具」；落地灯 / 镜前灯本来就不投影）；同样带滞回
   const nSh=Math.min(LIGHT_POOL.sh, P.pts.length), elig=pickP.filter(c=>c.o.userData.shadowOK).sort((a,b)=>b.s-a.s || a.d-b.d);
@@ -13171,6 +13171,32 @@ function nightFill(src){
   for(const q of ['up','x','z','down']) T[q]=NIGHT_FILL[q]*k;
   fillProbe(T, 1, half(g,.83), half(b,.66));
 }
+/* 夜里室内的曝光。灯的流明和换算都是对的（光强 = 流明 / 4π，和吸顶灯一个口径）；写死的是曝光 1.25 —— 那是按 3000 lm 以内的家用灯定的，
+   屋里放一盏 6000–16000 lm 的落地灯，墙面亮度翻几倍，全顶到白。真相机这时会收光圈：
+   以相机为中心朝四周打一圈射线（只认平面图上的墙 + 地面 / 天花），量「灯照实际流明」和「每盏最多按 cap 流明算」两份平均照度，曝光按两者之比收。
+   → 每盏都不超过 cap 的夜景比值恒等于 1，和以前逐像素一样；大灯离得远 / 隔着墙，占的份量小，收得也少。
+   只看位置、不看朝向（转头不会忽明忽暗），跟光源池一起更新；效果图用同一个曝光 */
+var NIGHT_EXP = {base:1.25, cap:3000};
+function nightLevel(src, keep){
+  const O=three.cam.position, y0=curElev(), oy=Math.max(0.3, Math.min(CEIL_H-0.3, O.y-y0)), W=effWalls().filter(s=>s.t==='w' || s.t==='i' || s.t==='g');
+  const cut=(ax,ay,dx,dy)=>{ let t=1e9, hit=null; for(const s of W){ const ex=s.x2-s.x1, ey=s.y2-s.y1, D=dx*ey-dy*ex; if(Math.abs(D)<1e-9) continue;
+    const q=((s.x1-ax)*ey-(s.y1-ay)*ex)/D, u=((s.x1-ax)*dy-(s.y1-ay)*dx)/D; if(q>1e-4 && q<t && u>=0 && u<=1){ t=q; hit=s; } } return {t, hit}; };
+  let all=0, capd=0;
+  for(let a=0;a<16;a++) for(const el of [-0.7,-0.25,0.1,0.35,0.8]){
+    const th=(a+0.5)*Math.PI/8, dx=Math.cos(th), dy=Math.sin(th), tan=Math.tan(el), c=cut(O.x, O.z, dx, dy), tv = tan>0 ? (CEIL_H-oy)/tan : -oy/tan;
+    let P, n; if(tv<c.t){ P=[O.x+dx*tv, tan>0 ? CEIL_H : 0, O.z+dy*tv]; n=[0, tan>0 ? -1 : 1, 0]; }
+    else { if(!c.hit || c.hit.t==='g') continue; const h=c.hit, L=Math.hypot(h.x2-h.x1, h.y2-h.y1)||1, t=c.t-0.2; let nx=-(h.y2-h.y1)/L, nz=(h.x2-h.x1)/L; if(nx*dx+nz*dy>0){ nx=-nx; nz=-nz; } P=[O.x+dx*t, oy+tan*t, O.z+dy*t]; n=[nx, 0, nz]; }
+    for(const s of src){ const vx=s.w.x-P[0], vy=s.w.y-y0-P[1], vz=s.w.z-P[2], d2=Math.max(0.25, vx*vx+vy*vy+vz*vz), d=Math.sqrt(d2), cs=(vx*n[0]+vy*n[1]+vz*n[2])/d; if(cs<=0) continue;
+      if(s.o.isSpotLight && vy/d<Math.cos(s.o.angle)) continue;
+      if(cut(P[0], P[2], vx, vz).t<1) continue;   // 隔着墙照不到
+      const k=s.o.color, e=(0.2126*k.r+0.7152*k.g+0.0722*k.b)*s.o.intensity*cs/d2; all+=e; capd+=e*keep(s); } }
+  return all>0 ? capd/all : 1;
+}
+function nightExpose(src){
+  const lm=new Map(); for(const s of src) lm.set(s.u, (lm.get(s.u)||0)+s.o.intensity*(s.o.isSpotLight ? 2*Math.PI*(1-Math.cos(s.o.angle)) : 4*Math.PI));   // 每件灯具一共多少流明
+  const over=[...lm.values()].some(v=>v>NIGHT_EXP.cap*1.001);
+  three.renderer.toneMappingExposure = NIGHT_EXP.base*(over ? nightLevel(src, s=>Math.min(1, NIGHT_EXP.cap/lm.get(s.u))) : 1);
+}
 function fillProbe(T, cr, cg, cb){
   const L=three.fill, c=L.sh.coefficients; L.intensity = T ? 1 : 0;
   if(!T) return;
@@ -13374,7 +13400,7 @@ function applyLightMode(){
     sun.color.set(0x93a9d4); sun.intensity=0.16; sun.position.set(30,26,-34);
     amb.color.set(tint.night[0]); amb.intensity=0.10;
     hemi.color.set(tint.night[1]); hemi.groundColor.set(0x14161c); hemi.intensity=0.16;
-    renderer.toneMappingExposure=1.25;
+    renderer.toneMappingExposure=NIGHT_EXP.base;   // 灯太亮时 updateLightPool → nightExpose 再收
   } else {
     sun.color.set(0xffeeda); sun.intensity=1.85; sun.position.copy(three.sunHome);
     /* 场景对照（实拍 × 同机位）：室内的填充光是墙面 / 地面来回反弹的光，近中性、天花只比墙略暗。

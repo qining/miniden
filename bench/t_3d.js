@@ -3694,6 +3694,43 @@ async function run3DTest() {
           lum(cOff) <= 40 && pr1 === pr0,
           '关灯天花 ' + JSON.stringify(f1(cOff)) + ' · program ' + pr0 + ' → ' + pr1
         );
+        /* 夜里的曝光：每盏 ≤ 3000 lm 的灯不动（逐位 1.25）；一盏 6000 lm 的收到一半上下；关灯 = 1.25 */
+        {
+          const cam0 = three.cam.position.clone(),
+            ex = (ids) => {
+              state.items = ids.map((id, i) => ({ uid: 9100 + i, ref: id, x: ctr[0] + 2 + i, y: ctr[1] + 1, rot: 0 }));
+              sync3D();
+              applyLightMode();
+              return three.renderer.toneMappingExposure;
+            };
+          three.cam.position.copy(eye);
+          const e1 = ex(['cl-flush']),
+            e4 = ex(['cl-flush-l', 'dl-6', 'ring-2t', 'isjakt-0']),
+            eBig = ex(['hw-02e']),
+            eMax = ex(['hw-02e-max']);
+          three.lightsOn = false;
+          applyLightMode();
+          const eOff = three.renderer.toneMappingExposure;
+          three.lightsOn = true;
+          state.items = [];
+          sync3D();
+          applyLightMode();
+          three.cam.position.copy(cam0);
+          T(
+            's30-night-exposure-stops-down',
+            e1 === 1.25 && e4 === 1.25 && eOff === 1.25 && eBig > 0.5 && eBig < 0.8 && eMax < eBig * 0.6,
+            '一盏 1800 lm ' +
+              e1 +
+              ' · 四盏平常的 ' +
+              e4 +
+              ' · 6000 lm ' +
+              eBig.toFixed(3) +
+              ' · 16000 lm ' +
+              eMax.toFixed(3) +
+              ' · 关灯 ' +
+              eOff
+          );
+        }
         three.night = false;
         three.lightsOn = false;
         applyLightMode();
