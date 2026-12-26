@@ -32,6 +32,7 @@ const PROFILE_DIR = join(root, 'work', 'bench-profile', String(process.pid));
 // t_planbuild 260000 / 280000 → 320000 / 340000：S28f-1 加了第 72 节以后源文件页实测用到 257.6s、公开入口页 259.1s（第 72 节末尾的 INFO pb-virtual-time），贴着旧预算的边；
 // → 460000 / 480000：S28g + 真实户型这一轮加到第 86 节后 CI 上跑到预算用完（NO TEST OUTPUT）；
 // → 360000 / 380000：S28f-2 复核第 2 轮加了第 79 节以后源文件页实测 302.1s，320s 的预算只剩 18s）
+// t_planbuild 460000 / 480000 → 700000（三份一样）：本机实测 392.5s，CI 慢机器上轮询次数更多，460000 那份连着两次没跑到写结果，480000 的两份同一轮都过；
 const SPEC = {
   't_walledit.html': { pre: 'wetest', budget: 100000, win: '1700,1100' },
   't_walledit_dist.html': { pre: 'wetest', budget: 120000, win: '1700,1100' },
@@ -39,9 +40,9 @@ const SPEC = {
   't_3d_dist.html': { pre: 't3d', budget: 230000, win: '1400,950' },
   't_3d_app.html': { pre: 't3d', budget: 230000, win: '1400,950' },
   // E22 户型构建（plan-independent）：画墙/柱/门联动/洁具/导入后编辑/编辑→3D
-  't_planbuild.html': { pre: 'pbtest', budget: 460000, win: '1700,1100' },
-  't_planbuild_dist.html': { pre: 'pbtest', budget: 480000, win: '1700,1100' },
-  't_planbuild_app.html': { pre: 'pbtest', budget: 480000, win: '1700,1100' },
+  't_planbuild.html': { pre: 'pbtest', budget: 700000, win: '1700,1100' },
+  't_planbuild_dist.html': { pre: 'pbtest', budget: 700000, win: '1700,1100' },
+  't_planbuild_app.html': { pre: 'pbtest', budget: 700000, win: '1700,1100' },
   't_pt.html': { pre: 'tpt', budget: 600000, win: '1200,850' },
   't_pt_dist.html': { pre: 'tpt', budget: 600000, win: '1200,850' },
   't_pt_app.html': { pre: 'tpt', budget: 600000, win: '1200,850' },
@@ -60,6 +61,7 @@ function attempt(f, spec) {
   if (!existsSync(page)) return { ok: false, head: `FAIL ${f} | 页面不存在（先 npm run build）`, bad: [] };
   const [w, h] = spec.win.split(',');
   let r;
+  const t0 = Date.now();
   try {
     rmSync(PROFILE_DIR, { recursive: true, force: true });
   } catch (_e) {
@@ -100,7 +102,8 @@ function attempt(f, spec) {
   if (!m)
     return {
       ok: false,
-      head: `FAIL ${f} | NO TEST OUTPUT`,
+      // 写明是哪一种：Chrome 正常退出且有 DOM = 虚拟时间预算用完、页面还没写结果；有信号 / 退出码非 0 / 没 DOM = Chrome 自己挂了
+      head: `FAIL ${f} | NO TEST OUTPUT（退出码 ${r.status} · 信号 ${r.signal || '无'} · DOM ${dom.length} 字节 · ${Math.round((Date.now() - t0) / 1000)}s · 预算 ${spec.budget}）`,
       bad: diag.slice(0, 8).map((l) => 'chrome: ' + l.slice(0, 200)),
     };
   const raw = m[1]

@@ -37229,7 +37229,7 @@ async function runPBTest() {
         T('pb-fp-clean-exit', false, 'EXC ' + e.message);
       }
     }
-    I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 460000 / 480000）');
+    I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */
     T('pb-no-page-errors', window.__ERRS.length === 0, window.__ERRS.slice(0, 3).join(' || '));
