@@ -18136,7 +18136,7 @@ MODELS['orfjall'] = (C) => {
   });
 };
 MODELS['idasen-desk'] = (C) => {
-  const cm=C.cm, W=C.w, D=C.d, H=C.h;
+  const cm=C.cm, W=C.w, D0=C.d, H=C.h, PI=Math.PI;
   /* S29-13：台面读 color、框架读 color2（条目名「黑色/深灰」「棕色/深灰」= 台面 / 框架，2D 图例按 color 画的就是台面）。
      以前反了：棕色款渲成深灰台面配棕色钢架。棕色款台面带木纹（实拍 v0 是梣木纹贴面，条目 wood:'walnut'）；黑色款不带（木纹压在近黑色上渲成深棕木） */
   const fc    = C.col2 || C.col;
@@ -18146,29 +18146,39 @@ MODELS['idasen-desk'] = (C) => {
   const foot  = C.M(0x1b1c1f, {rough:.75});
   const TT=cm(2.5), yTop=H-TT;
   // 台面（三聚氰胺贴面刨花板，四边直角略倒圆）
-  C.rb(W, TT, D, cm(0.35), top, 0, yTop, 0, 2);
-  const legX = W/2 - cm(15);                    // 两端 T 形腿内缩 15cm
+  C.rb(W, TT, D0, cm(0.35), top, 0, yTop, 0, 2);
+  /* 腿（官方底架图 0735419 / 尺寸图 0948810：脚深 70、顶托 43、架长 146）：每端一根**圆**立柱，三级伸缩（下粗上细）；
+     柱身 36cm 高处往前后各撑一根半圆截面的斜杆落到脚尖，贴地一根扁杆连起来 = 侧面看是 A 字，不是 T 字脚。A 字立在进深方向（沿 z） */
+  const legX = W/2 - cm(15), yB=yTop-cm(4.4);
+  const tube=(r,y0,y1,m,x)=>C.lathe([[0,y0],[cm(r)-cm(.25),y0],[cm(r),y0+cm(.3)],[cm(r),y1-cm(.35)],[cm(r)-cm(.3),y1],[0,y1]], m, x, 0, 0, 40);
+  const D=[[-2.5,-1.2],[2.5,-1.2]]; for(let i=0;i<=12;i++){ const t=i/12*PI; D.push([2.5*Math.cos(t), 2.3*Math.sin(t)]); }   // 斜杆截面：外侧半圆、内侧平
+  const y1=36, z1=2.4, y2=1.9, z2=30.6, L=Math.hypot(y1-y2,z2-z1);
   for(const sx of [-1,1]){
     const x = sx*legX;
-    // 下部 T 形底脚：沿进深方向的一根扁管 + 两端脚垫
-    C.rb(cm(7.5), cm(4.6), cm(58), cm(0.6), frame, x, cm(1.0), 0, 2);
-    for(const sz of [-1,1]) C.cyl(cm(2.6),cm(2.6),cm(1.1), foot, x, 0, sz*cm(26), 14);
-    // 立柱：外管（下）+ 内管（上），做出两级伸缩的层次
-    const colH = yTop - cm(5.6);
-    C.rb(cm(9.0), colH*0.58, cm(9.0), cm(0.5), frame,  x, cm(5.6), 0, 2);
-    // S29-13 目检：内管以前高 colH × 0.5，顶到 73.7cm、从桌面上冒出 0.7cm 的方块；收到上部 T 形托板的底面为止
-    const inY0 = cm(5.6)+colH*0.55;
-    C.rb(cm(7.2), yTop-cm(4.2)-inY0, cm(7.2), cm(0.5), frameL, x, inY0, 0, 2);
-    // 上部 T 形托板
-    C.rb(cm(6.0), cm(4.2), cm(46), cm(0.5), frame, x, yTop-cm(4.2), 0, 2);
+    tube(4.0, cm(1.2), cm(52), frame, x);                                    // 外管
+    tube(3.6, cm(50), cm(59.5), frame, x);                                   // 中管
+    tube(3.2, cm(58), yB+cm(.2), frameL, x);                                 // 内管（顶到架子底面为止，不穿桌面 —— S29-13）
+    for(const sz of [-1,1]){
+      const G=new C.THREE.Group(); G.position.set(x,0,0); G.rotation.y=sz>0?0:PI;     // 前后两侧：同一根斜杆绕竖轴转 180°
+      const m=C.ext(D.map(q=>[cm(q[0]),cm(q[1])]), cm(L), frame, 0, cm(y1), cm(z1)); C.g.remove(m);
+      m.rotation.x=Math.atan2(y1-y2, z2-z1); G.add(m); C.g.add(G);
+      const O=[]; for(let i=0;i<24;i++){ const t=i/24*PI*2, c=Math.cos(t), q=Math.sin(t); O.push([cm(3.1*c), sz*cm(30.7)+cm((q>0?1:-1)*.9+3.1*q)]); }
+      C.ext(O, cm(1.4), foot, x, cm(1.1), 0, 'xz', cm(.3));                   // 椭圆脚垫
+    }
+    C.rb(cm(4.2), cm(1.7), cm(60), cm(.35), frame, x, cm(1.3), 0, 2);        // 贴地扁杆（脚尖到脚尖）
+    // 顶托：沿进深一条 43cm 的托板，两头各一只带孔的耳片
+    C.rb(cm(3.4), cm(3.6), cm(36), cm(.4), frame, sx*cm(70), yTop-cm(3.6), 0, 2);
+    for(const sz of [-1,1]) C.rb(cm(5.6), cm(.5), cm(6), cm(.2), frame, sx*cm(69.6), yTop-cm(.5), sz*cm(18.5), 2);
   }
-  // 连接横梁（穿过两立柱，中深位）
-  C.rb(legX*2, cm(5.0), cm(4.6), cm(0.5), frame, 0, yTop-cm(11), 0, 2);
-  // 桌下线槽（悬于台面下 ~9.5cm，两条吊带连台面）+ 控制面板（挂台面前沿下）
-  C.rb(W*0.34, cm(6.5), cm(7.5), cm(0.5), frame, 0, yTop-cm(9.5), -D/2+cm(5.5), 2);
-  for(const sx of [-1,1]) C.rb(cm(1.5), cm(10), cm(5.0), cm(0.3), frame, sx*W*0.16, yTop-cm(10), -D/2+cm(5.5), 2);
-  const panel=C.M(0x121316,{rough:.4});
-  C.rb(cm(11), cm(2.2), cm(4.0), cm(0.3), panel, W/2-cm(26), yTop-cm(2.2), D/2-cm(2.6), 2);
+  // 两条平行的槽梁（两腿之间）+ 端头盖板
+  for(const sz of [-1,1]) C.rb(cm(139), cm(4.4), cm(1.2), cm(.3), frame, 0, yB, sz*cm(6.2), 2);
+  for(const x of [-66,-20,20,66]) C.rb(x*x>4000?cm(9):cm(3), cm(3.6), cm(11.6), cm(.3), frame, cm(x), yTop-cm(4), 0, 2);
+  // 理线网槽（挂在梁下、中间一段）+ 右前沿下的升降拨片
+  const net=C.M(0x202225,{rough:.6, metal:.3});
+  C.ext([[-6,0],[-4.4,-3],[4.4,-3],[6,0],[5.6,0],[4.1,-2.6],[-4.1,-2.6],[-5.6,0]].map(q=>[cm(q[0]),cm(q[1])]), cm(84), net, -cm(42), yB, 0, 'zy');
+  const panel=C.M(0x1a1b1e,{rough:.4});
+  C.rb(cm(9.5), cm(1.3), cm(7), cm(.45), panel, W/2-cm(38), yTop-cm(2.1), D0/2-cm(3.9), 2);
+  C.rb(cm(5), cm(1), cm(9), cm(.3), panel, W/2-cm(38), yTop-cm(1), D0/2-cm(8), 2);
 };
 MODELS['sniglar-crib'] = (C) => {
   const cm = C.cm;
@@ -25632,7 +25642,7 @@ function furn3D(it, spec){
       bk.rotation.x=-0.12;
       break;
     }
-    case 'deskSitStand': {                            // IDÅSEN 升降桌：T 形腿 + 方管立柱
+    case 'deskSitStand': {                            // 升降桌（没有专属建模的件的通用回退）：T 形腿 + 方管立柱
       const blk=new THREE.MeshStandardMaterial({color:col, roughness:.5, metalness:.35});
       const top=new THREE.MeshStandardMaterial({color:col2||col, roughness:.6});
       box(wf, cm2ft(2.6), df, top, 0, hf-cm2ft(2.6));

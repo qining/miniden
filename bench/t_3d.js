@@ -1689,6 +1689,62 @@ async function run3DTest() {
       );
       disposeOwned(g);
     }
+    /* models-1：IDÅSEN 的腿 = 圆立柱 + A 字脚（官方底架图：脚深 70cm，柱身两侧各一根斜杆撑到脚尖）。以前是方柱 + T 字脚。
+       独立量用射线从侧面（−x 方向）水平打：圆柱偏开中心线就凹下去、方柱是平的；A 字 = 越往下撑得越开、斜杆与立柱之间是空的 */
+    {
+      const sp = CATALOG.find((c) => c.id === 'idasen-desk-0');
+      const g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp);
+      g.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster();
+      const hx = (y, z) => {
+        rc.set(new THREE.Vector3(cm2ft(120), cm2ft(y), cm2ft(z)), new THREE.Vector3(-1, 0, 0));
+        const h = rc.intersectObject(g, true)[0];
+        return h && h.point.x > 0 ? h.point.x * 30.48 : null;
+      };
+      const roundAt = (y) => {
+        const a = hx(y, 0),
+          b = hx(y, 2.6),
+          c = hx(y, -2.6);
+        return a == null || b == null || c == null ? 0 : Math.min(a - b, a - c);
+      };
+      const drop = [45, 56, 63].map(roundAt);
+      T(
+        'idasen-round-columns',
+        drop.every((d) => d > 0.6),
+        '离地 45 / 56 / 63cm，偏开中心线 2.6cm 处比正中凹 ' +
+          drop.map((d) => d.toFixed(2)).join(' / ') +
+          'cm（方柱 = 0）'
+      );
+      /* 每个高度上扫一遍 z，记最外侧碰到的位置和立柱外的空档 */
+      const scan = (y) => {
+        let far = 0,
+          gap = 0;
+        for (let z = 0; z <= 40; z += 0.5) {
+          const f = hx(y, z) != null && hx(y, -z) != null;
+          if (f) far = z;
+          else if (z < 40) gap += 0.5;
+        }
+        return { far, gap: gap - (40 - far - 0.5) };
+      };
+      const A = [30, 20, 10, 2.2].map(scan);
+      T(
+        'idasen-a-frame-feet',
+        A[0].far > 5 &&
+          A[1].far > A[0].far + 5 &&
+          A[2].far > A[1].far + 5 &&
+          A[3].far > 30 &&
+          A[3].far <= 35.5 &&
+          A[1].gap > 4 &&
+          A[2].gap > 12 &&
+          A[3].gap < 1,
+        '离地 30 / 20 / 10 / 2cm 撑开到 ±' +
+          A.map((a) => a.far.toFixed(1)).join(' / ') +
+          'cm · 斜杆与立柱之间空 ' +
+          A.map((a) => Math.max(0, a.gap).toFixed(1)).join(' / ') +
+          'cm'
+      );
+      disposeOwned(g);
+    }
     T(
       'catalog-climbers',
       CATALOG.filter((c) => c.kind === 'climber').length >= 13,
