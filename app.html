@@ -3497,7 +3497,7 @@ function drawTypedDir(){
   const a=Math.round(Math.atan2(u[1],u[0])/(Math.PI/4))*(Math.PI/4);
   return [Math.cos(a), Math.sin(a)];
 }
-var _typedClick=null;   // 用鼠标落下键入长度的那一下：屏幕位置 + 时刻
+var _typedClick=null, _drawEnd=null;   // 用鼠标落下键入长度的那一下 / 画完收尾的那一下：屏幕位置 + 时刻
 function wallCommitTyped(){
   const pts=wallEdit.drawPts, L=typedLenFt(wallEdit.typed), U=(state.unit==='ft'?'英寸':'cm');
   if(L==null){ wallEdit.typed=''; drawWallEdit(); wMsgDraw('长度要是一个正数（'+U+'）'); return false; }
@@ -7546,9 +7546,9 @@ function outletPlaceMsg(o){
 let _roomGrid=null, _roomGridKey='';
 const _roomGrids=new Map();   // 键 → 栅格（最近 6 份）
 function roomRegionInput(){
-  const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:(s.wd!=null?s.wd:6.5)/S/2}));
+  const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:(s.wd!=null?s.wd:6.5)/S/2, id:s._id}));
   for(const s of INNER()) segs.push({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:0.06});
-  if(!CALIB) for(const z of effDividers()){ const g=z.geom; if(g && g.t==='seg') segs.push({x1:g.x1, y1:g.y1, x2:g.x2, y2:g.y2, half:0.06}); }   // S28-03：分区线只在这里当边界
+  if(!CALIB) for(const z of effDividers()){ const g=z.geom; if(g && g.t==='seg') segs.push({x1:g.x1, y1:g.y1, x2:g.x2, y2:g.y2, half:0.06, id:z.id}); }   // S28-03：分区线只在这里当边界
   const polys=effFixed().filter(f=>f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u').map(f=>f.poly).filter(p=>p&&p.length>=3);
   // 内置户型以地板轮廓为界（阳台门、落地窗带之外不算室内）；自己画 / 导入的户型靠墙围合，没围住就如实报
   const bounds = docImported() ? null : floorPts();
@@ -7664,7 +7664,26 @@ function polySharesEdge(a, b){
 }
 /* 一个套在另一个里面、互不挨着 = 两间房（Region.poly 只有外环、不带洞，光看「点在轮廓里」分不出来） */
 function polyNestedApart(a, b){ return (a.every(p=>ptInPoly(p, b)) || b.every(p=>ptInPoly(p, a))) && !polySharesEdge(a, b); }
-/* 墙变了：每个有轮廓的房间在新围出来的块里找回自己（sameRoomShape）。复核第 1 轮：以前从标签点泛洪，漏到室外就停 ——
+/* 复核第 3 轮 R3-01 / ADV3-01：一块地方是被哪几面墙的哪一侧围着的（「墙 id + 侧」的集合）。挪墙不换 id，挪前挪后同一组墙面围着的就是同一间，
+   不管形状变了多少 —— 只看重叠时，墙角斜着拖（一边多出一条、一边少掉一条）两个方向都不到九成，谁都不认 */
+function edgeWalls(p, q, segs){
+  const out=[], L=Math.hypot(q[0]-p[0], q[1]-p[1]); if(L<0.3) return out;
+  const ux=(q[0]-p[0])/L, uy=(q[1]-p[1])/L;
+  for(const s of segs){ if(!s.id) continue; const l=Math.hypot(s.x2-s.x1, s.y2-s.y1); if(l<0.05) continue; const vx=(s.x2-s.x1)/l, vy=(s.y2-s.y1)/l;
+    if(Math.abs(ux*vy-uy*vx)>0.03) continue;
+    const off=((p[0]+q[0])/2-s.x1)*vy-((p[1]+q[1])/2-s.y1)*vx; if(Math.abs(Math.abs(off)-s.half)>0.1) continue;
+    const t1=(p[0]-s.x1)*vx+(p[1]-s.y1)*vy, t2=(q[0]-s.x1)*vx+(q[1]-s.y1)*vy;
+    if(Math.min(l, Math.max(t1,t2))-Math.max(0, Math.min(t1,t2))>=0.3) out.push(s.id+(off>0?'+':'-')); }
+  return out;
+}
+function regionSig(poly, segs){ return [...new Set(poly.flatMap((p,i)=>edgeWalls(p, poly[(i+1)%poly.length], segs)))].sort().join(); }
+/* 挪前（A）→ 挪后（B）：同一组墙面围着的那一块；两边都得是唯一的一块 */
+function regionTwins(A, segA, B, segB){
+  const by=(Z, segs)=>{ const m=new Map(); for(const z of Z){ const k=regionSig(z.poly, segs); if(k) m.set(k, m.has(k) ? null : z); } return m; };
+  const a=by(A, segA||[]), b=by(B, segB||[]), out=new Map(); for(const [k,z] of a) if(z && b.get(k)) out.set(z, b.get(k)); return out;
+}
+function polyCover(a, b){ const s=roomSamplePts(a, 11); return s.length ? s.filter(q=>ptInPoly(q, b)).length/s.length : 0; }   // a 有几成落在 b 里
+/* 墙变了：每个有轮廓的房间在新围出来的块里找回自己（同一组墙面围着的直接认；墙多了 / 少了一面的再看 sameRoomShape）。复核第 1 轮：以前从标签点泛洪，漏到室外就停 ——
    相连的外墙整面往里挪过了标签点，剩下那半间明明围着，轮廓 / 面积却停在旧值。现在直接在所有围住的块里挑：
    还有墙皮在原来线上的优先；其中标签点所在的那块优先（小于最大那块的一半就让给大块：从大房间角上切一小间，身份留在大块）；
    一截墙皮都不共用的（房间中间套画的小间），只有标签点就在里面、又没有别的候选时才算。找不到 = 保留旧轮廓，不替用户猜 */
@@ -7687,16 +7706,27 @@ function refitRoomsTo(rooms){
   if(!regs.length) return 0;
   const pre=roomPreRegions(); for(const R of regs) R.old=pre.some(q=>samePoly(q.poly, R.poly));
   const innermost=(p)=>{ let b=null; for(const R of regs) if((!b || R.A<b.A) && ptInPoly(p, R.poly)) b=R; return b; };
-  const W=[];
-  for(const r of rooms){
+  const W=[], twin=pre.length ? regionTwins(pre, _roomPre.inp.segs, regs, roomRegionInput().segs) : new Map(), sure=new Map(), sureHit=new Set();
+  for(const r of rooms){ const p=pre.find(q=>samePoly(q.poly, r.poly)), t=p && twin.get(p); if(t){ sure.set(r, t); sureHit.add(t); W.push({r, A0:GEO_PTS.polyArea(r.poly), hit:t, opts:[]}); } }
+  const lost=[];
+  for(const r of rooms){ if(sure.has(r)) continue;
     const A0=GEO_PTS.polyArea(r.poly), [x0,y0,x1,y1]=polyBB(r.poly), closed=pre.some(q=>samePoly(q.poly, r.poly));
     const lab = r.pos && ptInPoly(r.pos, r.poly) ? innermost(r.pos) : null;
-    const cand=regs.filter(R=>R.bb[0]<x1 && R.bb[2]>x0 && R.bb[1]<y1 && R.bb[3]>y0 && sameRoomShape(r.poly, R.poly) &&
+    const cand=regs.filter(R=>!sureHit.has(R) && R.bb[0]<x1 && R.bb[2]>x0 && R.bb[1]<y1 && R.bb[3]>y0 && sameRoomShape(r.poly, R.poly) &&
       (R.A>=0.9*A0 || (!R.old && (closed || R.A>=0.5*A0)) || (R===lab && R.A>=0.3*A0)));
     const edge=cand.filter(R=>polySharesEdge(r.poly, R.poly)), big=edge[0];   // allRegions 按面积从大到小
-    const hit = big ? (edge.includes(lab) && lab.q.area>=big.q.area*0.5 ? lab : big) : (cand.includes(lab) ? lab : null);
-    if(hit) W.push({r, A0, hit, opts:edge.filter(R=>R!==hit && !R.old)});
+    let hit = big ? (edge.includes(lab) && lab.q.area>=big.q.area*0.5 ? lab : big) : (cand.includes(lab) ? lab : null);
+    /* 斜墙把这间切开：掉下来的一小角整个在旧轮廓里（十成），大头却因为另一边多出一条只有八成 —— 新块里压着旧轮廓两倍以上的那块才是它 */
+    if(hit && closed && hit!==lab){ const ov=(R)=>polyCover(r.poly, R.poly); let m=hit, mv=2*ov(hit); for(const R of regs) if(!R.old && R!==hit && !sureHit.has(R) && polySharesEdge(r.poly, R.poly)){ const v=ov(R); if(v>mv){ m=R; mv=v; } } if(m!==hit){ edge.push(hit); hit=m; } }
+    if(hit) W.push({r, A0, hit, opts:edge.filter(R=>R!==hit && !R.old)}); else lost.push({r, A0, closed});
   }
+  /* 还没着落的（墙多了 / 少了一面，形状也变了；或以前就存错了的轮廓）：没人认的块里重叠最多的。之前真的围着 → 这一下新出来的块、压着较小一方过半；
+     轮廓本来就对不上的 → 互相都要盖住七成（漏着的大房间不会去认里面的储藏间） */
+  const pairs=[];
+  for(const o of lost) for(const R of regs){ if(W.some(w=>w.hit===R) || (o.closed && R.old)) continue;
+    const a=polyCover(o.r.poly, R.poly), b=polyCover(R.poly, o.r.poly); if(!(o.closed ? Math.max(a,b)>=0.5 : Math.min(a,b)>=0.7) || polyNestedApart(o.r.poly, R.poly)) continue;
+    pairs.push({o, R, ov:a*o.A0}); }
+  for(const z of pairs.sort((a,b)=>b.ov-a.ov)) if(!W.some(w=>w.r===z.o.r || w.hit===z.R)) W.push({r:z.o.r, A0:z.o.A0, hit:z.R, opts:[]});
   /* 两间认了同一块（真实点击 R2-01：隔墙推到头，剩下的窄条细到「装得下」分不出来）：还有别的新块可认的那间让开，另一间留下；谁都没得让（拆了隔墙）= 都保留旧轮廓 */
   for(let g=0; g<40; g++){
     const taken=new Set(W.map(w=>w.hit)); let mv=null;
@@ -7714,7 +7744,7 @@ function refitRoomsTo(rooms){
     // 用户建的房间：标签点出了自己这块才跟着挪（还在里面就不动，名字不会每挪一下墙就跳）；内置户型的房间名位置是常量，不动
     if(r.src==='user' && !(r.pos && innermost(r.pos)===hit)) r.pos=[FT4(label[0]), FT4(label[1])];
     if(JSON.stringify(poly)===JSON.stringify(r.poly)) continue;
-    migrateFaces(r, poly);   // S28g（S28-15 (a)）：单面墙的设置跟着新轮廓走（以前留在旧墙线上，墙挪过 5cm 就「消失」）
+    migrateFaces(r, poly, 2, _roomPre && _roomPre.k===roomPreKey() ? _roomPre.inp.segs : null);   // S28g（S28-15 (a)）：单面墙的设置跟着新轮廓走（以前留在旧墙线上，墙挪过 5cm 就「消失」）
     r.poly=poly; n++;
   }
   return n;
@@ -7733,33 +7763,41 @@ function wnetCarryFaces(net){
   return n;
 }
 /* S28g（S28-15 (a)）：房间轮廓换成新的那块之前，把单面墙的设置（faces：按墙线的两个端点存）搬到新轮廓对应的边上 ——
-   对每一面：还落在新轮廓的某条边上（faceOf 的判据）就不动；否则找方向相同、法向偏移 ≤ 2ft、投影重叠最多的那条边，端点换成它的；
-   实在找不到的丢掉并说一声（撤销可恢复）。相邻两面平行墙靠「重叠 − 偏移 / 2」的分数分开（偏移小、重叠大的赢） */
-var _faceDropNote=0;
-function migrateFaces(r, newPoly){
+   每一面依次找：新边的中点就在它里面（faceOf 的判据：现在就显示着它；一面墙被隔墙截成两段 = 两段都是它）→ 它的中点在哪条新边上（那面墙伸长了）→
+   挪之前贴着的那面墙现在的边（segs0 = 挪之前的墙；墙被拉斜了）→
+   方向相同、法向偏移 ≤ maxOff（缺省 2ft）、「重叠 − 偏移 / 2」最大的那条。端点一律换成那条边现在的（复核第 3 轮 ADV3-02：以前在线上就不更新，
+   侧墙几次拉长到两倍以上，faceOf 就取不到了）。一条边只留一面：前一档赢，同档看分数。没有着落、别处也没有同样设置的丢掉并说一声（撤销可恢复） */
+var _faceDrops=[];
+function faceFin(f){ return JSON.stringify([f.wall, f.tile, f.wains, f.base]); }
+function migrateFaces(r, newPoly, maxOff, segs0){
   if(!r || !Array.isArray(r.faces) || !r.faces.length || !Array.isArray(newPoly) || newPoly.length<3) return 0;
-  const edges=[];
+  const edges=[], best=new Map(), out=[]; maxOff=maxOff==null ? 2 : maxOff;
   for(let i=0;i<newPoly.length;i++){ const a=newPoly[i], b=newPoly[(i+1)%newPoly.length], L=Math.hypot(b[0]-a[0], b[1]-a[1]); if(L>1e-6) edges.push({a, b, L, u:[(b[0]-a[0])/L, (b[1]-a[1])/L]}); }
-  const onEdge=(f)=>{ const fl=Math.hypot(f.b[0]-f.a[0], f.b[1]-f.a[1]); if(fl<1e-6) return true; const fu=[(f.b[0]-f.a[0])/fl, (f.b[1]-f.a[1])/fl], mx=(f.a[0]+f.b[0])/2, my=(f.a[1]+f.b[1])/2;
-    return edges.some(e=>{ if(Math.abs(e.u[0]*fu[1]-e.u[1]*fu[0])>0.02) return false; if(Math.abs((mx-e.a[0])*e.u[1]-(my-e.a[1])*e.u[0])>0.15) return false; const t=((mx-e.a[0])*e.u[0]+(my-e.a[1])*e.u[1])/e.L; return t>-0.02 && t<1.02; }); };
-  let moved=0, dropped=0; const keep=[];
-  for(const f of r.faces){
-    if(!f || !Array.isArray(f.a) || !Array.isArray(f.b) || onEdge(f)){ if(f) keep.push(f); continue; }
-    const fl=Math.hypot(f.b[0]-f.a[0], f.b[1]-f.a[1]), fu=[(f.b[0]-f.a[0])/fl, (f.b[1]-f.a[1])/fl];
-    let best=null, bs=-Infinity;
-    for(const e of edges){ if(Math.abs(e.u[0]*fu[0]+e.u[1]*fu[1])<0.98) continue;
-      const off=Math.abs((e.a[0]-f.a[0])*fu[1]-(e.a[1]-f.a[1])*fu[0]); if(off>2) continue;
+  const all=r.faces.filter(f=>f && Array.isArray(f.a) && Array.isArray(f.b) && Math.hypot(f.b[0]-f.a[0], f.b[1]-f.a[1])>=1e-6);
+  const segs1=segs0 ? roomRegionInput().segs : [];
+  const put=(f, e, tier, score)=>{ const c=best.get(e); if(!c || tier<c.tier || (tier===c.tier && score>c.score)) best.set(e, {f, tier, score}); };
+  for(const f of all){
+    const fl=Math.hypot(f.b[0]-f.a[0], f.b[1]-f.a[1]), fu=[(f.b[0]-f.a[0])/fl, (f.b[1]-f.a[1])/fl], mx=(f.a[0]+f.b[0])/2, my=(f.a[1]+f.b[1])/2;
+    const C=edges.map(e=>{ const c=e.u[0]*fu[0]+e.u[1]*fu[1], ex=(e.a[0]+e.b[0])/2, ey=(e.a[1]+e.b[1])/2, along=((ex-f.a[0])*fu[0]+(ey-f.a[1])*fu[1])/fl, on=((mx-e.a[0])*e.u[0]+(my-e.a[1])*e.u[1])/e.L;
       const t1=(e.a[0]-f.a[0])*fu[0]+(e.a[1]-f.a[1])*fu[1], t2=(e.b[0]-f.a[0])*fu[0]+(e.b[1]-f.a[1])*fu[1];
-      const ov=Math.min(fl, Math.max(t1,t2))-Math.max(0, Math.min(t1,t2)); if(ov<=0.1) continue;
-      const score=ov-off*0.5; if(score>bs){ bs=score; best=e; } }
-    if(best){ f.a=[FT4(best.a[0]), FT4(best.a[1])]; f.b=[FT4(best.b[0]), FT4(best.b[1])]; keep.push(f); moved++; }
-    else dropped++;
+      return {e, c, par:Math.abs(e.u[0]*fu[1]-e.u[1]*fu[0])<=0.02, line:Math.abs((ex-f.a[0])*fu[1]-(ey-f.a[1])*fu[0])<=0.15, shown:along>-0.02 && along<1.02, on:on>-0.02 && on<1.02,
+        off:Math.abs((e.a[0]-f.a[0])*fu[1]-(e.a[1]-f.a[1])*fu[0]), ov:Math.min(fl, Math.max(t1,t2))-Math.max(0, Math.min(t1,t2))}; });
+    const s1=C.filter(z=>z.par && z.line && z.shown), s2=C.filter(z=>z.par && z.line && z.on);
+    if(s1.length) for(const z of s1) put(f, z.e, 0, -all.indexOf(f));   /* 同一条边上有两面：faceOf 取排在前面的 */
+    else if(s2.length) put(f, s2[0].e, 1, s2[0].ov);
+    else { const was=segs0 ? edgeWalls(f.a, f.b, segs0) : [], s4=was.length ? C.filter(z=>edgeWalls(z.e.a, z.e.b, segs1).some(k=>was.includes(k))) : [];
+      if(s4.length){ for(const z of s4) put(f, z.e, 2, z.ov); continue; }
+      const s3=C.filter(z=>z.c>=0.98 && z.off<=maxOff && z.ov>0.1).sort((a,b)=>(b.ov-b.off*0.5)-(a.ov-a.off*0.5))[0]; if(s3) put(f, s3.e, 3, s3.ov-s3.off*0.5); }
   }
-  // 两面搬到了同一条边上：留分数高的那面（后来的覆盖前面的，与 faceOf 取第一个匹配一致 → 只留一面）
-  const seen=new Set(), out=[];
-  for(const f of keep){ const key=f && f.a && f.b ? f.a.join()+'|'+f.b.join() : Math.random()+''; if(seen.has(key)){ dropped++; continue; } seen.add(key); out.push(f); }
+  let moved=0;
+  for(const f of r.faces){ if(!f) continue; if(!all.includes(f)){ out.push(f); continue; }
+    let to=null; for(const [e,z] of best){ if(z.f!==f) continue; const a=[FT4(e.a[0]), FT4(e.a[1])], b=[FT4(e.b[0]), FT4(e.b[1])];
+      if(to) out.push(Object.assign(JSON.parse(JSON.stringify(f)), {a, b})); else { to=[a,b]; out.push(f); } }
+    if(!to){ _faceDrops.push({r, fin:faceFin(f)}); continue; }
+    if(to.join()!==[f.a,f.b].join()) moved++; [f.a, f.b]=to; }
+  const left=new Set(out.map(faceFin)); _faceDrops=_faceDrops.filter(d=>d.r!==r || !left.has(d.fin));
   r.faces=out; if(!r.faces.length) delete r.faces;
-  if(dropped && !_faceDropNote){ _faceDropNote=1; setTimeout(()=>{ _faceDropNote=0; }, 0); setTimeout(()=>toast('「'+roomFallbackName(r)+'」有 '+dropped+' 面墙的单独设置找不到对应的墙了，已去掉（'+modKey()+'Z 可撤回）', 5000), 0); }
+  if(_faceDrops.length) setTimeout(()=>{ const D=_faceDrops; _faceDrops=[]; if(D.length) toast('「'+roomFallbackName(D[0].r)+'」有 '+D.length+' 面墙的单独设置找不到对应的墙了，已去掉（'+modKey()+'Z 可撤回）', 5000); }, 0);
   return moved;
 }
 /* 点到的这一块属于哪个房间：轮廓里有这个点的 > 标签落在这块里的（内置 / 导入户型的房间名） */
@@ -9723,29 +9761,42 @@ function applyDrawWallChain(){
    只在自画 / 导入的户型里做：内置户型的房间名是常量（S28-61 延后），画一道隔墙不自动造房间（calib 也从不走到这里）。
    已经有房间的块（轮廓里有它的标注点 / 名字落在这块里）不重复建；0.5 m² 以下的碎块（墙角缝）不算 */
 /* 复核第 1 轮 ADV-05：画之前就围着的块（had）没有房间 = 用户没要 / 删掉了它，画别处的墙不许让它复活；只给这次围出来的、形状变了的建 */
-function roomRegionsHad(){ if(CALIB || IMGONLY || !docImported()) return []; try{ return roomRegionsAll(); }catch(e){ return []; } }
-/* 复核第 2 轮 ADV2-03：拖墙 / 改长度 / 方向键落定也走这里（moved=true）—— 把缺口合上就是围出了一间。原来就围着、只是跟着变了形的块（没有房间 = 用户没要）照旧不建 */
+/* 复核第 3 轮：连同每块当时是谁的（own）、墙（segs）、各房间的样子（rooms）一起记 */
+function roomRegionsHad(){ if(CALIB || IMGONLY || !docImported()) return [];
+  try{ const H=roomRegionsAll().map(q=>({area:q.area, bbox:q.bbox, poly:q.poly, own:!!roomForRegion(q)})); H.segs=roomRegionInput().segs; H.rooms=effRooms().filter(r=>r.poly && r.poly.length>=3).map(r=>JSON.stringify(r)); return H; }catch(e){ return []; } }
+/* 复核第 2 轮 ADV2-03：拖墙 / 改长度 / 方向键落定也走这里（moved=true）—— 把缺口合上就是围出了一间。原来就围着、只是跟着变了形的块（没有房间 = 用户没要）照旧不建。
+   复核第 3 轮：
+   - R3-02 隔墙的缺口合上 = 一块分成两块。以前两半都装在原来那块里，都被当成「只是变了形」；现在只有原来就没有房间、也没被分开的块才算；
+   - r3 R3-01 从一间房里隔出来的，地面 / 墙面 / 天花 / 踢脚线和贴在它那几面墙上的单面墙设置都照原来那间（画一道隔墙不该把半间的地面换掉） */
 function autoRoomsAfterDraw(had, moved){
   if(CALIB || IMGONLY || !docImported()) return [];
   let all=[];
   try{ all=roomRegionsAll(); }catch(e){ return []; }
+  had=had||[];
   const regs=all.filter(q=>q.area>=0.5/0.092903);
-  const was=(q)=>(had||[]).some(h=>(Math.abs(h.area-q.area)<=0.02*q.area+0.1 && q.bbox.every((v,i)=>Math.abs(v-h.bbox[i])<0.12)) || (moved && sameRoomShape(h.poly, q.poly) && polySharesEdge(h.poly, q.poly)));
+  const still=(h, q)=>Math.abs(h.area-q.area)<=0.02*q.area+0.1 && q.bbox.every((v,i)=>Math.abs(v-h.bbox[i])<0.12);
+  const twin=moved && had.segs ? regionTwins(had, had.segs, all, roomRegionInput().segs) : new Map();
+  const from=(h, q)=>sameRoomShape(h.poly, q.poly) && polySharesEdge(h.poly, q.poly);
+  const was=(q)=>had.some(h=>still(h, q) || (moved && !h.own && (twin.has(h) ? twin.get(h)===q : from(h, q) && regs.filter(z=>from(h, z) && !had.some(k=>still(k, z))).length<2)));
   /* 有缺口的大房间（没有哪块还是它）里新围出来的小间：归它自己，不算那间大房间 */
   const leaky=(o, q)=>o.poly && GEO_PTS.polyArea(q.poly)<0.5*GEO_PTS.polyArea(o.poly) && !all.some(z=>samePoly(z.poly, o.poly));
-  const out=[];
+  const out=[], olds=(had.rooms||[]).map(j=>JSON.parse(j)).sort((a,b)=>GEO_PTS.polyArea(a.poly)-GEO_PTS.polyArea(b.poly));
   for(const reg of regs){
     if(was(reg)) continue;
     const own=roomForRegion(reg); if(own && !leaky(own, reg)) continue;
     if(!DOC.rooms) DOC.rooms=[];
     const r={ id:SCHEMA.Project.nextId(DOC,'room'), label:nextAutoRoomName(), pos:[FT4(reg.label[0]), FT4(reg.label[1])],
       poly:reg.poly.map(p=>[FT4(p[0]), FT4(p[1])]), src:'user' };
+    const o=olds.find(z=>polyCover(reg.poly, z.poly)>=0.9);
+    if(o){ const nm=roomFallbackName(o), fin=roomHasAnyFinish(o); for(const k of roomFinishKeys()) if(o[k]!=null) r[k]=o[k];
+      if(r.faces){ migrateFaces(r, r.poly, moved ? 2 : 0.15, had.segs); const mine=new Set((r.faces||[]).map(faceFin)); _faceDrops=_faceDrops.filter(d=>d.r!==r && !mine.has(d.fin)); }
+      if(fin) out.like=nm; }
     DOC.rooms.push(r); out.push(r);
   }
   if(out.length) geoChanged();
   return out;
 }
-function madeTxt(made){ return made.length ? '；围出了 '+made.map(r=>'「'+r.label+'」').join('、')+'（'+made.map(r=>fmtArea(roomArea(r))).join(' / ')+'）' : ''; }
+function madeTxt(made){ return made.length ? '；围出了 '+made.map(r=>'「'+r.label+'」').join('、')+'（'+made.map(r=>fmtArea(roomArea(r))).join(' / ')+'）'+(made.like ? '，地面和墙面照「'+made.like+'」' : '') : ''; }
 function nextAutoRoomName(){ const used=new Set(effRooms().map(r=>r.label)); for(let n=1;n<1000;n++){ const nm='房间 '+n; if(!used.has(nm)) return nm; } return '房间'; }
 /* QA Q01：手上正在画的东西，在换工具 / 点「完成」/ 换分区时先提交（以前整条没收口的墙链被 invalidateEditLayer 静默丢掉，撤销也找不回）。
    S29-09：Esc 也走这里；四个画线工具一个口径（S23 的回车就是这四个）—— 台面 / 楼梯 ≥ 2 个点同样收口，不成形才返回 false。
@@ -10003,6 +10054,10 @@ function wallEditDown(ev){
  try{
   if(CALIB || IMGONLY) return;
   if(ev.button!==0) return;   // 右键 / 中键 = 平移：在 svg 的 pointerdown 最前面统一处理
+  /* 复核第 3 轮 ADV3-03：双击收尾 —— 第一下已经画完了（房间的对角 / 点回起点收口），同一处 500ms 内的第二下不起新的点。
+     dblclick 指望不上：第一下重画了画布，两次按下的目标不是同一个元素，浏览器就不发它。以前留下一个起点，接着随便点一下就多出两面墙 */
+  if(!wallEdit.drawPts || !wallEdit.drawPts.length){ const c=_drawEnd; _drawEnd=null; if(c && c.tool===wallEdit.tool && Math.hypot(ev.clientX-c.x, ev.clientY-c.y)<5 && performance.now()-c.t<500) return; }
+  else queueMicrotask(()=>{ if(!(wallEdit.drawPts||[]).length) _drawEnd={tool:wallEdit.tool, x:ev.clientX, y:ev.clientY, t:performance.now()}; });
   const p0=svgPoint(ev);
   const t=ev.target;
   // —— 手柄优先：任何工具模式下都可拖动已选中对象的端点/顶点 ——
