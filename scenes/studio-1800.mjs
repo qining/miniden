@@ -36,20 +36,20 @@ p.wall(575, 358.5, 575, 507, T);
 p.wallWith(415, 507, 575, 507, T, [{ a: 459, b: 562, door: { kind: 'swing', hinge: 0, side: 1 } }]);
 // 储物柜 / 洗烘 / 热水器 / 衣柜（东侧一列）
 p.wall(945, 992, 1066, 992, 12);
-p.wallWith(945, 992, 945, 1082, T, [{ a: 1006, b: 1067, door: { kind: 'swing', hinge: 1, side: 1 } }]);
+p.wallWith(945, 992, 945, 1082, T, [{ a: 1006, b: 1067, door: { kind: 'swing', hinge: 1, side: -1 } }]);
 p.wall(930, 1082, 1066, 1082, T);
 p.wallWith(930, 1082, 930, 1592, T, [
-  { a: 1097, b: 1205, door: { kind: 'swing', hinge: 1, side: 1 } },
-  { a: 1247, b: 1342, door: { kind: 'swing', hinge: 1, side: 1 } },
-  { a: 1417, b: 1564, door: { kind: 'double', side: 1 } },
+  { a: 1097, b: 1205, door: { kind: 'swing', hinge: 1, side: -1 } },
+  { a: 1247, b: 1342, door: { kind: 'swing', hinge: 1, side: -1 } },
+  { a: 1417, b: 1564, door: { kind: 'double', side: -1 } },
 ]);
 p.wall(930, 1225, 1073.5, 1225, 28);
 p.wall(930, 1356, 1073.5, 1356, T);
 // 睡眠凹区 / 浴室 / 走廊衣柜
 p.wall(415, 1189, 761, 1189, T);
-p.wallWith(761, 1075, 761, 1348, T, [{ a: 1235, b: 1316, door: { kind: 'swing', hinge: 0, side: -1 } }]);
+p.wallWith(761, 1075, 761, 1348, T, [{ a: 1235, b: 1316, door: { kind: 'swing', hinge: 0, side: 1 } }]);
 p.wall(665, 1348, 761, 1348, T);
-p.wallWith(665, 1189, 665, 1634, T, [{ a: 1370, b: 1486, door: { kind: 'swing', hinge: 1, side: 1 } }]);
+p.wallWith(665, 1189, 665, 1634, T, [{ a: 1370, b: 1486, door: { kind: 'swing', hinge: 1, side: -1 } }]);
 // 结构柱
 p.solid(1006, 379, 1048, 451, '柱');
 p.solid(1033, 998, 1048, 1075, '柱');
@@ -119,7 +119,7 @@ p.room(
 );
 
 p.fixture('vanity', 430, 1197, 519, 1362, { fa: 'E' });
-p.fixture('toilet', 437, 1391, 546, 1462, { dir: 'W' });
+p.fixture('toilet', 456, 1372, 527, 1481, { dir: 'S', rot: 270 });
 p.fixture('tub', 453, 1500, 658, 1620, {});
 p.fixture('mirror', 430, 1210, 436, 1350, { fa: 'E' });
 
@@ -127,7 +127,7 @@ p.fixture('mirror', 430, 1210, 436, 1350, { fa: 'E' });
 p.run({
   path: [
     [p.X(1048), p.Y(451)],
-    [p.X(1048), p.Y(871)],
+    [p.X(1048), p.Y(861)],
   ],
   depth: p.L(88),
   topH: 3,
@@ -144,17 +144,17 @@ p.run({
 
 const it = (ref, x, y, rot, o = {}) => ({ ref, x: p.X(x), y: p.Y(y), rot, ...o });
 const items = [
-  it('idanas_qm', 545, 1026, 180),
+  it('idanas_qm', 545, 1027, 180),
   it('nordli_ns', 710, 1146, 180),
   it('kivik2', 735, 720, 90),
-  it('besta120', 459, 790, 270),
-  it('tv-65', 435, 790, 270, { z: 3.6 }),
+  it('besta120', 459, 765, 270),
+  it('tv-65', 435, 765, 270, { z: 3.6 }),
   it('vihals', 740, 465, 0),
   it('vihals-chair-1', 640, 465, 270),
   it('vihals-chair-1', 840, 465, 90),
-  it('fridge-36', 1000, 927, 90),
-  it('washer-27', 1015, 1151, 90),
-  it('dryer-27', 1015, 1151, 90, { z: 3.26 }),
+  it('fridge-36', 985, 924, 90),
+  it('washer-27', 1006, 1151, 90),
+  it('dryer-27', 1006, 1151, 90, { z: 3.26 }),
   it('dl-6', 845, 1180, 0),
   it('dl-6', 845, 1450, 0),
 ];
