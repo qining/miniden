@@ -254,20 +254,20 @@ p.it('fridge-36', 944.5, 1515.5, 180);
 p.it('washer-27', 341, 1075, 270);
 p.it('dryer-27', 341, 1075, 270, { z: 3.26 });
 // 主卧
-p.it('songesand_qm', 1281, 775, 90);
-p.it('nordli_ns', 1360, 671, 90);
-p.it('nordli_ns', 1360, 879, 90);
-p.it('micke', 1359, 957, 90);
+p.it('songesand_qm', 1281, 785, 90);
+p.it('nordli_ns', 1360, 681, 90);
+p.it('nordli_ns', 1360, 889, 90);
+p.it('micke', 1359, 969, 90);
 p.it('orfjall-1', 1297, 956, 270);
 p.it('hauga6', 1080, 850, 270);
-p.it('murphy-1', 1118, 703, 315);
+/* 样板间在床尾窗角摆了一把单椅；照尺寸量，摆上它靠窗那侧就下不了床（缝只有 33 cm），场景里不摆 */
 p.it('blodflaeder-seine', 1383, 775, 90, { z: 4.8 });
 // 次卧
 p.it('songesand_qm', 405, 785, 270);
 p.it('nordli_ns', 326, 681, 270);
 p.it('nordli_ns', 326, 889, 270);
 p.it('hauga6', 614, 850, 90);
-p.it('ficus-lyrata-12', 566, 698, 0);
+p.it('sansevieria-8', 590, 662, 0);
 p.it('blodflaeder-seine', 303, 785, 270, { z: 4.6 });
 // 衣帽间
 p.it('rigga', 1184, 1534, 180);

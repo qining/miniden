@@ -15,6 +15,7 @@
  *   node scripts/e2e.mjs --entry=all        四个入口全跑：dist/planner · dist/app · planner.html · app.html
  *   node scripts/e2e.mjs --entry=src-app    只跑入库的源文件 app.html（外链 lib/，generic 户型）
  *   node scripts/e2e.mjs --ci               headless=new + swiftshader + fast + 入口 dist/app.html + app.html
+ *   node scripts/e2e.mjs --scenes           只跑住户场景（scripts/scene-flows.mjs：五套真实户型）；--profile=a 换一个 profile 目录、配 --port 可以几条同时跑
  * 产物（全部 gitignore）：work/e2e/report.html（逐步截图 + 断言，人可审）、log.json、shots/
  */
 import { PNG } from 'pngjs';
@@ -37,8 +38,9 @@ const KEEP_STATE = has('--keep-state'); // 调试用：保留上一个 flow 的�
 const ONLY = val('--flow', null);
 const SPEED = Number(val('--speed', FAST ? 0 : 620)); // 每步之间给人眼留出时间
 const PORT = Number(val('--port', 9411));
-const PROFILE = join(root, 'work', 'e2e-profile');
-const OUT = join(root, 'work', 'e2e');
+const TAG = val('--profile', ''); // 几个进程同时跑时各用各的 profile 与产物目录
+const PROFILE = join(root, 'work', 'e2e-profile' + (TAG && '-' + TAG));
+const OUT = join(root, 'work', 'e2e', TAG);
 const SHOTS = join(OUT, 'shots');
 const CHROME_MAC = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const CHROME_CI = process.env.CHROME || process.env.CHROME_BIN || '/usr/bin/chromium-browser';
@@ -785,7 +787,10 @@ async function runEntry(entry) {
   };
 
   /* ---------- 跑流程 ---------- */
-  const { FLOWS } = await import('./e2e-flows.mjs');
+  const { FLOWS: FEATURE_FLOWS } = await import('./e2e-flows.mjs');
+  const { SCENE_FLOWS } = await import('./scene-flows.mjs');
+  // 场景向（真实户型 × 住户）：--scenes 只跑它们；CI 与缺省跟功能向的一起跑
+  const FLOWS = has('--scenes') ? SCENE_FLOWS : FEATURE_FLOWS.concat(SCENE_FLOWS);
   // ciSkip：演示类长流程（含光追这类真 GPU 步骤）在 CI 上跑只会变慢，不会多抓住什么——
   // 同一条路径的断言密度已经在 bench 里了。本地 / 手动跑照跑。
   const pool = CI ? FLOWS.filter((f) => !f.ciSkip) : FLOWS;

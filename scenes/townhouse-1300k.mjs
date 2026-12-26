@@ -295,7 +295,7 @@ m.it('besta180', 120, 1115, 270);
 m.it('blodflaeder-seine', 87, 1115, 270, { z: 4 });
 m.it('tiphede', 270, 1735, 90);
 m.it('lagkapten140', 260, 1690, 0);
-m.it('dyvlinge-1', 260, 1575, 0);
+m.it('dyvlinge-1', 260, 1562, 0);
 m.it('murphy-1', 170, 1870, 180);
 m.it('murphy-1', 330, 1870, 180);
 m.it('uppvind-0', 128, 1512, 0);
