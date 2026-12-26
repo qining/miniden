@@ -747,6 +747,7 @@
   #printDlg{width:min(96vw, 1180px); max-height:94vh; display:flex; flex-direction:column; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55); overflow:hidden;}
   #printDlg .pvHead{display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--dlg-line); flex-wrap:wrap;}
   #printDlg .pvHead h3{margin:0; font-size:14px; color:var(--dlg-title); flex:1; white-space:nowrap;}
+  .pvDims{border:1px solid var(--accent-line); border-radius:6px; padding:4px 8px; font-weight:600;}
   .pvOpt{display:inline-flex; align-items:center; gap:4px; white-space:nowrap; cursor:pointer;} .pvNote{color:var(--muted); font-size:12px;}
   #printPages{overflow:auto; padding:14px; display:flex; flex-direction:column; gap:14px; align-items:center; background:#2e2a26;}
   .ppage{background:#fff; color:#111; width:min(92vw, 1060px); aspect-ratio:277/186; box-shadow:0 2px 12px rgba(0,0,0,.45); position:relative; overflow:hidden; flex:none;}
@@ -856,6 +857,7 @@
   #furn text.fl.fitHide{display:none;} #furn .furn.hov text.fl.fitHide, #furn .furn.sel text.fl.fitHide{display:inline;}
   #svg2d text.dimlabel.bl{pointer-events:none;} #svg2d text.dimlabel.bl.fitHide{display:none;} #svg2d text.dimlabel.bl.fitHide.hov, #svg2d text.dimlabel.bl.fitHide.sel{display:inline;}   /* S28d 复核第 3 轮 R3-02：台面 / 设备块名字同一套「放不下就收起、悬停 / 选中才显示」（.bl 只在非 calib 下挂） */
   body:not(.calib) .roomlabel.onLight{fill:#2a2622; stroke:rgba(255,255,255,.55);} body:not(.calib) .roomlabel.onLight tspan.dim{fill:#3d3832; stroke:rgba(255,255,255,.5);}   /* UX X61：浅色地板上用深字 */   /* UX X49：小字的光晕按字号收窄，不然糊成一团 */
+  body:not(.calib) .roomlabel.overFurn{fill:#f4f2ee; stroke:rgba(18,16,13,.92); stroke-width:3.6px;} body:not(.calib) .roomlabel.overFurn tspan.dim{fill:#f4f2ee; stroke:rgba(18,16,13,.92); stroke-width:2.8px;}
   .dimlabel{fill:var(--drw-dimlabel); font-size:9.5px; text-anchor:middle;}
   body:not(.calib) .dimlabel{font-size:var(--lblDimL, 9.5px);}   /* S28d 复核第 2 轮 R2-02：台面 / 中岛 / 结构块名和墙段尺寸字也按屏幕尺寸画（≥ 10px；calib 照旧 9.5 用户单位） */
   .furn{cursor:grab;}
@@ -1195,6 +1197,7 @@
 <!-- S28f-2 · S28-10：打印 / 存成 PDF 的出图页（每层一页 + 可选清单页 / 3D 画面）；「导出平面图图片」用同一张页 -->
 <div id="printModal" style="display:none"><div id="printDlg">
   <div class="pvHead"><h3>打印 / 存成 PDF</h3>
+    <label class="pvOpt pvDims" title="平面图上标出外墙总尺寸和每个房间的净宽、净深（墙皮到墙皮），按设置里的长度单位；「导出 PNG」和「导出平面图图片」也跟着。标不下的小房间不标"><input type="checkbox" id="pvDims"> 尺寸标注</label>
     <label class="pvOpt" title="采购清单 + 地面 / 装修用量，排在平面图之后"><input type="checkbox" id="pvList" checked> 附清单页</label>
     <label class="pvOpt" id="pvOpt3d" style="display:none" title="当前的 3D 画面（全高、不带选中描边）"><input type="checkbox" id="pv3d"> 附当前 3D 画面</label>
     <span class="pvNote" id="pvNote"></span>
@@ -6309,7 +6312,25 @@ function labelScaleUI(aSheet){
      那些拖动途中照样要排（S28e 复核 R1-01：以前一律跳过，放不下的「台面」拖墙时冒出来、压出块外） */
   let dragging=false; try{ dragging = !!(drag && drag.moved && (drag.mode==='move' || drag.mode==='rotate')); }catch(e){ dragging=false; }
   if(aSheet>0){ for(const t of svg.querySelectorAll('text.dimlabel.bl')) t.classList.remove('fitHide'); return; }   /* 出图页：块名全显示（按屏幕像素量「放得下」在这里不成立） */
-  if(!dragging) fitBlockLabels();
+  if(!dragging){ roomLblOver(); furnLblDodge(); fitBlockLabels(); }
+}
+/* 房间名底下有家具（浅的床、灰的沙发都有）：字提到近白、光晕加实，什么底色上都读得出 */
+function roomLblOver(){
+  const F=[...svg.querySelectorAll('#furn .furn')].map(g=>g.getBoundingClientRect());
+  for(const t of svg.querySelectorAll('text.roomlabel')){ const r=t.getBoundingClientRect(); t.classList.toggle('overFurn', F.some(q=>r.left<q.right && q.left<r.right && r.top<q.bottom && q.top<r.bottom)); }
+}
+/* 房间名在家具之上：压住的家具名在件里往下 / 往上让一让，实在让不开就收起（悬停 / 选中照样显示）。拖动途中不排（同块名字） */
+function furnLblDodge(){
+  const rl=[...svg.querySelectorAll('text.roomlabel')].map(t=>t.getBoundingClientRect()).filter(r=>r.width>0); if(!rl.length) return;
+  const hit=t=>{ const r=t.getBoundingClientRect(); return rl.some(q=>Math.min(r.right,q.right)-Math.max(r.left,q.left)>1 && Math.min(r.bottom,q.bottom)-Math.max(r.top,q.top)>1); };
+  for(const t of svg.querySelectorAll('#furn text.fl')){
+    if(t.dataset.y0!=null) t.setAttribute('y', t.dataset.y0);
+    if(t.classList.contains('fitHide') || !hit(t)) continue;
+    if(t.dataset.y0==null) t.dataset.y0=t.getAttribute('y')||'0';
+    const y0=+t.dataset.y0||0, h=parseFloat(getComputedStyle(t).fontSize)*1.15, m=(+t.dataset.d||0)/2-h*0.6; let ok=false;
+    for(let o=h/2; o<=m && !ok; o+=h/2) for(const s of [1,-1]){ t.setAttribute('y', (y0+s*o).toFixed(2)); if(!hit(t)){ ok=true; break; } }
+    if(!ok){ t.setAttribute('y', t.dataset.y0); t.classList.add('fitHide'); }
+  }
 }
 /* S28d 复核第 3 轮 R3-02：台面 / 设备块 / 中岛的名字（.dimlabel.bl）与家具名同一套 .fitHide：
    字号固定 ≥ 10px 以后，缩小时字比块大，会溢出、和隔壁块的名字 / 房间尺寸字叠在一起。
@@ -7310,6 +7331,8 @@ function build2D(){
     }
   }
   gFurn = el('g',{id:'furn'},root);
+  /* 房间名画在家具之上：以前床一压上去只剩半个字。不接点击（点的还是下面的家具）；出图页自己排到最上层；calib 不动 */
+  if(!CALIB && !_sheetMode){ const gl=el('g',{id:'roomLbls','pointer-events':'none'},root); root.querySelectorAll('text.roomlabel').forEach(t=>gl.appendChild(t)); }
   gDoorBlk = CALIB ? null : el('g',{id:'doorBlk','pointer-events':'none'},root);   // S18：被家具挡住的门扇（扇形画红，在家具之上）
   levelBarUI();
   // S15：点位层在家具之上（被沙发盖住的插座也要看得见），不接点击（选中走编辑层的命中区）
@@ -28587,6 +28610,43 @@ var SEARCH_NOTE = {
   'sconce':'目录里没有壁灯：房子自带的灯有吸顶灯 / 筒灯 / 镜前灯 / 吊灯，落地灯 31 款；要壁灯可以在「自定义件」里做一件、离地抬高',
   '餐边柜':'目录里没有餐边柜：收纳里有六屉柜 / 四屉柜、边柜（Colin 凹槽门边柜）、搁架；要特定尺寸可以在「自定义件」里做一件',
 };
+/* 目录里没有、但在「装修」里能放的东西（洁具 / 台面上的模块）：搜到这些词时给一个能点的去处。
+   fx = 「放洁具」的类型；mod = 台面模块（空串 = 只画台面）。写法：[词…], [去处…] */
+var DECO_GO = [
+  [['水槽','洗菜盆','菜盆','kitchen sink'], ['mod:sink']],
+  [['sink','sinks','水盆'], ['fx:vanity','mod:sink']],
+  [['洗手台','洗手盆','面盆','洗脸盆','台盆','浴室柜','vanity','basin','washbasin','bathroom sink'], ['fx:vanity']],
+  [['马桶','坐便器','座便器','toilet','toilets','wc'], ['fx:toilet']],
+  [['浴缸','浴盆','tub','tubs','bathtub','bathtubs','bath tub','bath'], ['fx:tub']],
+  [['淋浴','淋浴房','淋浴间','花洒','shower','showers'], ['fx:shower']],
+  [['浴室镜','镜柜','bathroom mirror','medicine cabinet'], ['fx:mirror']],
+  [['灶','灶台','灶具','炉灶','燃气灶','电磁炉','煤气灶','stove','stovetop','cooktop','range','hob','burner'], ['mod:cooktop']],
+  [['烤箱','oven','ovens','wall oven'], ['mod:oven']],
+  [['抽油烟机','油烟机','烟机','hood','range hood'], ['mod:hood']],
+  [['洗碗机','dishwasher'], ['mod:dishwasher']],
+  [['台面','橱柜','厨柜','厨房','吊柜','中岛','岛台','countertop','counter','kitchen','kitchen cabinet','kitchen island','island'], ['mod:']],
+];
+var DECO_GO_NAME = {'fx:vanity':'放洗手台', 'fx:toilet':'放马桶', 'fx:tub':'放浴缸', 'fx:shower':'放淋浴', 'fx:mirror':'放浴室镜子', 'mod:sink':'台面上放水槽', 'mod:cooktop':'台面上放灶台', 'mod:oven':'台面上放烤箱', 'mod:hood':'台面上放抽油烟机', 'mod:dishwasher':'台面上放洗碗机', 'mod:':'画台面 / 橱柜'};
+function decoGoFor(q){ const f=foldText(String(q||'')).trim().replace(/\s+/g,' '); if(!f) return null; const hit=DECO_GO.find(g=>g[0].includes(f)); return hit ? hit[1] : null; }
+/* 指引条：说清它不在家具目录里，按钮直接带到装修里对应的工具（房子没有可放的台面时先画台面） */
+function decoGoEl(q){
+  const go=decoGoFor(q); if(!go) return null;
+  const box=document.createElement('div'); box.className='catEmpty catNote'; box.id='catDecoGo';
+  const tx=document.createElement('div'); tx.textContent='「'+String(q).trim()+'」不在家具目录里：它是房子的一部分，在「装修」里放。'; box.appendChild(tx);
+  const row=document.createElement('div'); row.className='catEmptyChips'; box.appendChild(row);
+  for(const g of go){ const b=document.createElement('button'); b.type='button'; b.className='btn primary'; b.dataset.go=g; b.textContent='去装修：'+DECO_GO_NAME[g]; b.onclick=()=>{ b.blur(); decoGo(g); }; row.appendChild(b); }
+  return box;
+}
+function decoGo(g){
+  const [k, v]=g.split(':');
+  if(state.view!=='2d') setView('2d');   // 放东西要在平面图里点位置
+  enterArea('deco'); if(!(wallEdit.on && wallEdit.area==='deco')) return;
+  if(k==='fx'){ const b=document.querySelector('#decoPanel .dpPlace [data-fx="'+v+'"]'); if(b) b.click(); return; }
+  $('#dpRun').click(); if(!v) return;
+  $('#runModule').value=v; $('#runModule').dispatchEvent(new Event('change', {bubbles:true}));
+  const nm=($('#runModule').selectedOptions[0]||{}).textContent||'';
+  wMsg(effRuns().length ? '放「'+nm+'」：点平面图里一段台面 = 放在那儿 ｜ 还没有台面的地方先沿墙点两下画一段' : '放「'+nm+'」要先画一段台面：沿墙点起点、再点终点、回车 ｜ 然后点这段台面 = 把它放上去（户型自带的厨房台面放不了）');
+}
 const _kindWordsCache = new Map();
 function kindWords(kind){
   if(!kind) return [];
@@ -28675,6 +28735,7 @@ function catEmptyUI(listEl, filter, q, sized, sw, all){
     : '没有'+(q ? '名字、分类或英文类名里带「'+raw+'」' : '')+(q && sized ? '、' : '')+(sized ? catSizeText()+' ' : '')+'的家具'+
       (sized ? '——把尺寸放宽一点，或点「清除」去掉尺寸条件' : '');
   em.appendChild(head);
+  const go = q && !sw ? decoGoEl(raw) : null; if(go) em.appendChild(go);
   const note = q ? catSearchNote(raw) : '';
   if(note){ const nt=document.createElement('div'); nt.className='catNote'; nt.textContent=note; em.appendChild(nt); }
   if(q && !sw){
@@ -28752,7 +28813,7 @@ function buildCatalog(filter){
     bar.append(sp, bx); listEl.appendChild(bar);
   }
   if(!nShown && (q || sized || sw)) catEmptyUI(listEl, filter, q, sized, sw, all);   // S28-07：零结果 = 说清 + 分类芯片 + 最接近的几件
-  else if(q && !sw){ const note=catSearchNote(String(filter).trim()); if(note){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.textContent=note; listEl.appendChild(nt); }
+  else if(q && !sw){ const go=decoGoEl(filter); if(go) listEl.appendChild(go); const note=catSearchNote(String(filter).trim()); if(note){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.textContent=note; listEl.appendChild(nt); }
     if(anyWord){ const nt=document.createElement('div'); nt.className='catEmpty catNote'; nt.id='catAnyWord';
       nt.textContent='没有同时带 '+toks.map(t=>'「'+t+'」').join('')+' 的家具 —— 下面是按其中一个词找到的（命中的词多的在前）'; listEl.appendChild(nt); } }   /* 复核第 4 轮 QA r4-01 */
   /* 复核第 1 轮 F5：「换一件」的候选按「同一类（kind）在前、宽深与原件接近的在前」排（以前按目录原序：给三人沙发换，前 4 张是单人扶手椅） */
@@ -35590,12 +35651,80 @@ function sheetTitle(out, o){
   const t0=document.createElementNS(NS,'text'); t0.setAttribute('x', xs.toFixed(2)); t0.setAttribute('y', yb-4); t0.setAttribute('class','ts'); t0.setAttribute('font-size',10); t0.textContent='0'; g.appendChild(t0);
   const t1=document.createElementNS(NS,'text'); t1.setAttribute('x', (xs+len).toFixed(2)); t1.setAttribute('y', yb-4); t1.setAttribute('class','ts'); t1.setAttribute('font-size',10); t1.setAttribute('text-anchor','end'); t1.textContent=st.lbl; g.appendChild(t1);
 }
+/* ---------- 出图页的尺寸标注（打印预览里的「尺寸标注」，缺省关；记在这台浏览器里，打印 / PDF / PNG 同一个开关） ----------
+   外墙总尺寸 = 横平竖直的房子上边、左边各一条（墙外皮到外皮）；房间 = 净宽 / 净深各一条（轮廓 = 墙皮），沿房间自己的方向量。
+   全按纸面像素排：先占住房间名、家具名、块名字，新的字和它们、和彼此都不许相交；试遍放得下的位置还不行就不标（小房间宁缺） */
+var SHEET_DIMS_KEY='md_sheetDims', SHEET_DIM_FS=9.5, SHEET_DIM_GAP=26;
+function sheetDimsOn(){ try{ return STORE.get(SHEET_DIMS_KEY)==='1'; }catch(e){ return false; } }
+function setSheetDims(on){ try{ STORE.set(SHEET_DIMS_KEY, on ? '1' : '0'); }catch(e){ /* 记不住就只管这一次 */ } }
+/* 一页里已经有的字的框（纸面像素，按字号 × 字宽估：不实测，放大 / 缩小后导出要逐字节相同） */
+function sheetTextBoxes(inner, k, P){
+  const out=[], num=(s, re)=>{ const m=(s||'').match(re); return m ? +m[1] : 0; };
+  for(const t of inner.querySelectorAll('text')){
+    const room=t.classList.contains('roomlabel'), ts=[...t.querySelectorAll('tspan')], lines=ts.length ? ts.map(e=>e.textContent) : [t.textContent]; if(!lines.join('')) continue;
+    const fs=room ? 12.5 : t.classList.contains('fl') ? SHEET_FS_FL : t.classList.contains('zLbl') ? SHEET_FS_Z : 9.5;
+    let x=+t.getAttribute('x')||0, y=+t.getAttribute('y')||0, a=0;
+    for(let e=t; e && e!==inner; e=e.parentNode){ const tr=e.getAttribute('transform')||''; if(!tr) continue; const rm=/rotate\(\s*(-?[\d.e+-]+)(?:[ ,]+(-?[\d.e+-]+)[ ,]+(-?[\d.e+-]+))?/.exec(tr);
+      if(rm){ const r=+rm[1]*Math.PI/180, cx=+rm[2]||0, cy=+rm[3]||0, dx=x-cx, dy=y-cy; x=cx+dx*Math.cos(r)-dy*Math.sin(r); y=cy+dx*Math.sin(r)+dy*Math.cos(r); a+=+rm[1]; }
+      x+=num(tr, /translate\(\s*(-?[\d.e+-]+)/); y+=num(tr, /translate\(\s*-?[\d.e+-]+[ ,]+(-?[\d.e+-]+)/); }
+    const p=P(x/S, y/S), w=Math.max(...lines.map(textEm))*fs+4, h=fs*1.25*lines.length+2, c=Math.abs(Math.cos(a*Math.PI/180)), s=Math.abs(Math.sin(a*Math.PI/180)), bw=w*c+h*s, bh=w*s+h*c, cy=p[1]+(lines.length-1)*fs*0.6-(room ? fs*0.35 : 0);
+    out.push([p[0]-bw/2, cy-bh/2, p[0]+bw/2, cy+bh/2]); }
+  return out;
+}
+function sheetDims(out, inner, k, P){
+  const g=document.createElementNS(NS,'g'); g.setAttribute('class','sheetDims'); out.appendChild(g);
+  const E=(tag, at, txt)=>{ const e=document.createElementNS(NS, tag); for(const a in at) e.setAttribute(a, typeof at[a]==='number' ? at[a].toFixed(2) : at[a]); if(txt!=null) e.textContent=txt; g.appendChild(e); return e; };
+  const taken=sheetTextBoxes(inner, k, P), hit=b=>taken.some(q=>b[0]<q[2] && q[0]<b[2] && b[1]<q[3] && q[1]<b[3]);
+  const FS=SHEET_DIM_FS, len=v=>fmtLen(v, {precise:true});
+  /* 一条尺寸：两端短斜线 + 中间断开写字（字压在线的断口里，不盖线）；at = 字在线上的位置（0–1）。strict = 压到别的字就不画 */
+  const line=(a, b, txt, at, cls, strict)=>{
+    const dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy), w=textEm(txt)*FS+6; if(L<w+10) return false;
+    const u=[dx/L, dy/L], half=w/2, t=Math.max(half+5, Math.min(L-half-5, L*at)), m=[a[0]+u[0]*t, a[1]+u[1]*t], h=FS*1.3;
+    const bw=w*Math.abs(u[0])+h*Math.abs(u[1]), bh=w*Math.abs(u[1])+h*Math.abs(u[0]), box=[m[0]-bw/2, m[1]-bh/2, m[0]+bw/2, m[1]+bh/2]; if(strict && hit(box)) return false;
+    taken.push(box);
+    const st={stroke:'#444', 'stroke-width':0.8, class:'sdl'};
+    E('line', {x1:a[0], y1:a[1], x2:m[0]-u[0]*half, y2:m[1]-u[1]*half, ...st}); E('line', {x1:m[0]+u[0]*half, y1:m[1]+u[1]*half, x2:b[0], y2:b[1], ...st});
+    for(const p of [a,b]){ const c=(u[0]-u[1])*3.2, s=(u[0]+u[1])*3.2; E('line', {x1:p[0]-c, y1:p[1]-s, x2:p[0]+c, y2:p[1]+s, ...st, 'stroke-width':1.2}); }
+    let an=Math.atan2(u[1], u[0])*180/Math.PI; if(an>90.01) an-=180; else if(an<=-89.99) an+=180; if(Math.abs(an-90)<0.02) an=-90;
+    E('text', {x:m[0], y:m[1]+FS*0.35, transform:'rotate('+an.toFixed(2)+' '+m[0].toFixed(2)+' '+m[1].toFixed(2)+')', class:'sdt '+cls, 'font-size':FS, 'text-anchor':'middle', fill:'#222', stroke:'#fff', 'stroke-width':2.4, 'paint-order':'stroke', 'stroke-linejoin':'round'}, txt);
+    return true; };
+  /* 外墙总尺寸：墙外皮的包围盒；斜着的房子（没有横平竖直的长墙）没有「总宽 / 总深」可言，不标 */
+  const W=effWalls(); let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9, ax=0, all=0;
+  for(const s of W){ const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<1e-6) continue; const h=((s.wd!=null ? s.wd : 6.5)/S)/2, nx=Math.abs(dy/L)*h, ny=Math.abs(dx/L)*h;
+    all+=L; if(Math.min(Math.abs(dx),Math.abs(dy))/L<0.02) ax+=L;
+    x0=Math.min(x0, s.x1-nx, s.x2-nx); x1=Math.max(x1, s.x1+nx, s.x2+nx); y0=Math.min(y0, s.y1-ny, s.y2-ny); y1=Math.max(y1, s.y1+ny, s.y2+ny); }
+  if(all>0 && ax/all>0.6){
+    const A=P(x0,y0), B=P(x1,y1), top=+inner.getAttribute('y')-SHEET_DIM_GAP*0.45, left=+inner.getAttribute('x')-SHEET_DIM_GAP*0.45, ext={stroke:'#999', 'stroke-width':0.6, class:'sdl'};
+    line([A[0],top], [B[0],top], len(x1-x0), 0.5, 'sdAll', false); line([left,B[1]], [left,A[1]], len(y1-y0), 0.5, 'sdAll', false);
+    for(const x of [A[0],B[0]]) E('line', {x1:x, y1:top-4, x2:x, y2:A[1]-2, ...ext}); for(const y of [A[1],B[1]]) E('line', {x1:left-4, y1:y, x2:A[0]-2, y2:y, ...ext});
+  }
+  /* 房间：在它自己的方向（最长的一组墙边）上切一排弦，取最宽的那几条里离墙近、字放得下的一条 */
+  const seen=[];
+  for(const r of effRooms()){
+    let poly=r.poly && r.poly.length>=3 ? r.poly : null; if(!poly && r.pos){ const q=roomRegionAt(r.pos[0], r.pos[1]); if(q.region && !q.leaked && roomForRegion(q.region)===r) poly=q.region.poly; }
+    if(!poly) continue; const key=poly.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(); if(seen.includes(key)) continue; seen.push(key);
+    const bin=new Map(); poly.forEach((p,i)=>{ const q=poly[(i+1)%poly.length], L=Math.hypot(q[0]-p[0], q[1]-p[1]); if(L<1e-6) return; let a=Math.atan2(q[1]-p[1], q[0]-p[0])*180/Math.PI; a=((a%90)+90)%90; if(a>89.5) a-=90; const b=Math.round(a); const e=bin.get(b)||[0,0]; bin.set(b, [e[0]+L, e[1]+a*L]); });
+    const best=[...bin.values()].sort((p,q)=>q[0]-p[0])[0]; if(!best) continue; let th=best[1]/best[0]; if(th>45) th-=90; if(Math.abs(th)<0.6) th=0; th*=Math.PI/180;
+    const c=Math.cos(th), s=Math.sin(th), to=p=>[p[0]*c+p[1]*s, -p[0]*s+p[1]*c], back=p=>[p[0]*c-p[1]*s, p[0]*s+p[1]*c], R=poly.map(to);
+    for(const d of [0,1]){   // 0 = 宽（沿 x 的弦）、1 = 深
+      const o=1-d, lo=Math.min(...R.map(p=>p[o])), hi=Math.max(...R.map(p=>p[o])), N=24, ch=[];
+      for(let i=0;i<N;i++){ const v=lo+(hi-lo)*(i+0.5)/N, X=[]; R.forEach((p,j)=>{ const q=R[(j+1)%R.length]; if((p[o]>v)!==(q[o]>v)) X.push(p[d]+(q[d]-p[d])*(v-p[o])/(q[o]-p[o])); }); X.sort((a,b)=>a-b);
+        for(let j=0;j+1<X.length;j+=2) ch.push({v, a:X[j], b:X[j+1], e:Math.min(v-lo, hi-v)}); }
+      if(!ch.length) continue; const mx=Math.max(...ch.map(q=>q.b-q.a)), pad=11/(S*k);
+      const good=ch.filter(q=>q.b-q.a>mx-0.02 && q.e>=Math.min(pad, (hi-lo)*0.2)).sort((a,b)=>a.e-b.e || b.v-a.v);
+      const mk=(q, t)=>back(d ? [q.v, t] : [t, q.v]); let ok=false;
+      for(const q of good){ for(const at of [0.5,0.3,0.7]){ const A=mk(q, q.a), B=mk(q, q.b); if(line(P(A[0],A[1]), P(B[0],B[1]), len(q.b-q.a), at, d ? 'sdD' : 'sdW', true)){ ok=true; break; } } if(ok) break; }
+    }
+  }
+  return g;
+}
 /* 一层的出图页（svg 元素 + 取景信息）。调用方建完所有页后要 sheetRestore()：这里会把 #svg2d 按出图口径重画一遍 */
 function sheetSvgFor(lvId){
   return withLevel(lvId, ()=>{
     const bb=levelBBoxFt(), PAD=1.0;
     const vx=(bb.x0-PAD)*S, vy=(bb.y0-PAD)*S, vw=(bb.x1-bb.x0+2*PAD)*S, vh=(bb.y1-bb.y0+2*PAD)*S;
-    const pw=SHEET_W-2*SHEET_M, ph=SHEET_H-2*SHEET_M-SHEET_TB, k=Math.min(pw/vw, ph/vh);
+    const dims=sheetDimsOn(), gap=dims ? SHEET_DIM_GAP : 0;   /* 尺寸标注：上边、左边各留一条放总尺寸；关着 = 0，与以前逐字节相同 */
+    const pw=SHEET_W-2*SHEET_M-gap, ph=SHEET_H-2*SHEET_M-SHEET_TB-gap, k=Math.min(pw/vw, ph/vh);
     /* 复核第 1 轮（78.9 抓到的）：「离地 xx」的位置按件名实测的字框算（drawFurniture），而字框跟着 --lblFurn 走 —— 以前建出图页时那几个变量还是屏幕上的值，
        放大 / 缩小之后导出的 PNG 不一样（挂画 / 电视这类离地件的「离地」字上下挪）。现在先按纸面比例把变量设好、整个 build2D 期间都按它算（_sheetK） */
     _sheetK=k; labelScaleUI(k);
@@ -35603,7 +35732,7 @@ function sheetSvgFor(lvId){
     labelScaleUI(k); _sheetK=0;
     const hasFloor=sheetHasFloor();
     const inner=export2DClone(); sheetClean(inner, hasFloor, k);
-    const dw=vw*k, dh=vh*k, dx=SHEET_M+(pw-dw)/2, dy=SHEET_M+(ph-dh)/2;
+    const dw=vw*k, dh=vh*k, dx=SHEET_M+gap+(pw-dw)/2, dy=SHEET_M+gap+(ph-dh)/2;
     for(const a of ['id','class','style','width','height']) inner.removeAttribute(a);
     inner.setAttribute('x', dx.toFixed(2)); inner.setAttribute('y', dy.toFixed(2)); inner.setAttribute('width', dw.toFixed(2)); inner.setAttribute('height', dh.toFixed(2));
     inner.setAttribute('viewBox', `${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`); inner.setAttribute('preserveAspectRatio','xMidYMid meet');
@@ -35612,6 +35741,7 @@ function sheetSvgFor(lvId){
     const st=document.createElementNS(NS,'style'); st.textContent=sheetCSS(k); out.appendChild(st);
     const bg=document.createElementNS(NS,'rect'); bg.setAttribute('x',0); bg.setAttribute('y',0); bg.setAttribute('width',SHEET_W); bg.setAttribute('height',SHEET_H); bg.setAttribute('fill','#ffffff'); bg.setAttribute('class','sheetBg'); out.appendChild(bg);
     out.appendChild(inner);
+    if(dims && hasFloor) sheetDims(out, inner, k, (x,y)=>[dx+(x*S-vx)*k, dy+(y*S-vy)*k]);
     const area = hasFloor ? GEO_PTS.polyArea(floorPts()) : null;   /* 复核第 2 轮 ADV-02：没有墙 / 轮廓 = 没有面积可写 */
     sheetTitle(out, {lvId, k, area});
     return {svg:out, k, bb, area, vb:{x:vx, y:vy, w:vw, h:vh, dx, dy, dw, dh}};
@@ -35641,12 +35771,13 @@ function exportPlanPNG(){
   let sheet=null;
   try{ sheet=sheetSvgFor(lv); } catch(e){ exportFail(e); return; } finally{ sheetRestore(keepSel, keepGrp); }
   sheetPNG(sheet, 2, url=>{ const a=document.createElement('a'); a.href=url; a.download=planPngName(lv); a.click();
-    toast('已导出「'+a.download+'」（白底 · 整层 · 2 倍分辨率）', 4500); }, exportFail);
+    toast('已导出「'+a.download+'」（白底 · 整层 · 2 倍分辨率'+(sheetDimsOn() ? ' · 带尺寸标注' : '')+'）', 4500); }, exportFail);
 }
 /* ---------- 打印 / 存成 PDF 对话框 ---------- */
 function printRender(){
   const host=$('#printPages'); if(!host) return;
   matEndPreview();   /* 复核第 2 轮 ADV-05：预览进行中 ⌘P → 平面图页画的是没确认的预览、清单页按已确认的算，同一份 PDF 两页对不上；先收掉预览 */
+  $('#pvDims').checked=sheetDimsOn();   // 上次选的（这台浏览器）
   host.innerHTML=''; _printSheets=[];
   const keepSel=selected, keepGrp=selGroup;
   const lvs = hasLevelsNow() ? LV.sortedLevels(DOC) : [{id:curLevelId(), name:''}];
@@ -35700,11 +35831,12 @@ $('#btnPrint').onclick=()=>{ $('#btnPrint').blur(); printOpen(); };
 $('#pvClose').onclick=()=>printClose();
 $('#printModal').onclick=e=>{ if(e.target.id==='printModal') printClose(); };
 $('#pvList').onchange=()=>printRender();
+$('#pvDims').onchange=()=>{ setSheetDims($('#pvDims').checked); printRender(); };
 $('#pv3d').onchange=()=>printRender();
 $('#pvPrint').onclick=()=>{ $('#pvPrint').blur(); try{ window.print(); }catch(e){ toast('浏览器没能打开打印对话框：'+e.message+' —— 可以用「导出 PNG」', 6000); } };
 $('#pvPng').onclick=()=>{ $('#pvPng').blur();
   const list=_printSheets.slice(); if(!list.length){ toast('还没有出图页'); return; }
-  let i=0; const next=()=>{ if(i>=list.length){ toast('已导出 '+list.length+' 张平面图 PNG（白底 · 整层 · 2 倍分辨率）', 4500); return; }
+  let i=0; const next=()=>{ if(i>=list.length){ toast('已导出 '+list.length+' 张平面图 PNG（白底 · 整层 · 2 倍分辨率'+(sheetDimsOn() ? ' · 带尺寸标注' : '')+'）', 4500); return; }
     const {lv, s}=list[i++]; sheetPNG(s, 2, url=>{ const a=document.createElement('a'); a.href=url; a.download=planPngName(lv.id); a.click(); setTimeout(next, 150); }, e=>{ exportFail(e); }); };
   next(); };
 $('#btnExport').onclick=()=>{

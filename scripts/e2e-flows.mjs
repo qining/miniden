@@ -8304,6 +8304,124 @@ export const FLOWS = [
     },
   },
   {
+    name: 's30-output',
+    title:
+      '用惯专业工具的人 · 出图与找东西：搜 sink / toilet / tub / stove / 水槽… 有一条能点的指引、点了真的到装修里那个工具 → 床压着房间名照样读得出、点它还是点中床 → 打印预览勾「尺寸标注」= 外墙总尺寸 + 房间净宽深、字不相压、刷新后还记得 → 去掉勾 = 和以前一样',
+    run: async (t) => {
+      await t.step('搜目录里没有的东西');
+      const rows = [];
+      for (const [q, want] of [
+        ['sink', 'fx:vanity,mod:sink'],
+        ['toilet', 'fx:toilet'],
+        ['tub', 'fx:tub'],
+        ['stove', 'mod:cooktop'],
+        ['水槽', 'mod:sink'],
+        ['马桶', 'fx:toilet'],
+        ['浴缸', 'fx:tub'],
+        ['灶', 'mod:cooktop'],
+        ['沙发', ''],
+      ]) {
+        await t.type('#catSearch', q);
+        const got = await t.eval(
+          `[...document.querySelectorAll('#catDecoGo button')].filter(b=>b.offsetParent).map(b=>b.dataset.go).join()`
+        );
+        rows.push([q, want, got]);
+      }
+      await t.type('#catSearch', '马桶');
+      await t.shot('s30-search-toilet');
+      await t.click('#catDecoGo button');
+      const a = await t.eval(
+        `({on:wallEdit.on, area:wallEdit.area, tool:wallEdit.tool, ty:document.querySelector('#fxType').value})`
+      );
+      await t.click('#modeFurn');
+      await t.type('#catSearch', 'stove');
+      await t.click('#catDecoGo button');
+      const b = await t.eval(
+        `({area:wallEdit.area, tool:wallEdit.tool, m:document.querySelector('#runModule').value, msg:document.querySelector('#wMsg').textContent})`
+      );
+      await t.shot('s30-search-stove-go');
+      t.assert(
+        's30-search-points-to-deco',
+        rows.every((r) => r[1] === r[2]) &&
+          a.on &&
+          a.area === 'deco' &&
+          a.tool === 'fx' &&
+          a.ty === 'toilet' &&
+          b.tool === 'run' &&
+          b.m === 'cooktop',
+        JSON.stringify([rows, a, b])
+      );
+      await t.click('#modeFurn');
+      await t.type('#catSearch', '');
+
+      await t.step('床正压在房间名上');
+      const r = await t.eval(
+        `(()=>{state.items=[]; const L=effRooms().filter(r=>r.pos && r.label).sort((a,b)=>(b.wd||0)*(b.dp||0)-(a.wd||0)*(a.dp||0))[0]; const c=CATALOG.find(c=>/床/.test(c.cat) && c.w>140 && c.w<200);
+          addItem(c.id); const i=state.items[state.items.length-1]; i.x=L.pos[0]; i.y=L.pos[1]; selOnly(null); drawFurniture(); return {label:L.label, x:i.x, y:i.y, uid:i.uid};})()`
+      );
+      await t.shot('s30-room-label');
+      const lb = await t.eval(
+        `(()=>{const t=[...document.querySelectorAll('#svg2d text.roomlabel')].find(e=>e.textContent.startsWith(${JSON.stringify(r.label)})); const f=document.querySelector('#furn .furn[data-uid="${r.uid}"]'); const b=t.getBoundingClientRect();
+          const top=document.elementFromPoint(b.x+b.width/2, b.y+b.height/2), nm=f.querySelector('text.fl'), q=nm.getBoundingClientRect();
+          return {above:!!(f.compareDocumentPosition(t)&4), hit:!!(top && top.closest('.furn')===f), clash:q.width>0 && q.left<b.right-1 && b.left<q.right-1 && q.top<b.bottom-1 && b.top<q.bottom-1};})()`
+      );
+      await t.click(await t.planPoint(r.x, r.y));
+      const picked = await t.eval(`selected===${r.uid}`);
+      t.assert(
+        's30-room-label-above-furniture',
+        lb.above && lb.hit && picked && !lb.clash,
+        JSON.stringify([r, lb, picked])
+      );
+
+      await t.step('打印预览：尺寸标注');
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='flex'`, 10000, '打印预览');
+      const read = `(()=>{const s=document.querySelector('#printPages svg.sheet'), P=e=>e.getBoundingClientRect(); const d=[...s.querySelectorAll('.sheetDims text')];
+        const all=[...d, ...s.querySelectorAll('text.roomlabel, text.fl, text.dimlabel')].filter(e=>P(e).width>0); let clash=[];
+        for(const a of d) for(const b of all) if(a!==b){ const p=P(a), q=P(b); if(p.left<q.right-1 && q.left<p.right-1 && p.top<q.bottom-1 && q.top<p.bottom-1) clash.push(a.textContent+'×'+b.textContent); }
+        return {on:document.querySelector('#pvDims').checked, all:d.filter(e=>e.classList.contains('sdAll')).map(e=>e.textContent), room:d.filter(e=>!e.classList.contains('sdAll')).map(e=>e.textContent), clash, svg:s.outerHTML.replace(/sheet\\d+-/g,'').length, meas:s.querySelectorAll('#meas').length};})()`;
+      const p0 = await t.eval(read);
+      await t.click('#pvDims');
+      const p1 = await t.eval(read);
+      await t.shot('s30-print-dims');
+      await t.eval(
+        `window._dimPng=null; sheetPNG(_printSheets[0].s, 1, u=>{window._dimPng=u;}, e=>{window._dimPng='ERR '+e;})`
+      );
+      await t.waitFor(`!!window._dimPng`, 15000, 'PNG');
+      const png = await t.eval(`window._dimPng.slice(0,22)`);
+      await t.eval(`document.querySelector('#unitSeg button[data-u="ft"]').click(); printRender()`);
+      const p2 = await t.eval(read);
+      await t.shot('s30-print-dims-ft');
+      await t.reload();
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='flex'`, 10000, '打印预览');
+      const p3 = await t.eval(read);
+      await t.click('#pvDims');
+      await t.eval(`document.querySelector('#unitSeg button[data-u="cm"]').click(); printRender()`);
+      const p4 = await t.eval(read);
+      const nRoom = await t.eval(`effRooms().length`);
+      t.assert(
+        's30-print-dims',
+        !p0.on &&
+          !p0.all.length &&
+          p1.all.length === 2 &&
+          p1.room.length >= 4 &&
+          p1.all.every((s) => /cm$/.test(s)) &&
+          !p1.clash.length &&
+          p2.all.every((s) => /['"]/.test(s)) &&
+          !p2.clash.length &&
+          p3.on &&
+          p3.all.length === 2 &&
+          !p4.on &&
+          p4.svg === p0.svg &&
+          /^data:image\/png/.test(png),
+        JSON.stringify({ p0, p1, p2, p3on: p3.on, p4: p4.svg, nRoom })
+      );
+    },
+  },
+  {
     name: 'novice-placing',
     title:
       '新手走查 · 放东西（真实鼠标）：真画一间房 → 右墙边点一下放马桶 = 水箱靠墙、不穿墙 → 浴缸先放屋中间、拖到下墙 = 贴墙，点「+90°」转 → 电视拖到左墙 = 自动转过去贴上、不穿墙 → 删掉这份户型，点提示里的「撤销」= 墙、洁具、家具整份回来 → 拍效果图时进度只有百分比和剩余时间',
