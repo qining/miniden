@@ -160,6 +160,7 @@
   #inspBuild #rmNameL{display:flex; gap:8px; align-items:center;}
   #inspBuild input[type=number]{width:76px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px;}
   #inspBuild input[type=text], #inspBuild input:not([type]){width:100%; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px;}
+  #inspBuild input.lenIn{width:76px;}   /* 长度框是文本框（认 19'6" 这类写法），宽度仍按数字框：占满整行的话，字体稍宽「离地」那行就折成两行 */
   #inspBuild select{max-width:100%;}
   #inspBuild .btn{align-self:flex-start;}
   #inspBuild .isec{font-size:11px; font-weight:600; color:var(--muted); margin-top:4px; padding-top:8px; border-top:1px solid var(--line); display:flex; justify-content:space-between;}
@@ -664,7 +665,7 @@
   #levelBar .lvBtn.on{background:var(--sel-bg); color:var(--sel-text); border-color:var(--accent-line);}   /* F0：选中态不再实心琥珀 */
   #levelBar .lvRow{display:flex; gap:4px;}
   #lvPanel{display:flex; flex-direction:column; gap:6px; padding:8px 6px 4px; border-top:1px solid var(--line); margin-top:4px; font-size:12px; color:var(--text);}
-  #lvPanel input[type=number], #lvPanel #lvName{width:90px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:2px 4px;}
+  #lvPanel input[type=number], #lvPanel input.lenIn, #lvPanel #lvName{width:90px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:2px 4px;}
   #lvPanel .lvChk{display:flex; gap:6px; align-items:center;}
   #lvMove.on{background:var(--edit-on); color:var(--on-fg);}
   #svg2d.lvMoving{cursor:move;}
@@ -28627,7 +28628,7 @@ function lenSay(t){ if(wallEdit.on) wMsg(t, true); toast(t, 5000); }
 function lenField(el){
   if(!el || el._len) return; const [code, name, own]=LEN_FIELDS[el.id];
   const nat={get:()=>_inpVal.get.call(el), set:v=>_inpVal.set.call(el, v)}, r1=v=>Math.round(v*10)/10;
-  const v0=nat.get(); el.type='text'; el.inputMode='text'; el.autocomplete='off'; el.spellcheck=false;
+  const v0=nat.get(); el.type='text'; el.classList.add('lenIn'); el.inputMode='text'; el.autocomplete='off'; el.spellcheck=false;
   const L=el._len={name, code, raw:'', shown:'', good:'', lo:el.min==='' ? null : +el.min, hi:el.max==='' ? null : +el.max};
   const toCode=m=>String(+((code==='cm' || state.unit==='cm') ? m*100 : m/0.0254).toFixed(4));
   Object.defineProperty(el, 'value', {configurable:true, enumerable:true,

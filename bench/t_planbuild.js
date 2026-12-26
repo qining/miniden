@@ -20188,8 +20188,15 @@ async function runPBTest() {
         });
         T(
           'pb-s28d-69-outlet-form-rows',
-          rowsOk.every(Boolean) && Math.max(...xs) - Math.min(...xs) <= 1,
-          '行标签 ' + ils.join(' / ') + ' · 控件左缘 ' + xs.join('/')
+          rowsOk.every(Boolean) &&
+            Math.max(...xs) - Math.min(...xs) <= 1 &&
+            Math.round(Q('#olH').getBoundingClientRect().width) === 76,
+          '行标签 ' +
+            ils.join(' / ') +
+            ' · 控件左缘 ' +
+            xs.join('/') +
+            ' · 离地框宽 ' +
+            Math.round(Q('#olH').getBoundingClientRect().width)
         );
         /* 门宽：标题和输入框同一个数（门宽 70.104cm：标题以前写 70.1、框里写 70） */
         Q('#wtoolSeg button[data-t="select"]').click();
@@ -22134,7 +22141,12 @@ async function runPBTest() {
         let warmed = false,
           polls = 0;
         STORE.warm(['__s29a_probe_' + Date.now()]).then(() => (warmed = true));
-        for (; polls < S29A_WARM_POLLS && !warmed; polls++) await tick();
+        /* 虚拟时间几乎不花真实时间，而主存的读要真实时间：慢机器上 400 次轮询会在读回来之前就转完。
+           头 40 次之后每次再烧一小段 CPU（真实时间），把真实的等待拉开；上限仍在，读不回来照样红 */
+        for (let sink = 0; polls < S29A_WARM_POLLS && !warmed; polls++) {
+          if (polls >= 40) for (let k = 0; k < 4e6; k++) sink = (sink * 31 + k) | 0;
+          await tick();
+        }
         saveGeo();
         await tick();
         T(
