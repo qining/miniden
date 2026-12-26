@@ -11478,8 +11478,9 @@ async function runPBTest() {
         pbSvg.dispatchEvent(
           new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: dx, clientY: dy })
         );
-        await tick();
+        /* 虚框是 dragover 里当场画的，当场看。隔一拍再看的话，中间平面图整张重画一次就把它清了（真拖动时 dragover 一直在来，马上补画） */
         ghost = !!pbSvg.querySelector('.dndGhost');
+        await tick();
         pbSvg.dispatchEvent(
           new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: dx, clientY: dy })
         );
