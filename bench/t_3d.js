@@ -3212,29 +3212,32 @@ async function run3DTest() {
             Math.max(...cols) / Math.min(...cols) > 1.3,
             '褶峰 ÷ 褶谷的亮度 ' + (Math.max(...cols) / Math.min(...cols)).toFixed(2)
           );
-          /* 从站位朝四个方向找一块平整的墙（左右 2.6 ft、高 1–7 ft 都是同一个面），画挂上去，量画下沿 6 cm 与 60 cm 处的墙 */
+          /* 找一块平整的墙（左右 2.6 ft、高 1–7 ft 都是同一个面），画挂上去，量画下沿 6 cm 与 60 cm 处的墙。
+             挨面墙找，不从站位朝四个正方向找：墙是斜的户型（个人户型）四个方向都撞不到一面正对着的墙 */
           let hit = null;
-          for (const [dx, dz] of [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-          ]) {
-            const ray = (u, y) => {
-              const h = new THREE.Raycaster(V(ctr[0] - dz * u, E0 + y, ctr[1] + dx * u), V(dx, 0, dz)).intersectObject(
-                three.staticGroup,
-                true
-              )[0];
-              return h ? h.distance : 1e9;
-            };
-            const ds = [-2.6, 0, 2.6].flatMap((u) => [1, 3, 5, 7].map((y) => ray(u, y)));
-            if (Math.max(...ds) - Math.min(...ds) < 0.05 && ds[0] > 2.5 && ds[0] < 60) {
-              hit = { dx, dz, d: ds[0] };
-              break;
+          for (const s of effWalls().filter((q) => q.t === 'w' && Math.hypot(q.x2 - q.x1, q.y2 - q.y1) > 6))
+            for (const k of [1, -1]) {
+              if (hit) break;
+              const f = segFrame(s),
+                dx = -f.nx * k,
+                dz = -f.ny * k,
+                cx = (s.x1 + s.x2) / 2 + f.nx * k * 4,
+                cz = (s.y1 + s.y2) / 2 + f.ny * k * 4;
+              if (!insideFloorPt(cx, cz)) continue;
+              const ds = [-2.6, 0, 2.6].flatMap((u) =>
+                [1, 3, 5, 7].map((y) => {
+                  const h = new THREE.Raycaster(V(cx - dz * u, E0 + y, cz + dx * u), V(dx, 0, dz)).intersectObject(
+                    three.staticGroup,
+                    true
+                  )[0];
+                  return h ? h.distance : 1e9;
+                })
+              );
+              if (Math.max(...ds) - Math.min(...ds) < 0.05 && ds[0] > 2.5 && ds[0] < 5)
+                hit = { dx, dz, mx: cx + dx * ds[0], mz: cz + dz * ds[0] };
             }
-          }
-          const mx = ctr[0] + hit.dx * hit.d,
-            mz = ctr[1] + hit.dz * hit.d,
+          const mx = hit.mx,
+            mz = hit.mz,
             nx = -hit.dx,
             nz = -hit.dz,
             ip = itemSpec({ ref: 'art-wide-a' }),
@@ -8546,12 +8549,19 @@ async function run3DTest() {
           mirReset = null,
           nDiff = -1,
           maxD = -1;
+        /* 交互降分辨率的那 220ms 里截的话，前后两张尺寸不一样、没法比（「不同的通道 -1 个」就是它） */
+        const full = async () => {
+          for (let k = 0; k < 60 && three.lowRes; k++) await wait(50);
+          three.resize();
+        };
         if (ext) {
+          await full();
           A = grab();
           ext.loseContext();
           await wait(300);
           ext.restoreContext();
           await wait(1500);
+          await full();
           B = grab();
           mirReset = allMir().every((m) => !m.material.envMap);
           if (A.w === B.w && A.h === B.h) {

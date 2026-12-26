@@ -124,3 +124,52 @@ describe('store: 页面卸载前主存没写完 → 刷新后不许用主存的�
     expect(b.get('big')).toBe('old'); // 丢的是没来得及写的那一下（LS 里本来就没有它），但不会被删
   });
 });
+
+/* 2026-12-26：「写完了」要真的写完。以前前一次 flush 的写入还在路上时再调一次，没有待写的 → 立刻返回，
+   调用方就拿着假的「写完了」去清兜底的键（底图偏移小键）；CI 的慢机器上反复露出来 */
+describe('store: flush() 等到在途的写入也结束', () => {
+  const slow = () => {
+    const idb = fakeIdb();
+    const real = idb.write;
+    let open: () => void = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    idb.write = async (k, v) => {
+      await gate;
+      return real(k, v);
+    };
+    return { idb, open: () => open() };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+
+  it('第二次 flush 不抢先返回：第一次的写入提交了才算完', async () => {
+    const { idb, open } = slow();
+    const s = createStore({ idb, ls: fakeLs(), warmKeys: ['k'], debounceMs: 10000 });
+    await s.warm();
+    s.set('k', 'v1');
+    void s.flush();
+    await settle();
+    let done = false;
+    const second = s.flush().then(() => (done = true));
+    await settle();
+    expect(done).toBe(false);
+    open();
+    await second;
+    expect(idb.map.get('k')).toBe('v1');
+  });
+
+  it('写失败也会返回，不会挂住后面的 flush', async () => {
+    const idb = fakeIdb();
+    const s = createStore({ idb, ls: fakeLs(), warmKeys: ['k'], debounceMs: 10000 });
+    await s.warm();
+    idb.failWrites = true;
+    s.set('k', 'v1');
+    const a = s.flush();
+    const b = s.flush();
+    expect((await a).idbFails).toBe(1);
+    await b;
+    idb.failWrites = false;
+    s.set('k', 'v2');
+    await s.flush();
+    expect(idb.map.get('k')).toBe('v2');
+  });
+});

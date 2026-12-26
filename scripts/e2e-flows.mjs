@@ -1872,7 +1872,7 @@ export const FLOWS = [
       while (Date.now() - t0 < 20000 && !csvPath) {
         if (fs.existsSync(t.downloads)) {
           const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
-          if (f) csvPath = t.downloads + '/' + f;
+          if (f && fs.statSync(t.downloads + '/' + f).size > 0) csvPath = t.downloads + '/' + f; // 文件先建出来、内容后写：空的时候还不算下载完
         }
         if (!csvPath) await new Promise((r) => setTimeout(r, 300));
       }
@@ -2123,7 +2123,7 @@ export const FLOWS = [
       while (Date.now() - tc0 < 20000 && !csvPath) {
         if (fs.existsSync(t.downloads)) {
           const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
-          if (f) csvPath = t.downloads + '/' + f;
+          if (f && fs.statSync(t.downloads + '/' + f).size > 0) csvPath = t.downloads + '/' + f; // 文件先建出来、内容后写：空的时候还不算下载完
         }
         if (!csvPath) await new Promise((r) => setTimeout(r, 300));
       }
@@ -3822,7 +3822,7 @@ export const FLOWS = [
       while (Date.now() - t0 < 20000 && !csvPath) {
         if (fs.existsSync(t.downloads)) {
           const f = fs.readdirSync(t.downloads).find((n) => n.endsWith('采购清单.csv'));
-          if (f) csvPath = t.downloads + '/' + f;
+          if (f && fs.statSync(t.downloads + '/' + f).size > 0) csvPath = t.downloads + '/' + f; // 文件先建出来、内容后写：空的时候还不算下载完
         }
         if (!csvPath) await new Promise((r) => setTimeout(r, 300));
       }
