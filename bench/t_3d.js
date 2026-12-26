@@ -2024,7 +2024,7 @@ async function run3DTest() {
       s4t3 === s4t4 && s4t3 !== s4t1 && s4t1 !== panorama('seattle-city', false),
       '3 presets distinct'
     );
-    T('s4-pano-size', s4t1.image.width === 2048 && s4t1.image.height === 1024, '2048x1024');
+    T('s4-pano-size', s4t1.image.width === 3072 && s4t1.image.height === 1536, '3072x1536');
     // 确定性：清缓存重新生成，抽 3 个像素比对（同种子 → 同像素）
     const _g = s4t1.image.getContext('2d');
     const px = (x, y) => {
@@ -2131,17 +2131,17 @@ async function run3DTest() {
         for (const n of [false, true]) {
           const t = panorama(p, n);
           all4[key4(p, n)] = t;
-          if (t.image.width !== 2048 || t.image.height !== 1024) size4 = false;
+          if (t.image.width !== 3072 || t.image.height !== 1536) size4 = false;
         }
-      T('s4b-presets-10', Object.keys(all4).length === 10 && size4, '5 景观 × 昼夜 = 10 张 2048×1024');
-      // 规则 1「地平线高度是物理量」：读生成器源码里的 HZ 系数，不是回声断言
+      T('s4b-presets-10', Object.keys(all4).length === 10 && size4, '5 景观 × 昼夜 = 10 张 3072×1536');
+      // 规则 1「地平线高度是物理量」：等距柱状贴图里眼睛的高度 = 正中（以前 0.54 = 眼睛以下 7°，一层看出去像悬空）
       const hz4 = PS4.map((p) => {
         const m = PANORAMA_GEN[p].toString().match(/HZ\s*=\s*Math\.round\(H\s*\*\s*([\d.]+)\)/);
         return m ? parseFloat(m[1]) : null;
       });
       T(
         's4b-horizon-consistent',
-        hz4.every((v) => v === 0.54),
+        hz4.every((v) => v === 0.5),
         'HZ 系数 ' + hz4.join('/')
       );
       // 规则 2「任何窗向都要能看见」：FP 平视眼高 5.35ft → 窗口显示大约 y 35%–60%
@@ -2188,6 +2188,73 @@ async function run3DTest() {
         if (probe4(panorama(p, mode)) !== a) det4 = false;
       }
       T('s4b-pano-deterministic', det4, '清缓存重生成逐像素相同（forest 昼 / courtyard 夜）');
+      /* 远景的内容（实拍对照）：每条都量贴图像素，按方位逐列看 */
+      {
+        const col = (tex, x, e0, e1, ok) => {
+          const cv = tex.image,
+            H = cv.height,
+            y0 = Math.round(H * (0.5 - e1 / 180)),
+            n = Math.round((H * (e1 - e0)) / 180);
+          const d = cv.getContext('2d').getImageData(x, y0, 1, n).data;
+          for (let i = 0; i < n; i++) if (ok(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) return true;
+          return false;
+        };
+        const share = (tex, e0, e1, ok) => {
+          const W = tex.image.width;
+          let k = 0,
+            n = 0;
+          for (let x = 4; x < W; x += 16) {
+            n++;
+            if (col(tex, x, e0, e1, ok)) k++;
+          }
+          return k / n;
+        };
+        const leaf = (r, g, b) => g > r + 6 && g > b + 14,
+          brick = (r, g, b) => r > b + 24 && r > g + 14 && r > 80,
+          blue = (r, g, b) => b > r + 40 && b > 170,
+          neon = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) > 26 && !leaf(r, g, b) && b > g + 4 && r > g + 4; // 紫 / 品红杂色
+        const tr = ['suburban', 'forest', 'courtyard'].map((p) => share(all4[key4(p, false)], 1.5, 12, leaf));
+        T(
+          'b4-pano-trees-above-eye',
+          tr.every((v) => v > 0.75),
+          '眼睛以上 1.5–12° 有树的方位（郊区 / 山林 / 庭院）' + tr.map((v) => (v * 100).toFixed(0) + '%').join(' ')
+        );
+        const cd = all4[key4('seattle-city', false)],
+          bk = share(cd, 1, 12, brick),
+          sk = share(cd, 14, 40, blue),
+          gr = share(cd, -14, -1, leaf),
+          ne = share(cd, -30, 25, neon);
+        T(
+          'b4-pano-city-materials',
+          bk > 0.15 && bk < 0.8 && sk > 0.6 && gr > 0.3 && ne < 0.02,
+          '有砖墙的方位 ' +
+            bk.toFixed(2) +
+            ' · 有蓝天 ' +
+            sk.toFixed(2) +
+            ' · 街上有树 ' +
+            gr.toFixed(2) +
+            ' · 紫红杂色 ' +
+            ne.toFixed(2)
+        );
+        /* 多层的户型贴着地面看：城市换成矮眼高的那张；来回切不把每一张都留在内存里 */
+        const lv0 = DOC.levels;
+        const hi = panorama('seattle-city', false);
+        DOC.levels = [{ id: 'L1' }, { id: 'L2' }];
+        const lo = panorama('seattle-city', false);
+        DOC.levels = lv0;
+        const road = (t) => {
+          const d = t.image.getContext('2d').getImageData(0, 768, 1, 400).data;
+          let y = 399;
+          while (y > 0 && !leaf(d[y * 4], d[y * 4 + 1], d[y * 4 + 2])) y--;
+          while (y > 0 && leaf(d[y * 4], d[y * 4 + 1], d[y * 4 + 2])) y--;
+          return (y * 180) / 1536;
+        };
+        T(
+          'b4-pano-city-ground-by-storeys',
+          lo !== hi && road(lo) < road(hi) * 0.6 && panorama('seattle-city', false) === hi,
+          '草地起点在眼睛以下：公寓 ' + road(hi).toFixed(1) + '° · 多层独栋 ' + road(lo).toFixed(1) + '°'
+        );
+      }
       T(
         's4b-env-tint-rows',
         PS4.every((p) => ENV_TINT[p] && ENV_TINT[p].day && ENV_TINT[p].night),
@@ -2211,6 +2278,11 @@ async function run3DTest() {
           JSON.parse(localStorage.getItem(DOC_KEY)).env.preset === 'courtyard' &&
           document.querySelector('#envPark').classList.contains('on'),
         three.preset
+      );
+      T(
+        'b4-pano-cache-bounded',
+        Object.keys(_skyCache).length <= 2 && _skyCache[panoramaKey('courtyard', false)] === three.panorama,
+        '切过之后留着 ' + Object.keys(_skyCache).join(' ') + '（现在这张 + 上一张）'
       );
       // 顶栏多了两个按钮：工具条必须仍是单行（AGENTS §5.2「工具条高度变化 → 画布跳动」）
       {

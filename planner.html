@@ -13995,411 +13995,274 @@ function wallMesh(s, h, thick, mat, ext){
   m.castShadow=m.receiveShadow=true;
   return m;
 }
-/* 窗外全景：seattle-city 预设（程序化城景；S4b 预设体系第一件，种子固定）
-   day=白天蓝天+远山+高楼群；night=夜景，楼体亮窗+城市辉光 */
+/* 窗外全景：五个预设共用一套「按英尺摆、按真实投影画」的远景（实拍对照：窗外要有蓝天、有层次的树、砖石 / 玻璃立面）。
+   以前是在贴图上直接撒色块：城市 = 彩色方块、郊区 = 圆点，而且地平线画在眼睛以下 7°，一层看出去像悬在半空。
+   现在每样东西有距离（ft）和高度（ft），眼高 = h：高出眼睛的在地平线以上、地面往下沉；地平线恒在贴图正中（等距柱状投影里眼睛的高度）。
+   种子固定、逐像素可复现；树 / 房子 / 立面先各画一份小图再贴，生成一张几十毫秒。 */
 let _skyCache={};
-/* 环境预设：每个生成器自带固定种子（确定性可回归），输出 2048×1024 等距柱状全景。
-   seattle-city=现有种子 1007/8926（逐字节不变）；suburban=2101/10020；seaview=2102/10021；forest=2103/10022；courtyard=2104/10023 */
+/* 种子（只增不改）：seattle-city 1007/8926 · suburban 2101/10020 · seaview 2102/10021 · forest 2103/10022 · courtyard 2104/10023 · 小图 2201 起。
+   3072×1536：PMREM 取 2 的整数次幂，与 2048×1024 是同一档（环境贴图大小、program 都不变），窗里看出去清楚一半；不做 mipmap（只会放大看） */
+const PANO_W=3072, PANO_H=1536;
 function panoTex(c, key){
   const t=new THREE.CanvasTexture(c);
-  t.mapping=THREE.EquirectangularReflectionMapping; t.encoding=THREE.sRGBEncoding;
+  t.mapping=THREE.EquirectangularReflectionMapping; t.encoding=THREE.sRGBEncoding; t.generateMipmaps=false; t.minFilter=THREE.LinearFilter;
   _skyCache[key]=t; return t;
 }
 function cityPanorama(night){ return panorama('seattle-city', night); }   // 旧名兼容
+/* 城市缺省站在三四层楼上看；多层的户型是独栋 / 联排，眼睛贴着地面 → 街对面的楼从地面立起来，不悬空 */
+function panoramaKey(preset, night){ return preset+(night?'n':'d')+(preset==='seattle-city' && ((DOC && DOC.levels)||[]).length>1 ? 'L' : ''); }
 function panorama(preset, night){
   if(!PANORAMA_GEN[preset]) preset='seattle-city';
-  const key=preset+(night?'n':'d');
-  if(_skyCache[key]) return _skyCache[key];
-  return PANORAMA_GEN[preset](night, key);
+  const key=panoramaKey(preset, night);
+  return _skyCache[key] || PANORAMA_GEN[preset](night, key);
+}
+const panoCv=(w,h)=>{ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; };
+/* —— 小图：阔叶树 / 针叶树 / 灌木 / 房子 / 云，昼夜各一套，第一次用到才画 —— */
+const _panoKit={};
+function panoKit(night){
+  const kk=night?'n':'d'; if(_panoKit[kk]) return _panoKit[kk];
+  srand(2201);
+  const rnd=(a,b)=>a+rnd01()*(b-a), kit={leaf:[], pine:[], shrub:[], house:[]};
+  const dim=(c, a)=>{ if(!night) return c; const g=c.getContext('2d'); g.globalCompositeOperation='source-atop'; g.fillStyle=`rgba(9,14,25,${a})`; g.fillRect(0,0,c.width,c.height); g.globalCompositeOperation='source-over'; return c; };
+  /* 一团叶子：先暗后亮、左上受光 */
+  const clump=(g, cx, cy, r, col, n)=>{
+    for(let i=0;i<n;i++){ const q=i/n, a=rnd(0,6.283), d=Math.sqrt(rnd01())*r*1.04, x=Math.cos(a)*d-q*r*0.2, y=Math.sin(a)*d*0.86-q*r*0.26;
+      const k=0.50+q*0.62-(x+y)/r*0.10+rnd(-0.09,0.09), s=r*rnd(0.045,0.125);
+      g.fillStyle=`rgba(${col[0]*k|0},${col[1]*k|0},${col[2]*k|0},${(0.75+0.25*rnd01()).toFixed(2)})`;
+      g.beginPath(); g.ellipse(cx+x, cy+y, s*1.3, s*0.8, rnd(-0.8,0.8), 0, 6.283); g.fill(); } };
+  for(const col of [[108,132,72],[92,120,70],[122,138,82],[98,116,78],[140,118,80]]){
+    const c=panoCv(256,272), g=c.getContext('2d');
+    g.strokeStyle='#5a4e42'; g.lineCap='round';
+    for(const [x,y,w] of [[128,110,11],[92,118,5],[166,112,5],[110,80,4]]){ g.lineWidth=w; g.beginPath(); g.moveTo(128,270); g.quadraticCurveTo(128,190,x,y); g.stroke(); }
+    const sub=[]; for(let i=0;i<13;i++){ const a=i/13*6.283+rnd(-.2,.2), d=rnd(0.45,0.72); sub.push([128+Math.cos(a)*d*100, 118+Math.sin(a)*d*88, rnd(32,46)]); }
+    sub.sort((p,q)=>q[1]-p[1]); sub.push([118,104,56]);
+    for(const [x,y,r] of sub) clump(g, x, y, r, col, 120);
+    kit.leaf.push(dim(c, .80));
+  }
+  for(const col of [[70,96,74],[82,104,76],[62,86,72]]){
+    const c=panoCv(150,272), g=c.getContext('2d'); g.fillStyle='#4c4036'; g.fillRect(71,200,8,72); g.lineCap='round';
+    for(let i=0;i<25;i++){ const t=1-i/25, y=14+t*226, hw=5+Math.pow(t,0.85)*62;
+      for(let k=0;k<13;k++){ const x=rnd(-1,1)*hw, m=0.55+(1-t)*0.22+rnd(-0.12,0.22)-x/hw*0.14;
+        g.strokeStyle=`rgb(${col[0]*m|0},${col[1]*m|0},${col[2]*m|0})`; g.lineWidth=rnd(2.5,5.5)*(0.5+t*0.6);
+        g.beginPath(); g.moveTo(75+x*0.25, y-hw*0.10); g.lineTo(75+x, y+hw*rnd(0.16,0.30)); g.stroke(); } }
+    kit.pine.push(dim(c, .66));
+  }
+  for(const col of [[96,122,72],[112,132,84]]){ const c=panoCv(256,110), g=c.getContext('2d');
+    for(let i=0;i<9;i++) clump(g, 30+i*24.5, 64+rnd(-8,8), rnd(30,40), col, 70); kit.shrub.push(dim(c, .80)); }
+  /* 房子：48 × 30 ft 的正立面（7.5 px / ft）：横板墙 + 双坡屋顶 + 正面小山墙 + 带分格的窗 + 车库门 */
+  for(const [wall, roof, trim, brick] of [['#dcd8cf','#5f6064','#f4f2ec',0],['#aab4bb','#54585e','#f1f1ee',0],['#cfc3ae','#6e6258','#f3efe6',1],['#8f8d86','#4f4c4a','#ebe8e0',1]]){
+    const c=panoCv(360,226), g=c.getContext('2d'), base=226, eave=106;
+    g.fillStyle='#7d6a5e'; g.fillRect(268,14,20,50);
+    g.fillStyle=wall; g.fillRect(16,eave,328,base-eave);
+    g.fillStyle='rgba(0,0,0,.07)'; for(let y=eave;y<base;y+=5) g.fillRect(16,y,328,1);
+    const slope=(pts, col)=>{ g.fillStyle=col; g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.closePath(); g.fill(); };
+    slope([[2,eave+4],[50,34],[312,34],[358,eave+4]], roof);
+    g.save(); g.clip(); for(let y=36;y<eave+4;y+=4){ g.fillStyle=`rgba(${rnd01()<.5?'0,0,0':'255,255,255'},${rnd(.04,.10).toFixed(2)})`; g.fillRect(0,y,360,2); } g.restore();
+    g.fillStyle='rgba(0,0,0,.24)'; g.fillRect(16,eave+4,328,7);
+    slope([[36,base],[36,eave-10],[104,44],[172,eave-10],[172,base]], wall);
+    g.fillStyle='rgba(0,0,0,.06)'; for(let y=70;y<base;y+=5) g.fillRect(37,y,134,1);
+    if(brick){ g.fillStyle='#9a7a68'; g.fillRect(36,176,136,50); g.fillStyle='rgba(255,240,225,.16)'; for(let y=176;y<base;y+=4) g.fillRect(36,y,136,1); }
+    g.strokeStyle=trim; g.lineWidth=6; g.beginPath(); g.moveTo(26,eave); g.lineTo(104,42); g.lineTo(182,eave); g.stroke();
+    const tr=night?'#2c3038':trim, win=(x,y,w,h)=>{ g.fillStyle=tr; g.fillRect(x-4,y-4,w+8,h+8); const lit=night && rnd01()<0.55;
+      if(night) g.fillStyle=lit?'#f2c98a':'#1a2130'; else { const q=g.createLinearGradient(0,y,0,y+h); q.addColorStop(0,'#8ea3b0'); q.addColorStop(1,'#4f5d66'); g.fillStyle=q; }
+      g.fillRect(x,y,w,h); g.fillStyle=tr; g.fillRect(x+w/2-1,y,2,h); g.fillRect(x,y+h/2-1,w,2); };
+    if(night) dim(c, .82);
+    win(76,78,24,34); win(110,78,24,34); win(62,140,84,40); win(196,122,28,36);
+    g.fillStyle=night?'#231c18':'#6a4a3a'; g.fillRect(192,172,22,54);
+    g.fillStyle=night?'#2b2f36':trim; g.fillRect(236,164,96,62); g.fillStyle='rgba(0,0,0,.14)'; for(let y=178;y<226;y+=15) g.fillRect(236,y,96,2); for(let x=260;x<332;x+=24) g.fillRect(x,164,1.5,62);
+    if(night){ g.fillStyle='rgba(255,210,150,.9)'; g.fillRect(222,170,5,7); }
+    kit.house.push(c);
+  }
+  const p=panoCv(64,64), pg=p.getContext('2d'), rg=pg.createRadialGradient(32,32,0,32,32,32), cc=night?'74,84,108':'255,255,255';
+  rg.addColorStop(0,`rgba(${cc},1)`); rg.addColorStop(.45,`rgba(${cc},.55)`); rg.addColorStop(1,`rgba(${cc},0)`); pg.fillStyle=rg; pg.fillRect(0,0,64,64); kit.puff=p;
+  return (_panoKit[kk]=kit);
+}
+/* —— 立面贴图：六种材质（红砖 / 米砖 / 浅色抹灰带阳台 / 玻璃幕墙 / 混凝土横窗 / 深色金属板带阳台），6 跨 × n 层，再逐级缩小（远处的楼用小的，不闪）—— */
+const _panoFac=new Map(), PANO_FH=11, PANO_BAY=12;
+function panoFacade(st, night, tall){
+  const k=st+(night?'n':'d')+(tall?1:0); if(_panoFac.has(k)) return _panoFac.get(k);
+  srand(2230+st*4+(night?1:0)+(tall?2:0));
+  const rnd=(a,b)=>a+rnd01()*(b-a), nb=6, nf=tall?28:9, F=tall?24:58, B=tall?26:64, P=Math.round(F*3/PANO_FH), W=nb*B, H=P+nf*F, c=panoCv(W,H), g=c.getContext('2d'), u=F/58;
+  const S=[{w:[146,114,101],t:[204,196,182],ww:.44,wh:.58,br:1},{w:[190,172,148],t:[222,212,194],ww:.60,wh:.56,br:1},{w:[216,212,203],t:[238,236,230],ww:.56,wh:.66,bal:1},
+           {w:[132,152,166],t:[190,200,206],ww:.94,wh:.74},{w:[178,176,170],t:[204,202,196],ww:.88,wh:.52},{w:[100,101,103],t:[70,72,75],ww:.66,wh:.70,bal:2}][st];
+  const n=night?0.17:1, rgb=(a,m)=>`rgb(${Math.min(255,a[0]*m)|0},${Math.min(255,a[1]*m)|0},${Math.min(255,a[2]*(night?m*1.25:m))|0})`;
+  g.fillStyle=rgb(S.w,n); g.fillRect(0,0,W,H);
+  if(S.br && !tall){ for(let y=0;y<H;y+=4){ g.fillStyle=`rgba(${rnd01()<.5?'0,0,0':'255,240,225'},${rnd(.03,.09).toFixed(3)})`; g.fillRect(0,y,W,2); } }
+  g.fillStyle=rgb(S.t,n); g.fillRect(0,0,W,P*0.62); g.fillStyle='rgba(0,0,0,.28)'; g.fillRect(0,P*0.62,W,Math.max(1,4*u));
+  for(let f=0;f<nf;f++){ const y0=P+f*F;
+    if(st===3 || st===4){ g.fillStyle=rgb(st===3?[96,112,124]:S.t, n); g.fillRect(0,y0+F*.86,W,F*.14); }              // 楼板带
+    else if(f%3===2){ g.fillStyle=rgb(S.t,n*.94); g.fillRect(0,y0+F-3*u,W,3*u); }                                   // 每三层一道腰线
+    for(let b=0;b<nb;b++){ const w=B*S.ww, h=F*S.wh, x=b*B+(B-w)/2, y=y0+F*(st===3?.10:.16), bal=S.bal && (b%2===S.bal-1);
+      if(S.br){ g.fillStyle=rgb(S.t,n*.95); g.fillRect(x-3*u,y-6*u,w+6*u,6*u); g.fillRect(x-4*u,y+h,w+8*u,4*u); }     // 过梁 / 窗台石
+      else { g.fillStyle='rgba(0,0,0,.22)'; g.fillRect(x-2*u,y-2*u,w+4*u,h+4*u); }
+      const lit=night && rnd01()<0.30;
+      if(night){ if(lit){ const v=rnd(.62,1); g.fillStyle=`rgb(${246*v|0},${204*v|0},${(rnd01()<.8?142:200)*v|0})`; } else g.fillStyle=`rgb(${rnd(14,24)|0},${rnd(19,30)|0},${rnd(32,46)|0})`; g.fillRect(x,y,w,h); }
+      else { const v=rnd(-10,14), q=tall ? null : g.createLinearGradient(0,y,0,y+h), a=st===3?[150,172,188]:[118,134,146], z=st===3?[108,130,146]:[70,82,92];
+        const s=(m)=>`rgb(${m[0]+v|0},${m[1]+v|0},${m[2]+v|0})`; if(q){ q.addColorStop(0,s(a)); q.addColorStop(1,s(z)); }
+        g.fillStyle=q || s(a.map((m,i)=>(m+z[i])/2)); g.fillRect(x,y,w,h);
+        if(rnd01()<(st===3?.12:.34)){ g.fillStyle='rgba(232,228,218,.62)'; g.fillRect(x,y,w,h*rnd(.2,.62)); } }           // 放下来的帘子
+      if(!tall){ g.fillStyle=night?'rgba(8,10,14,.8)':(S.br||st===2)?'rgba(238,236,230,.9)':'rgba(56,60,66,.8)';       // 窗框分格
+        const m=st===4?4:2; for(let i=1;i<m;i++) g.fillRect(x+w*i/m-1.2,y,2.4,h); if(st<2) g.fillRect(x,y+h*.48,w,2.4); g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(x,y,w,3); }
+      else if(st!==3){ g.fillStyle=night?'rgba(8,10,14,.7)':'rgba(60,64,70,.5)'; g.fillRect(x+w/2-.5,y,1,h); }
+      if(bal){ const by=y0+F*.60, bh=F*.30, bx=b*B+B*.08, bw=B*.84;                                                  // 阳台：楼板 + 栏杆 + 底下的影子
+        g.fillStyle='rgba(0,0,0,.20)'; g.fillRect(bx,by+bh+3*u,bw,7*u);
+        if(S.bal===2){ g.fillStyle=night?'rgba(60,70,84,.5)':'rgba(176,192,200,.62)'; g.fillRect(bx,by,bw,bh); }
+        else { g.fillStyle=night?'rgba(10,12,16,.85)':'rgba(62,64,68,.72)'; const sp=tall?3:5; for(let i=0;i*sp<bw;i++) g.fillRect(bx+i*sp,by,tall?.8:1.4,bh); }
+        g.fillStyle=night?'rgb(16,18,24)':'rgb(74,76,80)'; g.fillRect(bx,by-1.5*u,bw,3*u); g.fillStyle=rgb(S.t,n*1.02); g.fillRect(bx-2*u,by+bh,bw+4*u,4*u); }
+    } }
+  const mip=[c]; while(mip.length<4){ const s=mip[mip.length-1], d=panoCv(Math.max(1,s.width>>1),Math.max(1,s.height>>1)); d.getContext('2d').drawImage(s,0,0,d.width,d.height); mip.push(d); }
+  const r={mip, nf, ftW:nb*PANO_BAY, ftH:3+nf*PANO_FH}; _panoFac.set(k,r); return r;
+}
+/* —— 画布 + 投影：az = 世界方位（atan2(z,x)），d = 水平距离，h = 眼高；全部 ft —— */
+function panoStage(HZ, W, H, night, h, haze){
+  const c=panoCv(W,H), g=c.getContext('2d'), K=H/Math.PI, kit=panoKit(night), TAU=Math.PI*2, S={c, g, kit, K};
+  const X=S.X=(az)=>(az/TAU+0.5)*W, Y=S.Y=(y, d)=>HZ-Math.atan((y-h)/d)*K;
+  const wrap=(a, b, fn)=>{ for(const o of [-W,0,W]){ if(b+o<=0 || a+o>=W) continue; g.save(); g.translate(o,0); fn(); g.restore(); } };
+  S.sky=(top, mid, low, clouds)=>{ const q=g.createLinearGradient(0,0,0,HZ); q.addColorStop(0,top); q.addColorStop(night?.62:.70,mid); q.addColorStop(1,low); g.fillStyle=q; g.fillRect(0,0,W,HZ+2);
+    if(night){ for(let i=0;i<260;i++){ g.fillStyle=`rgba(255,255,255,${(.12+rnd01()*.6).toFixed(2)})`; g.fillRect(rnd01()*W, rnd01()*HZ*.8, 1.6, 1.6); } }
+    for(let i=0;i<clouds;i++){ const cx=(i+rnd01())/clouds*W, el=.10+rnd01()*.62, cy=HZ-el*K, w=(150+rnd01()*230)*(.55+el), hh=w*(.10+rnd01()*.08);   // 云：平底、上缘鼓起；越靠地平线越扁越小
+      wrap(cx-w, cx+w, ()=>{ let s0=_rs; for(let j=0;j<30;j++){ const t=rnd01()*2-1, r=(1-t*t)*hh*(.9+rnd01()*1.1)+hh*.35; g.globalAlpha=(night?.05:.07)+rnd01()*.11;
+        g.drawImage(kit.puff, cx+t*w*.5-r*1.9, cy-rnd01()*r*.75-r*.62, r*3.8, r*1.24); } if(cx-w<0 && cx+w>0 || cx+w>W && cx-w<W) _rs=s0; g.globalAlpha=1; });
+      for(let j=0;j<3;j++) rnd01(); } };
+  /* 空气：越远越白（夜里越远越亮一点点），贴着地平线最浓，往上往下散开 */
+  S.veil=(a, up, dn)=>{ const y0=HZ-(up||.42)*K, y1=HZ+(dn||.12)*K, q=g.createLinearGradient(0,y0,0,y1), m=(HZ-y0)/(y1-y0); q.addColorStop(0,`rgba(${haze},0)`); q.addColorStop(m,`rgba(${haze},${a})`); q.addColorStop(1,`rgba(${haze},0)`); g.fillStyle=q; g.fillRect(0,y0,W,y1-y0); };
+  S.ground=(near, far)=>{ const q=g.createLinearGradient(0,HZ,0,HZ+K*1.1); q.addColorStop(0,far); q.addColorStop(.30,near); q.addColorStop(1,near); g.fillStyle=q; g.fillRect(0,HZ,W,H-HZ); };
+  /* 环形的一条地面（路 / 人行道 / 绿化带）：正方形环，内半宽 a、外半宽 b */
+  S.ring=(a, b, col)=>{ const line=(r)=>{ const p=[]; for(let i=0;i<=128;i++){ const az=(i/128-.5)*TAU, m=Math.max(Math.abs(Math.cos(az)),Math.abs(Math.sin(az))); p.push([i/128*W, Y(0, r/m)]); } return p; };
+    const A=line(a), B2=line(b); g.fillStyle=col; g.beginPath(); A.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); for(let i=B2.length;i--;) g.lineTo(B2[i][0],B2[i][1]); g.closePath(); g.fill(); };
+  S.ridge=(base, amp, col, f1, f2, off)=>{ g.fillStyle=col; g.beginPath(); g.moveTo(0,HZ+4); const A=TAU/W; for(let x=0;x<=W;x+=16) g.lineTo(x, HZ-(base+amp*(.55*Math.sin(x*A*f1+off)+.30*Math.sin(x*A*f2+off*2.3)+.12*Math.sin(x*A*(f1+f2*2)+off)))*K); g.lineTo(W,HZ+4); g.closePath(); g.fill(); };
+  /* 立着的小图：hf = 高（ft），脚在地面；flip 省一半小图；sh = 脚下的影子 */
+  S.put=(im, az, d, hf, flip, sh)=>{ const y1=Y(0,d), y0=Y(hf,d), hp=y1-y0, wp=hp*im.width/im.height, x=X(az);
+    wrap(x-wp/2, x+wp/2, ()=>{ if(sh){ g.fillStyle=`rgba(20,30,18,${sh})`; g.beginPath(); g.ellipse(x-wp*.08,y1,wp*.52,Math.max(2,hp*.045),0,0,TAU); g.fill(); }
+      g.translate(x,0); if(flip) g.scale(-1,1); g.drawImage(im,-wp/2,y0,wp,hp+1); }); };
+  /* 一圈树：方位均匀打散、距离与高矮随机，由远到近画 */
+  S.trees=(set, n, d0, d1, h0, h1, sh, keep)=>{ const L=[]; for(let i=0;i<n;i++) L.push([(i+rnd01()*.9)/n*TAU-Math.PI, d0+rnd01()*(d1-d0), h0+rnd01()*(h1-h0), set[rnd01()*set.length|0], rnd01()<.5]);
+    L.sort((p,q)=>q[1]-p[1]); for(const t of L) if(!keep || keep(t[0],t[1])) S.put(t[3],t[0],t[1],t[2],t[4],sh); };
+  /* 一栋楼 = 平面上的一个矩形（x0,z0,x1,z1）× n 层：看得见的面逐列求交取立面贴图，近大远小、窗线往远处收，都是投影自己出来的 */
+  S.sun=[-18/42.05, 38/42.05];
+  S.box=(x0,z0,x1,z1,n,st,fog)=>{ const Hb=3+n*PANO_FH, F=[]; if(z0>0) F.push([0,z0,x0,x1,[0,-1]]); if(z1<0) F.push([0,z1,x0,x1,[0,1]]); if(x0>0) F.push([1,x0,z0,z1,[-1,0]]); if(x1<0) F.push([1,x1,z0,z1,[1,0]]);
+    F.sort((p,q)=>Math.abs(q[1])-Math.abs(p[1]));
+    for(const [ax,k,u0,u1,nn] of F){ const at=u=>ax?Math.atan2(u,k):Math.atan2(k,u); let a0=at(u0), a1=at(u1); if(a1-a0>Math.PI) a1-=TAU; if(a0-a1>Math.PI) a0-=TAU; if(a0>a1){ const t=a0; a0=a1; a1=t; }
+      const px0=Math.floor(X(a0)), px1=Math.ceil(X(a1)); if(px1-px0<1) continue;
+      const dOf=a=>Math.abs(k/(ax?Math.cos(a):Math.sin(a))), am=(a0+a1)/2, dm=dOf(am), T=panoFacade(st, night, n>9), ppf=K/dm; let L=0; while(L<3 && T.mip[L].height/T.ftH>ppf*1.7) L++;
+      const im=T.mip[L], pu=im.width/T.ftW, pv=im.height/T.ftH, cut=Math.min(Hb, Math.max(0,h)), ph=(st*17+n*5)%T.ftW, top=[], bot=[];
+      for(let x=px0;x<px1;x+=2){ const a=Math.min(a1,Math.max(a0,((x+1)/W-.5)*TAU)), d=dOf(a), u=(ax?Math.sin(a):Math.cos(a))*d, sx=(((u-u0+ph)%T.ftW)+T.ftW)%T.ftW*pu, sw=Math.max(1,Math.min(im.width-sx, d*2/W*TAU*pu)), dx=((x%W)+W)%W;
+        const yt=Y(Hb,d), yc=Y(cut,d), yb=Y(0,d); top.push([x,yt]); bot.push([x,yb]);
+        const s1=Math.min(im.height,(Hb-cut)*pv), s2=Math.min(im.height-s1, cut*pv);
+        if(s1>0) g.drawImage(im,sx,0,sw,s1,dx,yt,2,yc-yt+.5); if(s2>0) g.drawImage(im,sx,s1,sw,s2,dx,yc,2,yb-yc); }
+      const lit=nn[0]*S.sun[0]+nn[1]*S.sun[1], shade=(a)=>{ g.beginPath(); top.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.lineTo(px1,top[top.length-1][1]); g.lineTo(px1,bot[bot.length-1][1]); for(let i=bot.length;i--;) g.lineTo(bot[i][0],bot[i][1]); g.closePath(); g.fillStyle=a; g.fill(); };
+      wrap(px0,px1,()=>{ if(!night){ const s=Math.max(0,.17-lit*.22); if(s>.01) shade(`rgba(38,48,66,${s.toFixed(3)})`); } if(fog) shade(`rgba(${haze},${fog})`); });
+      if(dm<260){ wrap(px0,px1,()=>{ g.fillStyle=night?'rgba(250,205,140,.30)':'rgba(48,52,56,.55)'; g.beginPath(); bot.forEach((p,i)=>{ const a=((p[0]+1)/W-.5)*TAU, y=Y(11,dOf(Math.min(a1,Math.max(a0,a)))); i?g.lineTo(p[0],y):g.moveTo(p[0],y); }); for(let i=bot.length;i--;) g.lineTo(bot[i][0],bot[i][1]); g.closePath(); g.fill(); }); }   // 首层店面 / 门厅
+    } };
+  S.boxes=(L)=>{ const near=b=>Math.hypot(Math.max(b[0],-b[2],0),Math.max(b[1],-b[3],0)); for(const b of L.sort((p,q)=>near(q)-near(p))) S.box(...b); };
+  S.lamps=(n, d0, d1, hf, r)=>{ for(let i=0;i<n;i++){ const az=(i+rnd01()*.8)/n*TAU-Math.PI, d=d0+rnd01()*(d1-d0), x=X(az), y=Y(hf,d), yb=Y(0,d), R=r*K/d; const q=g.createRadialGradient(x,y,0,x,y,R); q.addColorStop(0,'rgba(255,214,150,.85)'); q.addColorStop(.12,'rgba(255,196,120,.38)'); q.addColorStop(1,'rgba(255,190,110,0)');
+    g.fillStyle=q; g.fillRect(x-R,y-R,2*R,2*R); g.fillStyle='rgba(255,196,120,.13)'; g.beginPath(); g.ellipse(x,yb,R*1.3,Math.max(1.5,R*.24),0,0,TAU); g.fill(); } };
+  /* 地平线的全宽辉光（夜）：画在最远的东西之后、近的树和楼之前 */
+  S.glow=(rgbS, a, up)=>{ const u=(up||.16)*K, q=g.createLinearGradient(0,HZ-u,0,HZ+u*.4); q.addColorStop(0,`rgba(${rgbS},0)`); q.addColorStop(.72,`rgba(${rgbS},${a})`); q.addColorStop(1,`rgba(${rgbS},0)`); g.fillStyle=q; g.fillRect(0,HZ-u,W,u*1.4); };
+  S.dots=(n, up, dn, a)=>{ for(let i=0;i<n;i++){ g.fillStyle=`rgba(255,${185+rnd01()*40|0},${115+rnd01()*50|0},${(a*(.4+rnd01()*.6)).toFixed(2)})`; g.fillRect(rnd01()*W, HZ-up*K+rnd01()*(up+dn)*K, 2.2, 2.2); } };
+  S.moon=(az, el)=>{ const x=X(az), y=HZ-el*K, q=g.createRadialGradient(x,y,8,x,y,120); q.addColorStop(0,'rgba(214,228,255,.42)'); q.addColorStop(1,'rgba(214,228,255,0)'); g.fillStyle=q; g.fillRect(x-120,y-120,240,240); g.fillStyle='rgba(238,243,255,.96)'; g.beginPath(); g.arc(x,y,15,0,TAU); g.fill(); };
+  S.glint=()=>{ const x=X(Math.atan2(38,-18)), y=HZ-.62*K, q=g.createRadialGradient(x,y,0,x,y,330); q.addColorStop(0,'rgba(255,252,240,.95)'); q.addColorStop(.10,'rgba(255,250,234,.55)'); q.addColorStop(1,'rgba(255,248,230,0)'); g.fillStyle=q; g.fillRect(x-330,y-330,660,660); };   // 太阳在场景里的太阳那个方向
+  /* 草坪的明暗：扁的软斑（越近越大） */
+  S.mottle=(n, a)=>{ for(let i=0;i<n;i++){ const t=.02+Math.pow(rnd01(),1.6)*1.0, w=(14+rnd01()*70)*(.3+t), y=HZ+t*K, x=rnd01()*W; g.fillStyle=`rgba(${rnd01()<.55?(night?'0,0,0':'30,52,20'):(night?'60,80,80':'214,224,140')},${(a*(.4+rnd01()*.6)).toFixed(3)})`; wrap(x-w,x+w,()=>{ g.beginPath(); g.ellipse(x,y,w,w*.10*(.5+t),0,0,TAU); g.fill(); }); } };
+  return S;
 }
 const PANORAMA_GEN={
+  /* 城市：街对面一圈五六层的砖石 / 抹灰 / 玻璃公寓（带阳台、腰线、店面），后面两片高楼，行道树在街边 */
   'seattle-city': (night, key)=>{
-    srand(1007 + (night?7919:0));
-    const W=2048,H=1024, HZ=Math.round(H*0.54);       // 地平线（33层略俯视）
-    const c=document.createElement('canvas'); c.width=W;c.height=H;
-    const g=c.getContext('2d');
-    const rnd=(a,b)=>a+rnd01()*(b-a);
-    // —— 天空 ——
-    const sky=g.createLinearGradient(0,0,0,HZ);
-    if(night){ sky.addColorStop(0,'#070b16'); sky.addColorStop(0.6,'#131c2e'); sky.addColorStop(1,'#33354a'); }
-    else { sky.addColorStop(0,'#4f86c6'); sky.addColorStop(0.55,'#9cc3e4'); sky.addColorStop(1,'#d8e6f2'); }
-    g.fillStyle=sky; g.fillRect(0,0,W,HZ);
-    if(!night){ g.fillStyle='rgba(255,252,240,.85)';
-      g.beginPath(); g.ellipse(430,150,52,34,0,0,Math.PI*2); g.fill();
-      for(let i=0;i<26;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.06,0.20)})`;
-        const x=rnd(0,W), y=rnd(20,HZ-90), w=rnd(90,320), h=rnd(14,42);
-        g.beginPath(); g.ellipse(x,y,w/2,h/2,0,0,Math.PI*2); g.fill(); }
-    } else {
-      for(let i=0;i<170;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.15,0.7)})`;
-        g.fillRect(rnd(0,W), rnd(0,HZ-140), 1.3, 1.3); }
-      const glow=g.createLinearGradient(0,HZ-150,0,HZ);
-      glow.addColorStop(0,'rgba(255,150,60,0)'); glow.addColorStop(1,'rgba(255,150,60,.30)');
-      g.fillStyle=glow; g.fillRect(0,HZ-150,W,150);
-    }
-    // —— 远山（西雅图东侧山脊/奥林匹克）——
-    g.fillStyle = night? 'rgba(22,28,44,.95)' : 'rgba(126,146,166,.72)';
-    g.beginPath(); g.moveTo(0,HZ);
-    for(let x=0;x<=W;x+=32) g.lineTo(x, HZ-38-Math.sin(x*0.0032)*24-Math.sin(x*0.011)*13-rnd(0,7));
-    g.lineTo(W,HZ); g.closePath(); g.fill();
-    // —— 水面（Puget Sound / Lake Union）——
-    g.fillStyle = night? '#0b1220' : '#7d9db6';
-    g.fillRect(0,HZ-16,W,30);
-    // —— 城市：远景低层铺底 + 近景高楼群 ——
-    const bldg=(x,w,top,dark,winW,winH)=>{
-      const bh=HZ+130-top;
-      g.fillStyle = night? `rgba(${18+dark*10|0},${21+dark*10|0},${30+dark*12|0},1)`
-                         : `rgba(${104+dark*46|0},${112+dark*46|0},${124+dark*44|0},1)`;
-      g.fillRect(x,top,w,bh);
-      g.fillStyle = night? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.10)';
-      g.fillRect(x,top,Math.max(2,w*0.16),bh);                       // 受光侧
-      for(let wy=top+9; wy<HZ+120; wy+=winH){                        // 窗格
-        for(let wx=x+4; wx<x+w-5; wx+=winW){
-          if(night){ if(rnd01()<0.34){
-              const warm=rnd01()<0.72;
-              g.fillStyle=warm?`rgba(255,214,140,${rnd(0.55,0.95)})`:`rgba(190,220,255,${rnd(0.45,0.8)})`;
-              g.fillRect(wx,wy,winW-2.2,winH-2.6); } }
-          else { g.fillStyle=`rgba(${28+rnd01()*30|0},${44+rnd01()*34|0},${66+rnd01()*40|0},${rnd(0.35,0.7)})`;
-              g.fillRect(wx,wy,winW-2.2,winH-2.6); }
-        }
-      }
-    };
-    for(let x=-20;x<W;x+=rnd(26,58)){                                 // 远景城市底铺
-      const w=rnd(24,62), top=HZ-rnd(6,40);
-      bldg(x,w,top,rnd(-.35,.15), 6, 7);
-    }
-    const CLUSTER=[[150,520],[980,1420]];                             // 两片高楼群（市中心方向）
-    for(const [a,b] of CLUSTER){
-      for(let x=a;x<b;x+=rnd(46,104)){
-        const w=rnd(42,96), top=HZ-rnd(90,330);
-        bldg(x,w,top,rnd(-.2,.5), 9, 11);
-        if(!night && rnd01()<0.5){                              // 玻璃幕墙高光
-          const gr=g.createLinearGradient(x,top,x+w,top+120);
-          gr.addColorStop(0,'rgba(220,238,255,.22)'); gr.addColorStop(1,'rgba(220,238,255,0)');
-          g.fillStyle=gr; g.fillRect(x,top,w,140);
-        }
-      }
-    }
-    // —— 地面（俯视看到的街区）——
-    const grd=g.createLinearGradient(0,HZ+40,0,H);
-    if(night){ grd.addColorStop(0,'#0d1119'); grd.addColorStop(1,'#05070b'); }
-    else { grd.addColorStop(0,'#6f7b74'); grd.addColorStop(1,'#4a534d'); }
-    g.fillStyle=grd; g.fillRect(0,HZ+120,W,H-HZ-120);
-    for(let i=0;i<260;i++){                                            // 街区色块
-      const x=rnd(0,W), y=rnd(HZ+120,H), w=rnd(14,54), h=rnd(8,26);
-      g.fillStyle = night? `rgba(${rnd(14,30)|0},${rnd(16,32)|0},${rnd(22,42)|0},.9)`
-                         : `rgba(${rnd(70,130)|0},${rnd(78,132)|0},${rnd(72,122)|0},.85)`;
-      g.fillRect(x,y,w,h);
-      if(night && rnd01()<0.3){ g.fillStyle='rgba(255,190,110,.5)'; g.fillRect(x+w/2,y+h/2,1.6,1.6); }
-    }
-    return panoTex(c, key);
+    const W=PANO_W, H=PANO_H, HZ=Math.round(H*0.5), low=/L$/.test(key), S=panoStage(HZ, W, H, night, low?11:30, night?'58,64,88':'214,224,234'), kit=S.kit;
+    for(let st=0;st<6;st++){ panoFacade(st,night,false); panoFacade(st,night,true); }
+    srand(1007 + (night?7919:0)); const rnd=(a,b)=>a+rnd01()*(b-a), pick=(a)=>a[rnd01()*a.length|0];
+    if(night) S.sky('#070b16','#141d30','#3a3c52',7); else { S.sky('#3f7fc4','#6fa9dd','#bcd8ee',15); S.glint(); }
+    S.ridge(.045,.03, night?'#1a2236':'#a9bccb', 3, 7, 1.4);
+    S.ground(night?'#12161c':'#7d8a68', night?'#1b212c':'#a9afae');
+    const far=[], mid=[], row=[];
+    for(let i=0;i<34;i++){ const a=(i+rnd01()*.7)/34*Math.PI*2, d=rnd(900,1500), x=Math.cos(a)*d, z=Math.sin(a)*d, w=rnd(80,150); far.push([x-w/2,z-w/2,x+w/2,z+w/2, rnd(5,16)|0, pick([0,1,2,3,4]), night?.30:.52]); }
+    S.boxes(far); S.veil(night?.26:.30,.13); if(night){ S.glow('255,168,96',.30,.30); S.dots(220,.03,.02,.8); }
+    for(const [ca,sp,n] of [[-2.35,.42,8],[.55,.46,8],[2.0,.30,5]]) for(let i=0;i<n;i++){ const a=ca+(i/(n-1)-.5)*2*sp+rnd(-.05,.05), d=rnd(420,700), x=Math.cos(a)*d, z=Math.sin(a)*d, w=rnd(62,104); mid.push([x-w/2,z-w/2,x+w/2,z+w/2, rnd(11,27)|0, pick([1,3,3,4,5,2]), night?.10:.24]); }
+    S.boxes(mid); S.veil(night?.10:.12,.16);
+    if(low) S.trees(kit.leaf, 40, 230, 320, 30, 46, 0);
+    /* 街对面一圈：四条边各一排，留出横街和两块带树的空地 */
+    for(let s=0;s<4;s++){ let u=-330; let prev=-1; while(u<330){ const w=rnd(66,120), gap=rnd01()<.30?rnd(34,74):rnd(0,12), dep=rnd(60,90), d0=158+rnd(0,16), n=rnd(4,8.4)|0; let st=pick([0,0,1,2,2,3,4,5]); if(st===prev) st=(st+1)%6; prev=st;
+      if(Math.abs(u+w/2)<d0+40+w/2) row.push(s===0?[u,d0,u+w,d0+dep,n,st,0]:s===1?[u,-d0-dep,u+w,-d0,n,st,0]:s===2?[d0,u,d0+dep,u+w,n,st,0]:[-d0-dep,u,-d0,u+w,n,st,0]);
+      u+=w+gap; } }
+    S.ring(126,175, night?'#23262d':'#bfbdb6'); S.trees(kit.leaf, 34, 215, 262, 26, 40, 0);
+    S.boxes(row);
+    S.ring(142,158, night?'#262a31':'#c6c4bd'); S.ring(94,142, night?'#15181e':'#74777a'); S.ring(117,118.4, night?'#4a4636':'#d8cfa6'); S.ring(82,94, night?'#262a31':'#c9c7c0'); S.ring(1,82, night?'#121b16':'#75885a');
+    /* 车：贴着两条车道 */
+    for(let i=0;i<22;i++){ const q=rnd01()*4|0, r=rnd01()<.5?106:130, u=rnd(-r,r), x=q<2?u:(q===2?r:-r), z=q<2?(q?r:-r):u, d=Math.hypot(x,z), px=S.X(Math.atan2(z,x)), k=S.K/d, L=15*k, y=S.Y(0,d), g=S.g;
+      g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(px-L/2,y-1,L,2.5); g.fillStyle=night?'#1d2026':pick(['#e4e5e6','#3d4247','#8d9398','#5d6b7a','#7c4a44']); g.beginPath(); g.roundRect(px-L/2,y-3.4*k,L,2.7*k,k); g.fill(); g.fillStyle=night?'#0d1016':'#39424a'; g.beginPath(); g.roundRect(px-L*.28,y-5*k,L*.56,2*k,k*.8); g.fill();
+      if(night){ g.fillStyle='rgba(255,236,200,.95)'; g.fillRect(px+L*.44,y-2.8*k,3,2.4); g.fillStyle='rgba(230,60,50,.9)'; g.fillRect(px-L*.5,y-2.8*k,3,2.4); } }
+    S.trees(kit.leaf, 26, 146, 156, 24, 34, .22); S.mottle(420,.05); S.trees(kit.shrub, 40, 66, 78, 3, 5.5, .16); S.trees(kit.leaf, 17, 60, 86, 20, low?30:27, .22);
+    if(night){ S.lamps(20,88,140,16,9); S.dots(60,.02,.10,.7); }
+    return panoTex(S.c, key);
   },
-  /* 郊区别墅：低层住宅 + 树冠 + 远山（俯瞰视角见屋顶与树冠面） */
+  /* 郊区：远丘 → 一整圈远树线 → 邻居的房子掩在树里 → 后院的大树与灌木 → 草坪 */
   'suburban': (night, key)=>{
-    srand(2101 + (night?7919:0));
-    const W=2048,H=1024, HZ=Math.round(H*0.54);
-    const c=document.createElement('canvas'); c.width=W;c.height=H;
-    const g=c.getContext('2d');
-    const rnd=(a,b)=>a+rnd01()*(b-a);
-    const sky=g.createLinearGradient(0,0,0,HZ);
-    if(night){ sky.addColorStop(0,'#060a14'); sky.addColorStop(0.65,'#141d30'); sky.addColorStop(1,'#2a3450'); }
-    else { sky.addColorStop(0,'#5b93cf'); sky.addColorStop(0.6,'#a8cbe8'); sky.addColorStop(1,'#e2ecf4'); }
-    g.fillStyle=sky; g.fillRect(0,0,W,HZ);
-    if(!night){ g.fillStyle='rgba(255,250,235,.9)';
-      g.beginPath(); g.ellipse(1500,140,60,36,0,0,Math.PI*2); g.fill();
-      for(let i=0;i<20;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.07,0.22)})`;
-        const x=rnd(0,W), y=rnd(20,HZ-100), w=rnd(110,360), h=rnd(16,46);
-        g.beginPath(); g.ellipse(x,y,w/2,h/2,0,0,Math.PI*2); g.fill(); }
-    } else {
-      for(let i=0;i<150;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.15,0.65)})`;
-        g.fillRect(rnd(0,W), rnd(0,HZ-120), 1.3, 1.3); }
-      g.fillStyle='rgba(235,240,255,.95)';                          // 月亮
-      g.beginPath(); g.arc(1650,150,20,0,Math.PI*2); g.fill();
-      const mg=g.createRadialGradient(1650,150,10,1650,150,90);
-      mg.addColorStop(0,'rgba(210,225,255,.30)'); mg.addColorStop(1,'rgba(210,225,255,0)');
-      g.fillStyle=mg; g.beginPath(); g.arc(1650,150,90,0,Math.PI*2); g.fill();
-    }
-    // —— 远山（柔和低丘）——
-    g.fillStyle = night? 'rgba(18,24,38,.92)' : 'rgba(120,140,158,.55)';
-    g.beginPath(); g.moveTo(0,HZ);
-    for(let x=0;x<=W;x+=28) g.lineTo(x, HZ-26-Math.sin(x*0.0022)*30-Math.sin(x*0.007)*15-rnd(0,5));
-    g.lineTo(W,HZ); g.closePath(); g.fill();
-    // —— 地面基底（草坪/街区）——
-    const grd=g.createLinearGradient(0,HZ,0,H);
-    if(night){ grd.addColorStop(0,'#0d1311'); grd.addColorStop(1,'#050806'); }
-    else { grd.addColorStop(0,'#7fa065'); grd.addColorStop(1,'#54713f'); }
-    g.fillStyle=grd; g.fillRect(0,HZ-6,W,H-HZ+6);
-    if(night){
-      // 山谷暖带（远处小镇的街灯，画在山体/地面之上，任何窗向都可见）
-      const hg=g.createLinearGradient(0,HZ-26,0,HZ+26);
-      hg.addColorStop(0,'rgba(255,180,110,0)'); hg.addColorStop(0.5,'rgba(255,178,105,.30)'); hg.addColorStop(1,'rgba(255,180,110,0)');
-      g.fillStyle=hg; g.fillRect(0,HZ-26,W,52);
-      for(let i=0;i<130;i++){ g.fillStyle=`rgba(255,${rnd(175,220)|0},${rnd(105,140)|0},${rnd(0.35,0.85)})`;
-        g.fillRect(rnd(0,W), rnd(HZ-16,HZ+14), 1.8, 1.8); }
-    }
-    // —— 住宅屋顶（低层，散点分布）——
-    for(let i=0;i<44;i++){
-      const x=rnd(0,W-70), y=rnd(HZ+8,H-70), w=rnd(30,92), h=rnd(18,50);
-      g.fillStyle = night? `rgba(${rnd(14,26)|0},${rnd(16,28)|0},${rnd(22,34)|0},.95)`
-                         : (rnd01()<0.5? `rgba(${rnd(160,190)|0},${rnd(150,175)|0},${rnd(140,160)|0},.92)`
-                                      : `rgba(${rnd(120,145)|0},${rnd(105,125)|0},${rnd(95,115)|0},.92)`);
-      g.fillRect(x,y,w,h);
-      g.fillStyle = night? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.18)';
-      g.fillRect(x,y,Math.max(2,w*0.14),h);
-      if(night){ const nlt = 1+(rnd01()*3|0);                        // 屋顶/檐下暖点
-        for(let k=0;k<nlt;k++){ g.fillStyle=`rgba(255,${rnd(185,220)|0},120,${rnd(0.6,0.95)})`;
-          g.fillRect(x+w*0.2+rnd(0,w*0.6), y+h*0.2+rnd(0,h*0.6), 2.6, 2.6); } }
-    }
-    // —— 树冠（俯视见冠面：多层圆斑）——
-    for(let i=0;i<130;i++){
-      const x=rnd(0,W), y=rnd(HZ+6,H), r=rnd(9,30);
-      const sh = night? rnd(10,26) : rnd(52,96);
-      g.fillStyle = night? `rgba(${sh*0.8|0},${sh+8|0},${sh*0.7|0},.92)`
-                         : `rgba(${sh*0.8|0},${sh+42|0},${sh*0.62|0},.9)`;
-      g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
-      g.fillStyle = night? `rgba(${sh*1.3|0},${sh+22|0},${sh|0},.5)`
-                         : `rgba(${sh|0},${sh+64|0},${sh*0.8|0},.5)`;
-      g.beginPath(); g.arc(x+r*0.28,y-r*0.24,r*0.62,0,Math.PI*2); g.fill();
-    }
-    return panoTex(c, key);
+    const W=PANO_W, H=PANO_H, HZ=Math.round(H*0.5), S=panoStage(HZ, W, H, night, 9, night?'52,62,88':'206,220,230'), kit=S.kit;
+    srand(2101 + (night?7919:0)); const rnd=(a,b)=>a+rnd01()*(b-a);
+    if(night){ S.sky('#060a14','#121b2e','#2e3750',6); S.moon(1.95,.62); } else { S.sky('#3b7dc6','#68a5dd','#b9d7ef',13); S.glint(); }
+    S.ridge(.060,.040, night?'#1a2438':'#9fb4c4', 2, 5, .8); S.ground(night?'#0f1a14':'#7a8f58', night?'#17231f':'#a0ad82');
+    S.trees(kit.leaf.concat(kit.pine), 150, 520, 760, 40, 74, 0); S.veil(night?.30:.36,.13); if(night){ S.glow('255,176,108',.30,.12); S.dots(150,.015,.012,.85); }
+    S.trees(kit.leaf.concat(kit.pine[0]), 74, 270, 400, 34, 62, 0); S.veil(night?.12:.14,.14);
+    S.ring(108,124, night?'#1a1d22':'#9b9a94'); S.mottle(420,.055);
+    for(let i=0;i<13;i++){ const az=(i+rnd(.1,.9))/13*Math.PI*2-Math.PI, d=rnd(135,185); S.put(kit.house[(i*3+(rnd01()*2|0))%4], az, d, 27+rnd(0,6), rnd01()<.5, .25); }
+    S.trees(kit.leaf.concat(kit.pine), 30, 150, 205, 30, 54, .2); S.trees(kit.shrub, 46, 126, 140, 4, 8, .12);
+    S.trees(kit.leaf.slice(0,4).concat(kit.leaf.slice(0,3),kit.leaf[4],kit.pine[1]), 15, 62, 108, 26, 42, .26); S.trees(kit.shrub, 30, 50, 66, 3.5, 7, .16);
+    if(night){ S.lamps(12,104,126,13,8); }
+    return panoTex(S.c, key);
   },
-  /* 海景：开阔水面 + 地平线 + 远景城市群；夜=水面城市灯光倒影 */
+  /* 海景：开阔的水面 + 远处的岬角与小城，脚下是沙滩和海边的矮树；夜 = 对岸灯火与倒影 */
   'seaview': (night, key)=>{
-    srand(2102 + (night?7919:0));
-    const W=2048,H=1024, HZ=Math.round(H*0.54);      // 与 city 同一物理地平线（33层视角）
-    const c=document.createElement('canvas'); c.width=W;c.height=H;
-    const g=c.getContext('2d');
-    const rnd=(a,b)=>a+rnd01()*(b-a);
-    const sky=g.createLinearGradient(0,0,0,HZ);
-    if(night){ sky.addColorStop(0,'#04070f'); sky.addColorStop(0.65,'#0e1524'); sky.addColorStop(1,'#1d2b46'); }
-    else { sky.addColorStop(0,'#4585c2'); sky.addColorStop(0.55,'#8fc0e2'); sky.addColorStop(1,'#dcedf6'); }
-    g.fillStyle=sky; g.fillRect(0,0,W,HZ);
-    if(!night){ g.fillStyle='rgba(255,252,240,.88)';
-      g.beginPath(); g.ellipse(1420,170,56,34,0,0,Math.PI*2); g.fill();
-      for(let i=0;i<16;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.08,0.25)})`;
-        const x=rnd(0,W), y=rnd(20,HZ-110), w=rnd(130,420), h=rnd(10,26);
-        g.beginPath(); g.ellipse(x,y,w/2,h/2,0,0,Math.PI*2); g.fill(); }
-    } else {
-      for(let i=0;i<210;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.12,0.7)})`;
-        g.fillRect(rnd(0,W), rnd(0,HZ-140), 1.3, 1.3); }
-      const mg=g.createRadialGradient(520,120,8,520,120,80);
-      mg.addColorStop(0,'rgba(225,235,255,.5)'); mg.addColorStop(1,'rgba(225,235,255,0)');
-      g.fillStyle=mg; g.beginPath(); g.arc(520,120,80,0,Math.PI*2); g.fill();
-      g.fillStyle='rgba(230,240,255,.95)';
-      g.beginPath(); g.arc(520,120,17,0,Math.PI*2); g.fill();
-    }
-    // —— 远景城市（左侧天际线，贴地平线）——
-    const skyline=(x0,x1,minH,maxH)=>{
-      for(let x=x0;x<x1;x+=rnd(14,34)){
-        const w=rnd(10,30), h=rnd(minH,maxH), top=HZ-h;
-        g.fillStyle = night? `rgba(${rnd(10,20)|0},${rnd(13,24)|0},${rnd(22,38)|0},1)`
-                           : `rgba(${rnd(96,130)|0},${rnd(108,140)|0},${rnd(122,156)|0},.85)`;
-        g.fillRect(x,top,w,h);
-        if(night){
-          for(let k=0;k<4;k++) if(rnd01()<0.6){ g.fillStyle=`rgba(255,${rnd(185,225)|0},${rnd(115,150)|0},.9)`;
-            g.fillRect(x+2, top+3+k*5, 2.2, 2.2); }
-          // 水面倒影：竖向暖色光带（更宽更亮，远处也能读出）
-          const rg=g.createLinearGradient(x,HZ,x+w+14,H*0.8);
-          rg.addColorStop(0,'rgba(255,190,110,.5)'); rg.addColorStop(1,'rgba(255,190,110,0)');
-          g.fillStyle=rg; g.fillRect(x-2, HZ, w+8, H*0.38);
-        }
-      }
-    };
-    skyline(60, 1080, 14, 84);
-    // —— 水面 ——
-    const wg=g.createLinearGradient(0,HZ,0,H);
-    if(night){ wg.addColorStop(0,'#0a1220'); wg.addColorStop(1,'#03060b'); }
-    else { wg.addColorStop(0,'#5f88a8'); wg.addColorStop(1,'#2f5170'); }
-    if(night){
-      // 全宽地平线辉光（对岸城市的整体夜光，任何窗向都可见）
-      const cg=g.createLinearGradient(0,HZ-130,0,HZ+30);
-      cg.addColorStop(0,'rgba(255,170,90,0)');
-      cg.addColorStop(0.75,'rgba(255,180,105,.34)');
-      cg.addColorStop(1,'rgba(200,220,255,.10)');
-      g.fillStyle=cg; g.fillRect(0,HZ-130,W,160);
-      for(let i=0;i<130;i++){ g.fillStyle=`rgba(255,${rnd(180,220)|0},${rnd(110,150)|0},${rnd(0.4,0.9)})`;
-        g.fillRect(rnd(0,W), rnd(HZ-24,HZ-2), 2, 2); }
-    }
+    const W=PANO_W, H=PANO_H, HZ=Math.round(H*0.5), h=26, S=panoStage(HZ, W, H, night, h, night?'50,62,90':'216,230,238'), kit=S.kit, g=S.g, K=S.K;
+    srand(2102 + (night?7919:0)); const rnd=(a,b)=>a+rnd01()*(b-a);
+    if(night){ S.sky('#04070f','#0e1626','#26344f',7); S.moon(-1.3,.55); } else { S.sky('#3a80c6','#6cabe0','#c6e0f0',16); S.glint(); }
+    /* 远处的岬角：两层，只占一部分方位；岸线上一溜小楼 */
+    const cape=(a0,a1,top,col)=>{ const n=46; g.fillStyle=col; g.beginPath(); g.moveTo(S.X(a0),HZ+3); for(let i=0;i<=n;i++){ const t=i/n; g.lineTo(S.X(a0+(a1-a0)*t), HZ-K*top*Math.pow(Math.sin(Math.PI*t),.6)*(.72+.28*Math.sin(t*17+a0*9))); } g.lineTo(S.X(a1),HZ+3); g.closePath(); g.fill(); };
+    cape(-3.1,-1.5,.040,night?'#1a2438':'#a8bccb'); cape(.2,1.7,.052,night?'#18223a':'#a2b8c8'); cape(-2.7,-1.9,.030,night?'#131c2c':'#8ba39a'); cape(2.0,3.0,.034,night?'#131c2c':'#8ba39a'); cape(.75,1.5,.026,night?'#121a28':'#86a08f');
+    for(const [a0,a1,n] of [[-2.62,-1.98,46],[.8,1.42,42],[2.1,2.9,34]]) for(let i=0;i<n;i++){ const x=S.X(a0+(a1-a0)*(i+rnd01())/n), w=rnd(5,13), t=rnd(5,rnd01()<.25?30:16); g.fillStyle=night?'#141b2a':`rgb(${rnd(196,222)|0},${rnd(200,218)|0},${rnd(202,216)|0})`; g.fillRect(x,HZ-t,w,t);
+      if(night) for(let k=0;k<3;k++){ g.fillStyle=`rgba(255,${rnd(190,225)|0},140,.9)`; g.fillRect(x+rnd(0,w-2),HZ-rnd(3,t),2.2,2.2); } }
+    S.veil(night?.20:.30,.10,.03);
+    const wg=g.createLinearGradient(0,HZ,0,HZ+K*.5); if(night){ wg.addColorStop(0,'#17233a'); wg.addColorStop(.3,'#0c1524'); wg.addColorStop(1,'#070d16'); } else { wg.addColorStop(0,'#a4c3d4'); wg.addColorStop(.10,'#6f9fbc'); wg.addColorStop(.5,'#4f86a4'); wg.addColorStop(1,'#6ba5ad'); }
     g.fillStyle=wg; g.fillRect(0,HZ,W,H-HZ);
-    if(!night){
-      // 太阳反射光路
-      const sx=1420;
-      const sg=g.createLinearGradient(sx-90,0,sx+90,0);
-      sg.addColorStop(0,'rgba(255,250,230,0)'); sg.addColorStop(0.5,'rgba(255,250,230,.4)'); sg.addColorStop(1,'rgba(255,250,230,0)');
-      g.fillStyle=sg; g.fillRect(sx-90,HZ,180,(H-HZ)*0.8);
-      for(let i=0;i<240;i++){                                   // 波面短亮纹
-        const x=rnd(0,W), y=rnd(HZ+4,H), w=rnd(6,42);
-        g.fillStyle=`rgba(255,255,255,${rnd(0.04,0.14)})`;
-        g.fillRect(x,y,w,1.2);
-      }
-    } else {
-      for(let i=0;i<180;i++){                                   // 夜水面碎波
-        const x=rnd(0,W), y=rnd(HZ+6,H), w=rnd(4,30);
-        g.fillStyle=`rgba(120,150,200,${rnd(0.03,0.09)})`;
-        g.fillRect(x,y,w,1.1);
-      }
-    }
-    return panoTex(c, key);
+    if(night){ S.glow('255,176,106',.32,.20); S.dots(260,.010,.004,.95); }
+    /* 波纹：离得越近越长越疏；太阳 / 月亮底下一条碎光 */
+    const sx=S.X(night?-1.3:Math.atan2(38,-18));
+    for(let i=0;i<900;i++){ const t=Math.pow(rnd01(),2)*.36+.003, y=HZ+t*K, w=8+t*rnd(120,420), x=rnd(-40,W); g.fillStyle=rnd01()<.5?`rgba(255,255,255,${rnd(.04,night?.09:.20).toFixed(3)})`:`rgba(10,40,64,${rnd(.04,.14).toFixed(3)})`; g.fillRect(x,y,w,1+t*5); }
+    for(let i=0;i<420;i++){ const t=Math.pow(rnd01(),1.7)*.34+.002, y=HZ+t*K, x=sx+(rnd01()+rnd01()-1)*(46+t*340), w=rnd(4,22)*(.5+t*3); g.fillStyle=`rgba(${night?'206,220,255':'255,252,236'},${rnd(.12,night?.34:.55).toFixed(2)})`; g.fillRect(x-w/2,y,w,1.4+t*4); }
+    if(night) for(const [a0,a1] of [[-2.62,-1.98],[.8,1.42],[2.1,2.9]]) for(let i=0;i<26;i++){ const x=S.X(a0+(a1-a0)*rnd01()), l=rnd(20,70), q=g.createLinearGradient(0,HZ,0,HZ+l); q.addColorStop(0,'rgba(255,196,120,.42)'); q.addColorStop(1,'rgba(255,196,120,0)'); g.fillStyle=q; g.fillRect(x,HZ,rnd(2,4),l); }
+    /* 岸：浪花两道 → 湿沙 → 干沙 → 草坡，矮树压在草坡上（树顶低于海平面，不挡海） */
+    S.ring(118,126, night?'rgba(150,170,200,.16)':'rgba(255,255,255,.60)'); S.ring(104,112, night?'rgba(150,170,200,.20)':'rgba(255,255,255,.78)');
+    S.ring(92,106, night?'#1d2026':'#b6a68a'); S.ring(60,94, night?'#262729':'#dccfb2'); S.ring(.5,62, night?'#0f1713':'#87926a'); S.trees(kit.shrub, 46, 50, 64, 4, 9, .14); S.trees(kit.leaf, 15, 38, 56, 11, 19, .2);
+    if(night) S.lamps(9,56,66,10,5);
+    return panoTex(S.c, key);
   },
-  /* 山林：层叠山脊 + 薄雾 + 针叶树线（§5.4.8：地平线 HZ 与其余预设一致；夜的全宽辉光带画在山体/地面之后） */
+  /* 山林：三层远山 + 林线 + 薄雾，中景密林，近处几棵高杉立在草甸边；夜 = 月照雾 */
   'forest': (night, key)=>{
-    srand(2103 + (night?7919:0));
-    const W=2048,H=1024, HZ=Math.round(H*0.54);
-    const c=document.createElement('canvas'); c.width=W;c.height=H;
-    const g=c.getContext('2d');
-    const rnd=(a,b)=>a+rnd01()*(b-a);
-    // —— 天空（山区的通透蓝，靠地平线转成雾白）——
-    const sky=g.createLinearGradient(0,0,0,HZ);
-    if(night){ sky.addColorStop(0,'#040711'); sky.addColorStop(0.6,'#0d1626'); sky.addColorStop(1,'#22304a'); }
-    else { sky.addColorStop(0,'#3f7cbe'); sky.addColorStop(0.5,'#8fb8dc'); sky.addColorStop(1,'#dfe9ef'); }
-    g.fillStyle=sky; g.fillRect(0,0,W,HZ);
-    if(!night){ g.fillStyle='rgba(255,251,238,.86)';
-      g.beginPath(); g.ellipse(760,120,48,30,0,0,Math.PI*2); g.fill();
-      for(let i=0;i<14;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.05,0.16)})`;
-        const x=rnd(0,W), y=rnd(30,HZ-140), w=rnd(150,460), h=rnd(8,22);
-        g.beginPath(); g.ellipse(x,y,w/2,h/2,0,0,Math.PI*2); g.fill(); }
-    } else {
-      for(let i=0;i<260;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.12,0.8)})`;   // 山区星空（无光害 → 星多）
-        g.fillRect(rnd(0,W), rnd(0,HZ-150), 1.3, 1.3); }
-      g.fillStyle='rgba(238,244,255,.95)';                                        // 月亮
-      g.beginPath(); g.arc(1180,110,18,0,Math.PI*2); g.fill();
-      const mg=g.createRadialGradient(1180,110,8,1180,110,110);
-      mg.addColorStop(0,'rgba(215,230,255,.34)'); mg.addColorStop(1,'rgba(215,230,255,0)');
-      g.fillStyle=mg; g.beginPath(); g.arc(1180,110,110,0,Math.PI*2); g.fill();
-    }
-    // —— 层叠山脊（远=浅而偏蓝，近=深而偏绿：大气透视）——
-    const RIDGE=[
-      {amp:96, base:118, col:night?'rgba(46,58,84,.72)':'rgba(150,172,196,.55)'},
-      {amp:78, base:96,  col:night?'rgba(32,42,62,.82)':'rgba(122,146,168,.68)'},
-      {amp:62, base:74,  col:night?'rgba(21,29,44,.9)':'rgba(92,116,128,.8)'},
-      {amp:44, base:52,  col:night?'rgba(13,19,29,.96)':'rgba(58,80,74,.92)'},
-    ];
-    RIDGE.forEach((r,li)=>{
-      const ph1=rnd(0.001,0.004), ph2=rnd(0.006,0.014), off=rnd(0,600);
-      g.fillStyle=r.col; g.beginPath(); g.moveTo(0,HZ+6);
-      for(let x=0;x<=W;x+=24){
-        const y=HZ-r.base-Math.sin(x*ph1+off)*r.amp*0.55-Math.sin(x*ph2+off*0.4)*r.amp*0.3-rnd(0,6);
-        g.lineTo(x,y);
-      }
-      g.lineTo(W,HZ+6); g.closePath(); g.fill();
-      if(li===RIDGE.length-1){                                      // 最近一道山脊上加针叶树线剪影
-        g.fillStyle = night? 'rgba(8,12,19,.95)' : 'rgba(38,58,52,.9)';
-        for(let x=-12;x<W+12;){
-          const th=rnd(16,46), tw=rnd(9,22);
-          g.beginPath(); g.moveTo(x,HZ+4); g.lineTo(x+tw/2,HZ-th); g.lineTo(x+tw,HZ+4); g.closePath(); g.fill();
-          x+=tw*rnd(0.5,0.9);
-        }
-      }
-    });
-    // —— 薄雾（山间的水平雾带，画在山脊之后、地面之前）——
-    const mist=g.createLinearGradient(0,HZ-96,0,HZ+34);
-    if(night){ mist.addColorStop(0,'rgba(150,175,215,0)'); mist.addColorStop(0.55,'rgba(160,185,225,.20)'); mist.addColorStop(1,'rgba(150,175,215,0)'); }
-    else { mist.addColorStop(0,'rgba(228,238,246,0)'); mist.addColorStop(0.55,'rgba(230,240,248,.44)'); mist.addColorStop(1,'rgba(228,238,246,0)'); }
-    g.fillStyle=mist; g.fillRect(0,HZ-96,W,130);
-    // —— 地面（林冠面：俯视看到的是树冠，不是街区）——
-    const grd=g.createLinearGradient(0,HZ,0,H);
-    if(night){ grd.addColorStop(0,'#0a1210'); grd.addColorStop(1,'#040705'); }
-    else { grd.addColorStop(0,'#41693f'); grd.addColorStop(1,'#22392a'); }
-    g.fillStyle=grd; g.fillRect(0,HZ-4,W,H-HZ+4);
-    // 林冠：密集成片（重叠成一块冠面，缝隙读成深阴影）。稀疏圆斑在俯瞰里读成「草坪上撒豆子」
-    for(let i=0;i<430;i++){                                         // 树冠（近处大、远处小）
-      const t=rnd(0,1), x=rnd(0,W), y=rnd(HZ+2,H), r=rnd(10,24)+t*rnd(10,34);
-      const sh = night? rnd(8,22) : rnd(40,86);
-      g.fillStyle = night? `rgba(${sh*0.7|0},${sh+10|0},${sh*0.8|0},.92)`
-                         : `rgba(${sh*0.62|0},${sh+30|0},${sh*0.7|0},.9)`;
-      g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
-      g.fillStyle = night? `rgba(${sh*1.2|0},${sh+24|0},${sh*1.4|0},.45)`
-                         : `rgba(${sh*0.8|0},${sh+56|0},${sh*0.9|0},.5)`;
-      g.beginPath(); g.arc(x-r*0.24,y-r*0.26,r*0.58,0,Math.PI*2); g.fill();
-    }
-    if(night){
-      // 全宽辉光带（月照雾 + 远处零星营火/山屋灯）：画在所有遮挡物之后，任何窗向都读得出
-      const hg=g.createLinearGradient(0,HZ-70,0,HZ+30);
-      hg.addColorStop(0,'rgba(170,195,235,0)'); hg.addColorStop(0.5,'rgba(178,200,238,.26)'); hg.addColorStop(1,'rgba(170,195,235,0)');
-      g.fillStyle=hg; g.fillRect(0,HZ-70,W,100);
-      for(let i=0;i<70;i++){ g.fillStyle=`rgba(255,${rnd(190,225)|0},${rnd(120,160)|0},${rnd(0.3,0.8)})`;
-        g.fillRect(rnd(0,W), rnd(HZ-14,HZ+12), 2, 2); }
-    }
-    return panoTex(c, key);
+    const W=PANO_W, H=PANO_H, HZ=Math.round(H*0.5), S=panoStage(HZ, W, H, night, 10, night?'92,110,146':'218,230,236'), kit=S.kit;
+    srand(2103 + (night?7919:0)); const rnd=(a,b)=>a+rnd01()*(b-a), mix=kit.pine.concat(kit.pine, kit.pine, kit.leaf.slice(1,4));
+    if(night){ S.sky('#040711','#0d1626','#2a3a58',6); S.moon(.5,.72); } else { S.sky('#3879c0','#6aa3d8','#c0d9ec',12); S.glint(); }
+    S.ridge(.20,.15, night?'#2a3752':'#a9bfd0', 2, 5, rnd(0,6)); S.veil(night?.10:.24,.2); S.ridge(.135,.10, night?'#202c42':'#86a2b0', 3, 7, rnd(0,6)); S.veil(night?.12:.22,.18); S.ridge(.085,.06, night?'#172131':'#6d8c84', 4, 9, rnd(0,6));
+    S.ground(night?'#121d18':'#6d7f50', night?'#1d2b28':'#8f9d78');
+    S.trees(kit.pine, 230, 620, 900, 60, 110, 0); S.veil(night?.34:.46,.16); if(night){ S.glow('176,198,238',.30,.18); S.dots(34,.03,.0,.8); }
+    S.trees(mix, 150, 300, 430, 50, 92, 0); S.veil(night?.15:.20,.18);
+    S.trees(mix, 74, 170, 250, 42, 80, .10); S.veil(night?.05:.06,.2); S.mottle(420,.06);
+    S.trees(mix, 30, 92, 140, 44, 74, .26); S.trees(mix, 9, 58, 76, 40, 62, .28); S.trees(kit.shrub, 46, 52, 100, 3, 7, .14); if(night) S.lamps(9,100,150,8,6);
+    return panoTex(S.c, key);
   },
-  /* 公园庭院：近景树冠 + 草坪 + 园路（近景尺度：树冠比郊野大得多，读得出「窗外就是院子」） */
+  /* 庭院：围合的五层公寓退在树后，草坪、绿篱、一圈步道，近处几棵大树；夜 = 路灯与亮窗 */
   'courtyard': (night, key)=>{
-    srand(2104 + (night?7919:0));
-    const W=2048,H=1024, HZ=Math.round(H*0.54);
-    const c=document.createElement('canvas'); c.width=W;c.height=H;
-    const g=c.getContext('2d');
-    const rnd=(a,b)=>a+rnd01()*(b-a);
-    const sky=g.createLinearGradient(0,0,0,HZ);
-    if(night){ sky.addColorStop(0,'#070b16'); sky.addColorStop(0.62,'#141d31'); sky.addColorStop(1,'#2b3550'); }
-    else { sky.addColorStop(0,'#4d8ac9'); sky.addColorStop(0.55,'#a2c7e6'); sky.addColorStop(1,'#e6eef2'); }
-    g.fillStyle=sky; g.fillRect(0,0,W,HZ);
-    if(!night){ g.fillStyle='rgba(255,252,240,.88)';
-      g.beginPath(); g.ellipse(1720,150,54,32,0,0,Math.PI*2); g.fill();
-      for(let i=0;i<18;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.07,0.2)})`;
-        const x=rnd(0,W), y=rnd(24,HZ-110), w=rnd(120,380), h=rnd(12,34);
-        g.beginPath(); g.ellipse(x,y,w/2,h/2,0,0,Math.PI*2); g.fill(); }
-    } else {
-      for(let i=0;i<150;i++){ g.fillStyle=`rgba(255,255,255,${rnd(0.14,0.66)})`;
-        g.fillRect(rnd(0,W), rnd(0,HZ-130), 1.3, 1.3); }
-      g.fillStyle='rgba(236,242,255,.95)';
-      g.beginPath(); g.arc(300,140,19,0,Math.PI*2); g.fill();
-      const mg=g.createRadialGradient(300,140,9,300,140,96);
-      mg.addColorStop(0,'rgba(214,228,255,.32)'); mg.addColorStop(1,'rgba(214,228,255,0)');
-      g.fillStyle=mg; g.beginPath(); g.arc(300,140,96,0,Math.PI*2); g.fill();
-    }
-    // —— 远处绿篱 + 一排树（贴地平线的一条深色带）——
-    g.fillStyle = night? 'rgba(14,20,26,.95)' : 'rgba(52,78,58,.9)';
-    g.beginPath(); g.moveTo(0,HZ+8);
-    for(let x=0;x<=W;x+=20) g.lineTo(x, HZ-14-Math.sin(x*0.006)*10-Math.sin(x*0.021)*6-rnd(0,4));
-    g.lineTo(W,HZ+8); g.closePath(); g.fill();
-    for(let i=0;i<46;i++){                                          // 绿篱后的一排树（中景）
-      const x=rnd(0,W), r=rnd(14,34), sh=night? rnd(10,22) : rnd(46,80);
-      g.fillStyle = night? `rgba(${sh*0.8|0},${sh+9|0},${sh*0.9|0},.9)` : `rgba(${sh*0.6|0},${sh+26|0},${sh*0.66|0},.9)`;
-      g.beginPath(); g.arc(x, HZ-rnd(2,20), r, 0, Math.PI*2); g.fill();
-    }
-    // —— 草坪（修剪条纹 + 园路）——
-    const grd=g.createLinearGradient(0,HZ,0,H);
-    if(night){ grd.addColorStop(0,'#16281f'); grd.addColorStop(1,'#070d0a'); }
-    else { grd.addColorStop(0,'#79a95c'); grd.addColorStop(1,'#41693d'); }
-    g.fillStyle=grd; g.fillRect(0,HZ-2,W,H-HZ+2);
-    for(let y=HZ+6;y<H;y+=rnd(14,30)){                             // 修剪条纹（深浅相间）
-      g.fillStyle = night? `rgba(20,34,26,${rnd(0.25,0.5)})` : `rgba(${rnd(96,128)|0},${rnd(150,180)|0},${rnd(74,104)|0},${rnd(0.2,0.42)})`;
-      g.fillRect(0,y,W,rnd(6,14));
-    }
-    const path=g.createLinearGradient(0,HZ+40,0,H);                // 园路（近处变宽）
-    if(night){ path.addColorStop(0,'rgba(60,64,72,.55)'); path.addColorStop(1,'rgba(44,48,56,.7)'); }
-    else { path.addColorStop(0,'rgba(206,198,180,.6)'); path.addColorStop(1,'rgba(184,176,158,.75)'); }
-    g.fillStyle=path; g.beginPath(); g.moveTo(W*0.34,HZ+6); g.lineTo(W*0.44,HZ+6);
-    g.lineTo(W*0.78,H); g.lineTo(W*0.12,H); g.closePath(); g.fill();
-    if(night){
-      // 全宽辉光带（公园路灯沿园路 + 远处街灯）：画在草坪/园路之后
-      const hg=g.createLinearGradient(0,HZ-40,0,HZ+46);
-      hg.addColorStop(0,'rgba(255,182,110,0)'); hg.addColorStop(0.5,'rgba(255,186,116,.30)'); hg.addColorStop(1,'rgba(255,182,110,0)');
-      g.fillStyle=hg; g.fillRect(0,HZ-40,W,86);
-      for(let i=0;i<26;i++){                                        // 路灯（竖向暖光柱 + 地面光斑）
-        const x=rnd(0,W), y=HZ+rnd(6,60), hgt=rnd(26,54);
-        g.fillStyle='rgba(255,214,150,.75)'; g.fillRect(x,y-hgt,2.2,hgt);
-        const lg=g.createRadialGradient(x,y-hgt,2,x,y-hgt,34);
-        lg.addColorStop(0,'rgba(255,206,140,.5)'); lg.addColorStop(1,'rgba(255,206,140,0)');
-        g.fillStyle=lg; g.beginPath(); g.arc(x,y-hgt,34,0,Math.PI*2); g.fill();
-        g.fillStyle='rgba(255,200,130,.22)'; g.beginPath(); g.ellipse(x,y+6,26,9,0,0,Math.PI*2); g.fill();
-      }
-      for(let i=0;i<90;i++){ g.fillStyle=`rgba(255,${rnd(180,220)|0},${rnd(110,150)|0},${rnd(0.3,0.8)})`;
-        g.fillRect(rnd(0,W), rnd(HZ-16,HZ+10), 1.8, 1.8); }
-    }
-    const pathL=(t)=>W*(0.34+(0.12-0.34)*t), pathR=(t)=>W*(0.44+(0.78-0.44)*t);
-    for(let i=0,tries=0;i<90;i++){                                  // 近景树冠（大，从地平线下方一直压到画面下缘）
-      const x=rnd(0,W), r=rnd(22,58), y=rnd(HZ+50, H+14);
-      const pt=(y-(HZ+6))/(H-HZ-6);                                 // 灌木不许长在园路里（园路是个梯形）
-      if(pt>=0 && x>pathL(pt)-r*0.5 && x<pathR(pt)+r*0.5 && ++tries<8){ i--; continue; }
-      const sh = night? rnd(9,20) : rnd(44,84);
-      g.fillStyle = night? `rgba(${sh*0.75|0},${sh+8|0},${sh*0.85|0},.94)`
-                         : `rgba(${sh*0.58|0},${sh+28|0},${sh*0.62|0},.92)`;
-      g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
-      g.fillStyle = night? `rgba(${sh*1.25|0},${sh+22|0},${sh*1.5|0},.4)`
-                         : `rgba(${sh*0.78|0},${sh+52|0},${sh*0.86|0},.45)`;
-      g.beginPath(); g.arc(x+r*0.26,y-r*0.3,r*0.55,0,Math.PI*2); g.fill();
-    }
-    return panoTex(c, key);
+    const W=PANO_W, H=PANO_H, HZ=Math.round(H*0.5), S=panoStage(HZ, W, H, night, 11, night?'56,64,90':'212,224,230'), kit=S.kit;
+    for(const st of [0,1,2,5]) panoFacade(st,night,false);
+    srand(2104 + (night?7919:0)); const rnd=(a,b)=>a+rnd01()*(b-a);
+    if(night){ S.sky('#070b16','#131c30','#333c55',6); S.moon(-2.4,.66); } else { S.sky('#3d7fc5','#6ea8dc','#bfd9ed',14); S.glint(); }
+    S.ground(night?'#111d16':'#788e57', night?'#1a2620':'#9dab80');
+    S.trees(kit.leaf, 90, 420, 560, 44, 78, 0); S.veil(night?.28:.34,.15); if(night){ S.glow('255,182,112',.34,.16); S.dots(90,.02,.01,.85); }
+    const L=[]; for(let s=0;s<4;s++){ let u=-175, i=0; while(u<175){ const w=rnd(80,130), d0=150+rnd(0,14), n=rnd(4,6.6)|0, st=[0,2,1,5][(i+++s)%4]; L.push(s===0?[u,d0,u+w,d0+60,n,st,.06]:s===1?[u,-d0-60,u+w,-d0,n,st,.06]:s===2?[d0,u,d0+60,u+w,n,st,.06]:[-d0-60,u,-d0,u+w,n,st,.06]); u+=w+rnd(16,64); } }
+    S.boxes(L); S.trees(kit.shrub, 70, 132, 142, 4, 7, .14);
+    S.ring(84,93, night?'#2c2e33':'#cfc6b2'); S.mottle(420,.055);
+    S.trees(kit.leaf, 26, 100, 134, 24, 42, .22); if(night) S.lamps(18,80,96,11,7);
+    S.trees(kit.shrub, 40, 70, 80, 2.5, 4.5, .14); S.trees(kit.leaf.slice(0,4), 13, 50, 72, 23, 36, .26);
+    return panoTex(S.c, key);
   },
 };
 
@@ -14721,13 +14584,15 @@ function buildEnvironment(){
   const night = three.night;
   const tex = panorama(three.preset||'seattle-city', night);
   const pm=new THREE.PMREMGenerator(three.renderer); pm.compileEquirectangularShader();
-  const rt=pm.fromEquirectangular(tex), old=three.envRT;
+  const rt=pm.fromEquirectangular(tex), old=three.envRT, was=three.panorama;
   three.envRT=rt; three.env=rt.texture;
   three.panorama=tex;
   if(three.envInRT){ try{ three.envInRT.dispose(); }catch(e){ console.warn(e); } three.envInRT=null; }   // 昼夜 / 上下文换了：室内那张也重来
   applyBackdrop();
   pm.dispose();
   if(old && old!==rt){ try{ old.dispose(); }catch(e){ console.warn(e); } }
+  /* 显存里只留正在用的那张全景（贴图 + three 转出来的背景立方体，共约 33MB）；画布只留现在这张和上一张（昼夜来回切不重画），别的放掉，再选时几十毫秒重画 */
+  if(was && was!==tex){ was.dispose(); for(const k in _skyCache) if(_skyCache[k]!==tex && _skyCache[k]!==was) delete _skyCache[k]; }
 }
 /* 白天室内的反弹光（五套实拍 × 同机位对照）。原来的填充光只有 ~1.3 的辐照度，天花 / 离机位远的墙全靠光源池里最近的 6 + 2 盏灯照亮：
    池子够不着的地方就发灰（把灯全关掉量，天花 180/255，实拍 200 上下）。加灯会加 program，所以缺的那一截用一个光照探针补：
@@ -14747,10 +14612,10 @@ function dayFill(on){
   put(0, k/0.886227); put(1, (U-D)/2/1.023328); put(6, q/0.743125); put(8, p/0.429043);
 }
 /* 室内的环境反射：一张中性的「房间」（亮天花、浅墙、两扇窗、木地板），给金属 / 石材 / 烤漆反射。以前室内也反射窗外全景：
-   冰箱、灶、洗碗机、拉手全是天蓝色。画布与窗外全景同尺寸 → PMREM 的规格一样 → 切视角不换 program。第一次进室内才做，昼夜切换时重做 */
+   冰箱、灶、洗碗机、拉手全是天蓝色。2048 宽与窗外全景的 3072 宽落在 PMREM 的同一档（立方体面 512）→ 规格一样 → 切视角不换 program。第一次进室内才做，昼夜切换时重做 */
 function envIndoor(){
   if(three.envInRT) return three.envInRT.texture;
-  const im=three.panorama.image, W=im.width, H=im.height, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const W=2048, H=1024, c=document.createElement('canvas'); c.width=W; c.height=H;
   const g=c.getContext('2d'), nt=three.night;
   const lin=(y0, y1, a, b)=>{ const q=g.createLinearGradient(0, y0*H, 0, y1*H); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle=q; g.fillRect(0, y0*H, W, (y1-y0)*H+1); };
   lin(0, .3, '#f4f3f0', '#dedbd5'); lin(.3, .62, '#c9c5be', '#aaa59d'); lin(.62, 1, '#7d746a', '#9a9086');
@@ -14957,6 +14822,7 @@ function applyBackdrop(){
   const fp = three.camMode==='fp';
   if(three.ao) three.ao.g.visible = fp && is3D();
   three.scene.environment = fp ? envIndoor() : three.env;   // 环境反射两种视角都保留（玻璃 / 石材 / 金属靠它）；室内反射的是屋里，不是窗外的蓝天
+  if(fp && three.panorama && three.panorama!==panorama(three.preset, three.night)) return buildEnvironment();   // 加了 / 删了楼层：城市那张换成贴地 / 楼上的（buildEnvironment 会再走回这里）
   if(fp && three.panorama){
     three.scene.background = three.panorama;
     /* S28-18 ①：室内不再开雾。雾的近界 130ft，室内几何根本进不了雾区（全景背景本来就不受雾影响）：开 / 不开雾 4 个方向逐像素比，
