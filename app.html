@@ -3744,6 +3744,7 @@ function undoKeyBlocked(el){
   const tag = el.tagName;
   if(tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if(tag !== 'INPUT') return false;
+  if(el._len) return el.lenText() !== el._len.shown;   // 长度框是文本框（认 19'6"），口径仍是提交式：正打到一半归浏览器撤打字，已经提交的归全局撤销
   const type = (el.getAttribute('type') || 'text').toLowerCase();
   return ['text','search','url','email','password','tel'].indexOf(type) >= 0;
 }
@@ -6765,6 +6766,7 @@ window.addEventListener('keydown', ev=>{
   /* E23：撤销/重做快捷键。口径见 undoKeyBlocked()：自由文本框里 Ctrl+Z 留给浏览器撤销打字，
      提交式控件（数字 / 颜色 / 滑块）里它必须是全局撤销（bug 猎 #45） */
   const typing = undoKeyBlocked(ev.target);
+  if(!typing && ev.target._len && !modalOpen() && (ev.metaKey||ev.ctrlKey) && /^[zy]$/i.test(ev.key)) ev.target.blur();   // 焦点还在框里时面板不改它的字：先放开，撤完框里就是撤回来的数
   if(!typing && (ev.metaKey||ev.ctrlKey) && ev.key.toLowerCase()==='z'){
     if(modalOpen()) return;   /* S28f-2 复核第 2 轮 QA r2-01：对话框开着（打印预览…）时不动文档 —— 预览里的纸不会跟着变、打出来的就是旧布局；与 Delete / ⌘D / R 同一道 modalOpen() 门 */
     ev.preventDefault(); if(ev.shiftKey) redoKey(); else undoKey(); return;   // S29-09：画线中先撤 / 放回一个点

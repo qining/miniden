@@ -2503,6 +2503,35 @@ export const FLOWS = [
       await t.click(await t.planPoint(top.mx, top.my));
       await t.waitFor(`wallEdit.sel && wallEdit.sel.id===${JSON.stringify(top.id)}`, 6000, '选中上墙');
       const want = Math.round(top.L * 1.25 * 30.48);
+      /* 长度框里回车提交之后，焦点还在框里就按 ⌘Z = 撤这次改动；打到一半没提交时 ⌘Z 归浏览器，不动文档 */
+      const lenNow = () =>
+        t.eval(
+          `(()=>{const g=entById(${JSON.stringify(top.id)}).geom;return {L:Math.hypot(g.x2-g.x1,g.y2-g.y1), box:document.querySelector('#wLen').value, undo:undoRing.length, focus:document.activeElement.id, sel:!!wallEdit.sel, shown:document.querySelector('#wLen').offsetParent!==null};})()`
+        );
+      const len0 = await lenNow();
+      const shorter = Math.round(top.L * 0.8 * 30.48);
+      await t.type('#wLen', String(shorter));
+      await t.key('z', 'KeyZ', 90, 4);
+      const half = await lenNow();
+      await t.type('#wLen', String(shorter));
+      await t.key('Enter', 'Enter', 13);
+      const done = await lenNow();
+      if (done.focus !== 'wLen') await t.eval(`document.querySelector('#wLen').focus()`);
+      await t.key('z', 'KeyZ', 90, 4);
+      const back = await lenNow();
+      t.assert(
+        'len-field-undo-key',
+        half.undo === len0.undo &&
+          Math.abs(half.L - top.L) < 1e-6 &&
+          Math.abs(done.L * 30.48 - shorter) < 0.6 &&
+          Math.abs(back.L - top.L) < 1e-6 &&
+          (!back.shown || Math.abs(+back.box - +len0.box) < 0.11), // 撤销会放开选中、框收起；还开着就不许留旧数
+        `打到一半按 ⌘Z 撤销环 ${len0.undo}→${half.undo} · 提交后 ${(done.L * 30.48).toFixed(1)}cm · 在框里按 ⌘Z 回到 ${(back.L * 30.48).toFixed(1)}cm（原 ${(top.L * 30.48).toFixed(1)}）· 框里「${back.box}」 选中=${back.sel} 看得见=${back.shown}`
+      );
+      if (!(await t.eval(`!!wallEdit.sel && wallEdit.sel.id===${JSON.stringify(top.id)}`))) {
+        await t.click(await t.planPoint(top.mx, top.my));
+        await t.waitFor(`wallEdit.sel && wallEdit.sel.id===${JSON.stringify(top.id)}`, 6000, '重新选中上墙');
+      }
       await t.type('#wLen', String(want));
       await t.click('#wMoreBtn');
       await t.waitFor(`getComputedStyle(document.querySelector('#wMoreMenu')).display!=='none'`, 5000, '「⋯」菜单打开');
