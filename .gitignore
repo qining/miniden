@@ -60,3 +60,6 @@ private/
 
 # UX 审阅 / 验收的截图与临时脚本（research/14）
 work/ux/shots/
+
+# 真实户型场景的出图与对照页（scripts/scenes.mjs 现生成；照片在 private/）
+work/scenes/

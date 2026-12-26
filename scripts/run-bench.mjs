@@ -25,7 +25,8 @@ const SWIFTSHADER_FLAG = '--enable-unsafe-swiftshader';
    1) 默认 profile 会把上一轮的 localStorage / IndexedDB 带进来（E10 后更多），本地跑与 CI 干净环境不同口径；
    2) 被 kill 掉的 Chrome 会在默认 profile 里留下 SingletonLock，后续 headless 跑就在 0% CPU 上挂死
       —— 症状与「alert() 阻塞」一模一样，极易误判成页面 bug。 */
-const PROFILE_DIR = join(root, 'work', 'bench-profile');
+/* 按进程号分开：几页可以同时各起一个 run-bench（以前共用一个目录，后起的会把先跑的 profile 删掉） */
+const PROFILE_DIR = join(root, 'work', 'bench-profile', String(process.pid));
 
 // 与 AGENTS §3 的表格一致（dist 的 t_walledit budget 120000；t_3d 170000 → 200000：S29d 复核第 3 轮实测用到 167–171s 虚拟时间，见 home-v2 §S29d 复核第 3 轮；
 // t_planbuild 260000 / 280000 → 320000 / 340000：S28f-1 加了第 72 节以后源文件页实测用到 257.6s、公开入口页 259.1s（第 72 节末尾的 INFO pb-virtual-time），贴着旧预算的边；
