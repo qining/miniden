@@ -15,78 +15,82 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 同一分支上新的推送取消旧的那次：旧的结果已经没用了
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 2026-12-26 拆成并行作业：以前所有门禁挤在一个 30 分钟的作业里，2026-11-28 起不是跑满被取消、就是 t_planbuild 在慢机器上计时假红，
+# 一个月没绿过 —— 等于没有 CI。每个作业各自装依赖、各自构建（构建只要几秒），一个红了不挡别的（fail-fast: false）。
 jobs:
-  generic:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
-
-      - name: chrome version
-        run: google-chrome --version
-
       - run: npm run typecheck
-
       # E6: 代码卫生门禁（ESLint = JS 工具面；Prettier = 全手写代码面，生成物/单文件应用已 ignore）
       - run: npm run lint
       - run: npm run format:check
-
       - run: npm run test:coverage # 覆盖率棘轮（vitest.config.mjs thresholds）：跌了就红
-
-      # 构建守卫：嵌入 schema/geo/plan 块 == src 最新编译；
-      # dist/app.html 无 private/ 引用 + 户型=generic-2br + layout:null
+      # 构建守卫：嵌入 schema/geo/plan 块 == src 最新编译；dist/app.html 无 private/ 引用 + 户型=generic-2br + layout:null
       - run: npm run build
-
-      # S10 目录体检：内置目录必须 0 error 0 warning（schema 与消费端逐字段对表），
-      # 示例包必须合法（协议的可运行样本坏了 CI 就红）
+      # S10 目录体检：内置目录必须 0 error 0 warning；示例包必须合法
       - name: S10 catalog health (built-in entries + example pack)
         run: |
           npm run catalog:check
           node scripts/catalog-check.mjs examples/packs/demo-side-tables.json
-
       # E13 包体预算（棘轮：上调是显式动作）
       - run: npm run size:check
 
-      # plan-independent bench：source / dist / 公开入口 三份同一套脚本
-      - run: node scripts/run-bench.mjs t_3d.html t_3d_dist.html t_3d_app.html
+  # plan-independent bench：source / dist / 公开入口 三份同一套脚本，一页一台机器
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [t_3d, t_3d_dist, t_3d_app, t_planbuild, t_planbuild_dist, t_planbuild_app, t_pt t_pt_dist t_pt_app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: google-chrome --version
+      - run: npm run build
+      - name: bench ${{ matrix.page }}
+        run: node scripts/run-bench.mjs $(printf '%s.html ' ${{ matrix.page }})
 
-      # E22 户型搭建 bench：2D 画/改墙·柱·门·洁具 + 导入后编辑 + 持久化往返
-      - run: node scripts/run-bench.mjs t_planbuild.html t_planbuild_dist.html t_planbuild_app.html
-
-      - run: node scripts/run-bench.mjs t_pt.html t_pt_dist.html t_pt_app.html
-
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       # E10 存储门禁：真实时间（无虚拟时间）验 IndexedDB 真的落盘 / 旧键没被搬走 / LS 镜像在
       - name: E10 storage probe (IndexedDB landing, real time)
         run: node scripts/storage-probe.mjs
-
       # E14/E17 快捷 SLO（ADR-0006 顶层指标）。CI 跑软件 GL → 口径是「回归门禁」（抓 5× 级劣化）；
       # 用户侧绝对值（启动 1.5s / 拖拽 16ms）由本地 `npm run slo:headful` 验。
       - name: E14 quick SLO suite (software-GL regression gate)
         run: npm run slo:ci
-
       # 渲染确定性（双截 md5 一致）+ 8 个 UI 态可渲
       - name: ui-gate determinism (CI-built generic baseline)
         run: |
           node scripts/ui-gate.mjs --update
           node scripts/ui-gate.mjs
-
-      # E21 真实输入 E2E：CDP 驱动真 Chrome（真实鼠标/键盘/confirm 弹窗/文件选择/下载/刷新）。
-      # 跑两个公开侧入口：dist/app.html（构建产物）+ app.html（入库的源文件，外链 lib/）——
-      # 这就是 E18「一个事实来源」的同步门禁：只修源不重捆、或只重捆不修源，这里就红。
-      # 流程断言全部 plan-independent：坐标从运行时派生，每个 flow 前清存档（localStorage + IndexedDB）。
-      - name: E21 E2E flows (real input · real dialogs · real files · 2 entries)
-        # E26 加了「首次引导」与「多户型」两条流程（14 → 16）。每条流程都要清存档 + 真实刷新，
-        # 页面还要等目录缩略图渲完。12 分钟是 14 条时的余量，16 条按同口径抬到 20。
-        timeout-minutes: 20
-        run: npm run e2e:ci
-
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -94,9 +98,30 @@ jobs:
           path: private/golden/
           if-no-files-found: ignore
 
+  # E21 真实输入 E2E：CDP 驱动真 Chrome（真实鼠标 / 键盘 / 文件选择 / 下载 / 刷新），两个公开侧入口 dist/app.html + app.html
+  # （E18「一个事实来源」的同步门禁）。功能向 + 住户场景一起分 8 份。
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: E21 E2E shard ${{ matrix.shard }}/8
+        run: node scripts/e2e.mjs --ci --shard=${{ matrix.shard }}/8
+        env:
+          CHROME_BIN: google-chrome
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: ci-e2e-report
+          name: ci-e2e-report-${{ matrix.shard }}
           path: work/e2e/
           if-no-files-found: ignore

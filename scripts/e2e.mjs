@@ -16,6 +16,7 @@
  *   node scripts/e2e.mjs --entry=src-app    只跑入库的源文件 app.html（外链 lib/，generic 户型）
  *   node scripts/e2e.mjs --ci               headless=new + swiftshader + fast + 入口 dist/app.html + app.html
  *   node scripts/e2e.mjs --scenes           只跑住户场景（scripts/scene-flows.mjs：五套真实户型）；--profile=a 换一个 profile 目录、配 --port 可以几条同时跑
+ *   node scripts/e2e.mjs --ci --shard=2/8   只跑第 2 份（共 8 份）
  * 产物（全部 gitignore）：work/e2e/report.html（逐步截图 + 断言，人可审）、log.json、shots/
  */
 import { PNG } from 'pngjs';
@@ -794,7 +795,12 @@ async function runEntry(entry) {
   // ciSkip：演示类长流程（含光追这类真 GPU 步骤）在 CI 上跑只会变慢，不会多抓住什么——
   // 同一条路径的断言密度已经在 bench 里了。本地 / 手动跑照跑。
   const pool = CI ? FLOWS.filter((f) => !f.ciSkip) : FLOWS;
-  const flows = ONLY ? FLOWS.filter((f) => ONLY.split(',').includes(f.name)) : pool;
+  // --shard=2/8：只跑第 2 份（按次序取模分，长短流程自然打散）。CI 用它把两个入口的全套拆到几台机器上
+  const [shI, shN] = val('--shard', '1/1').split('/').map(Number);
+  if (!(shN >= 1 && shI >= 1 && shI <= shN)) throw new Error('--shard 要写成 i/n，例如 2/8');
+  const flows = ONLY
+    ? FLOWS.filter((f) => ONLY.split(',').includes(f.name))
+    : pool.filter((_, i) => i % shN === shI - 1);
   if (!flows.length) {
     console.error('没有匹配的 flow（可选：' + FLOWS.map((f) => f.name).join(', ') + '）');
     ws.close();
