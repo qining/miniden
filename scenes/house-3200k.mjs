@@ -874,6 +874,7 @@ lights(u, [
   [320, 2640],
 ]);
 
+g.doc.env.preset = 'suburban'; // 窗外是郊区，不是市中心高楼
 const floors = [
   { id: 'lv1', name: '一层', elev: 0, p: g },
   { id: 'lv2', name: '二层', elev: 12, slab: 2, p: u },
