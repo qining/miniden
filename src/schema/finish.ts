@@ -845,6 +845,10 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
       delete o.st; // S28-11：认不出的状态 = 要买（缺省），这件照收
       fix.n++;
     }
+    if (o.flip !== undefined && o.flip !== true) {
+      delete o.flip; // 左右翻转只有 true 一种写法；没翻 = 不写
+      fix.n++;
+    }
     list.push(o);
   }
   let next = Math.max(0, ...used) + 1;
@@ -943,6 +947,8 @@ export function validateItems(raw: unknown, base = 'items'): FinishIssue[] {
       out.push({ path: p + '.lv', message: '楼层认不出' });
     if (it.st !== undefined && !itemStatusOk(it.st))
       out.push({ path: p + '.st', message: '状态只认 own（已有）/ maybe（候选）；不写 = 要买' });
+    if (it.flip !== undefined && it.flip !== true)
+      out.push({ path: p + '.flip', message: '左右翻转只认 true；不写 = 没翻' });
   });
   return out;
 }
@@ -1029,6 +1035,7 @@ export function furnitureSchema(): Record<string, unknown> {
             color: S_HEX,
             lv: { type: 'string', maxLength: 64 },
             st: { enum: ITEM_STATUS.slice() },
+            flip: { const: true },
           },
         },
       },

@@ -12436,6 +12436,151 @@ async function run3DTest() {
       T('scene-steel-reflects-neutral', false, 'EXC ' + e.message);
     }
 
+    /* ===== 左右镜像（item.flip）：镜像烘在几何里 —— 没有负缩放、面朝外、贴图不反 ===== */
+    try {
+      const stat = (it) => {
+        const sp = itemSpec(it),
+          g = furn3D(it, sp);
+        g.position.set(0, 0, 0);
+        g.rotation.set(0, 0, 0);
+        g.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(g, true);
+        let neg = 0,
+          inward = 0,
+          uvNeg = 0,
+          uvPos = 0,
+          tri = 0,
+          cx = 0;
+        const v = [0, 1, 2].map(() => new THREE.Vector3()),
+          n = new THREE.Vector3(),
+          e1 = new THREE.Vector3(),
+          e2 = new THREE.Vector3();
+        g.traverse((o) => {
+          if (!o.isMesh) return;
+          if (o.matrixWorld.determinant() < 0) neg++;
+          const G = o.geometry,
+            P = G.attributes.position,
+            N = G.attributes.normal,
+            U = G.attributes.uv,
+            c = G.index ? G.index.count : P.count;
+          for (let i = 0; i + 2 < c; i += 3) {
+            const k = [0, 1, 2].map((j) => (G.index ? G.index.getX(i + j) : i + j));
+            k.forEach((q, j) => v[j].fromBufferAttribute(P, q));
+            e1.subVectors(v[1], v[0]);
+            e2.subVectors(v[2], v[0]);
+            e1.cross(e2);
+            tri++;
+            if (N) {
+              n.fromBufferAttribute(N, k[0]);
+              if (n.dot(e1) < -1e-9) inward++;
+            }
+            if (U) {
+              const d =
+                (U.getX(k[1]) - U.getX(k[0])) * (U.getY(k[2]) - U.getY(k[0])) -
+                (U.getX(k[2]) - U.getX(k[0])) * (U.getY(k[1]) - U.getY(k[0]));
+              if (d > 1e-7) uvPos++;
+              else if (d < -1e-7) uvNeg++;
+            }
+            cx += v[0].applyMatrix4(o.matrixWorld).x;
+          }
+        });
+        disposeOwned(g);
+        return { bb, neg, inward, uvNeg, uvPos, tri, cx: cx / Math.max(1, tri) };
+      };
+      const all = catalogAll().filter((c) => c.w > 0),
+        must = ['kivik-l', 'vimle-l', 'ekholma-l', 'friheten', 'wardrobe-100', 'fridge-28', 'storklinta_ns'],
+        list = all.filter(
+          (c, i) => i % 6 === 0 || must.includes(c.id) || /^art|幅/.test(c.model || '') || c.kind === 'mirror'
+        );
+      const bad = [];
+      let moved = 0;
+      for (const c of list) {
+        const a = stat({ uid: -91, ref: c.id, x: 0, y: 0, rot: 0 }),
+          b = stat({ uid: -91, ref: c.id, x: 0, y: 0, rot: 0, flip: true });
+        const near = (p, q, tol) => Math.abs(p - q) < tol;
+        if (Math.abs(a.cx) > 0.02) moved++;
+        /* 贴图方向：镜像会把 uv 的手性整个反过来，u 再反一次就回来 —— 正反三角形数与原件一致才算不反字 */
+        if (
+          b.neg !== a.neg ||
+          b.tri !== a.tri ||
+          b.inward !== a.inward ||
+          b.uvPos !== a.uvPos ||
+          b.uvNeg !== a.uvNeg ||
+          !near(b.bb.min.x, -a.bb.max.x, 1e-3) ||
+          !near(b.bb.max.x, -a.bb.min.x, 1e-3) ||
+          !near(b.bb.max.y, a.bb.max.y, 1e-3) ||
+          !near(b.bb.min.z, a.bb.min.z, 1e-3) ||
+          !near(b.cx, -a.cx, 1e-3)
+        )
+          bad.push(
+            c.id +
+              ' 负 ' +
+              b.neg +
+              ' 朝里 ' +
+              a.inward +
+              '→' +
+              b.inward +
+              ' uv ' +
+              a.uvPos +
+              '/' +
+              a.uvNeg +
+              '→' +
+              b.uvPos +
+              '/' +
+              b.uvNeg
+          );
+      }
+      T(
+        's30p-flip-mesh-baked',
+        !bad.length && list.length > 40 && moved > 8,
+        list.length + ' 件（左右不对称的 ' + moved + ' 件）· 不对的 ' + bad.length + '：' + bad.slice(0, 4).join('；')
+      );
+      /* 光追收集到的三角形：镜像件的贵妃位真的在另一边（世界坐标） */
+      const keepIt = state.items;
+      const side = (flip) => {
+        const p = floorPts(),
+          x = p.reduce((s, q) => s + q[0], 0) / p.length,
+          y = p.reduce((s, q) => s + q[1], 0) / p.length;
+        state.items = [];
+        sync3D();
+        const n0 = ptCollect().P.length / 12;
+        state.items = [Object.assign({ uid: 991, ref: 'kivik-l', x, y, rot: 0 }, flip ? { flip: true } : {})];
+        sync3D();
+        const n1 = ptCollect().P.length / 12,
+          g = three.furnMap.get(991).g;
+        g.updateMatrixWorld(true);
+        const rc = new THREE.Raycaster(),
+          top = (dx) => {
+            rc.set(new THREE.Vector3(x + dx, 20, y + 2.6), new THREE.Vector3(0, -1, 0));
+            const h = rc.intersectObject(g, true)[0];
+            return h ? +h.point.y.toFixed(2) : 0;
+          };
+        return { n: n1 - n0, l: top(-3.2), r: top(3.2) };
+      };
+      const s0 = side(false),
+        s1 = side(true);
+      state.items = keepIt;
+      sync3D();
+      T(
+        's30p-flip-scene',
+        s0.n > 100 && s0.n === s1.n && s0.r > 1 && s0.l === 0 && s1.l > 1 && s1.r === 0,
+        '光追三角形 ' +
+          s0.n +
+          ' / ' +
+          s1.n +
+          ' · 贵妃位高 原 左 ' +
+          s0.l +
+          ' 右 ' +
+          s0.r +
+          ' → 镜像 左 ' +
+          s1.l +
+          ' 右 ' +
+          s1.r
+      );
+    } catch (e) {
+      T('s30p-flip-mesh-baked', false, 'EXC ' + e.message);
+    }
+
     T('t3d-bench-done', true, __E3.length + ' tests', 'done');
   } catch (e) {
     log.push('EXC ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);

@@ -101,6 +101,25 @@ describe('三处一致：家具的状态 st', () => {
   });
 });
 
+describe('三处一致：左右翻转 flip', () => {
+  it.each([[true], [false], [1], ['true'], [null], [{}]])('flip = %j', (v) => {
+    const it0 = { ...baseItem(), flip: v };
+    const r = sanitizeItems([it0]);
+    const kept = r.list[0].flip === v;
+    expect([kept, validateItems([it0]).length === 0, schemaOk(ITEM_S, it0)]).toEqual([
+      v === true,
+      v === true,
+      v === true,
+    ]);
+    expect(r.fixed).toBe(v === true ? 0 : 1);
+    expect('flip' in r.list[0]).toBe(v === true);
+  });
+  it('没写 = 没翻：旧件洗过之后一个键都不多', () => {
+    expect(sanitizeItems([baseItem()]).list[0]).toEqual(baseItem());
+    expect(ITEM_S.required).not.toContain('flip');
+  });
+});
+
 describe('三处一致：自定义件的宽 / 深 / 高与「长得像」', () => {
   const cmVals = [
     CUSTOM_MIN_CM,

@@ -37442,6 +37442,124 @@ async function runPBTest() {
         T('s30p-align-six', false, 'EXC ' + e.message);
       }
       back();
+      /* 2 左右镜像：字段、撤销、2D 图例、碰撞占地、复制粘贴、存档往返、整组照镜子 */
+      try {
+        const LS = 'kivik-l';
+        state.items = [{ uid: 9201, ref: LS, x: 10, y: 10, rot: 0 }];
+        selOnly(9201);
+        drawFurniture();
+        const xs = () => {
+          const g = document.querySelector('#furn .furn[data-uid="9201"]'),
+            p = g.querySelector('polygon'),
+            m = p.getCTM().inverse().multiply(g.parentNode.getCTM()).inverse(),
+            q = [...p.points].map((c) => c.matrixTransform(g.parentNode.getCTM().inverse().multiply(p.getCTM())));
+          void m;
+          const low = q.filter((c) => c.y > 10 * S + 10).map((c) => c.x);
+          return low.reduce((s, v) => s + v, 0) / low.length / S - 10;
+        };
+        const a0 = xs(),
+          j0 = JSON.stringify(state.items),
+          n0 = undoRing.length;
+        document.querySelector('#pFlip').click();
+        const a1 = xs(),
+          j1 = state.items[0].flip,
+          on = document.querySelector('#pFlip').classList.contains('on'),
+          steps = undoRing.length - n0;
+        const lbl = document.querySelector('#furn .furn[data-uid="9201"] > text.fl'),
+          sx = lbl && lbl.getCTM().a;
+        undoStep();
+        const undone = JSON.stringify(state.items) === j0;
+        redoStep();
+        T(
+          's30p-flip-2d',
+          a0 > 1 && a1 < -1 && Math.abs(a0 + a1) < 0.01 && j1 === true && on && steps === 1 && undone && sx > 0,
+          '贵妃位中心 x ' +
+            a0.toFixed(2) +
+            ' → ' +
+            a1.toFixed(2) +
+            ' · 件名不反 ' +
+            (sx > 0) +
+            ' · 步 ' +
+            steps +
+            ' · 撤得回 ' +
+            undone
+        );
+        /* 占地也翻：空着的角摆得下茶几，贵妃位那一侧撞 */
+        const sofa = state.items[0],
+          sp = itemSpec(sofa),
+          cube = { w: 40, d: 40 },
+          hit = (dx, f) => obbOverlap({ ...sofa, flip: f }, sp, { x: 10 + dx, y: 13, rot: 0 }, cube);
+        T(
+          's30p-flip-footprint',
+          hit(3, undefined) && !hit(-3, undefined) && hit(-3, true) && !hit(3, true),
+          [hit(3), hit(-3), hit(-3, true), hit(3, true)].join()
+        );
+        /* 复制 / 粘贴 / 存档洗一遍 / JSON 往返都带着；⌘D 同样 */
+        selOnly(9201);
+        clipCopy(selItems());
+        clipPaste();
+        const pasted = state.items[state.items.length - 1].flip;
+        selOnly(9201);
+        groupDuplicate(selItems());
+        const dup = state.items[state.items.length - 1].flip,
+          rt = SCHEMA.Finish.sanitizeItems(JSON.parse(JSON.stringify(state.items))),
+          bad = SCHEMA.Finish.sanitizeItems([{ uid: 1, ref: LS, x: 0, y: 0, rot: 0, flip: 'yes' }]);
+        T(
+          's30p-flip-carried',
+          pasted === true &&
+            dup === true &&
+            rt.fixed === 0 &&
+            rt.list.every((i) => i.flip === true) &&
+            !('flip' in bad.list[0]),
+          '粘贴 ' +
+            pasted +
+            ' · 复制 ' +
+            dup +
+            ' · 往返 ' +
+            rt.list.map((i) => i.flip) +
+            ' · 坏值洗掉 ' +
+            !('flip' in bad.list[0])
+        );
+        /* 整组：外框不动、左右对调、朝向取反、各自换手；再按一次回到原样 */
+        state.items = [
+          { uid: 9201, ref: LS, x: 8, y: 8, rot: 0 },
+          { uid: 9202, ref: 'storklinta_ns', x: 16, y: 7, rot: 90 },
+          { uid: 9203, ref: 'storklinta_ns', x: 18, y: 12, rot: 30, flip: true },
+        ];
+        selSetMany([9201, 9202, 9203], 9201);
+        drawFurniture();
+        const box = () => {
+          const q = state.items.map(itemBox);
+          return [Math.min(...q.map((c) => c.x0)), Math.max(...q.map((c) => c.x1))];
+        };
+        const g0 = JSON.stringify(state.items),
+          b0 = box();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', bubbles: true }));
+        const b1 = box(),
+          it = state.items;
+        const mid = b0[0] + b0[1],
+          ok =
+            Math.abs(it[0].x - (mid - 8)) < 1e-3 &&
+            Math.abs(it[1].x - (mid - 16)) < 1e-3 &&
+            it[1].rot === 270 &&
+            it[2].rot === 330 &&
+            it[0].flip === true &&
+            !('flip' in it[2]) &&
+            it[0].y === 8;
+        document.querySelector('#pgFlip').click();
+        const g2 = state.items.map((i) => [i.x.toFixed(2), i.rot, !!i.flip]).join('|'),
+          gw = JSON.parse(g0)
+            .map((i) => [i.x.toFixed(2), i.rot, !!i.flip])
+            .join('|');
+        T(
+          's30p-flip-group',
+          ok && Math.abs(b0[0] - b1[0]) < 2e-3 && Math.abs(b0[1] - b1[1]) < 2e-3 && g2 === gw,
+          '外框 ' + b0.map((v) => v.toFixed(2)) + ' → ' + b1.map((v) => v.toFixed(2)) + ' · 两次回到原样 ' + (g2 === gw)
+        );
+      } catch (e) {
+        T('s30p-flip-2d', false, 'EXC ' + e.message);
+      }
+      back();
       /* s30p-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
