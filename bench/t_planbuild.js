@@ -37312,6 +37312,40 @@ async function runPBTest() {
       geoChanged();
       await tick();
     }
+    /* ===== 专业用户要的功能（s30p） ===== */
+    {
+      const keepP = JSON.stringify(DOC),
+        keepI = JSON.stringify(state.items),
+        lay0 = [selected, [...selGroup]];
+      const back = () => {
+        DOC = JSON.parse(keepP);
+        state.items = JSON.parse(keepI);
+        selOnly(null);
+      };
+      try {
+        /* 0a 出图页：房间名压着家具才垫白底，没压着的页面里一块都没有 */
+        setWallEdit(false);
+        const L = effRooms().find((r) => r.pos && r.label) || LABELS[0],
+          at = L.pos || L.p;
+        state.items = [];
+        const s0 = sheetSvgFor(DOC.level).svg.querySelectorAll('.lblPlate').length;
+        state.items = [{ uid: 9001, ref: 'kivik-3', x: at[0], y: at[1], rot: 0 }];
+        if (!itemSpec(state.items[0])) state.items[0].ref = catalogAll().find((c) => c.kind === 'sofa').id;
+        const sh = sheetSvgFor(DOC.level).svg,
+          pl = [...sh.querySelectorAll('.lblPlate')];
+        const nextIsLabel = pl.every((p) => p.nextElementSibling && p.nextElementSibling.classList.contains('roomlabel'));
+        T(
+          's30p-sheet-label-plate',
+          pl.length === s0 + 1 && nextIsLabel && +pl[0].getAttribute('width') > 0,
+          '没家具 ' + s0 + ' 块 → 沙发压着「' + (L.label || L.t) + '」 ' + pl.length + ' 块'
+        );
+      } catch (e) {
+        T('s30p-sheet-label-plate', false, 'EXC ' + e.message);
+      }
+      back();
+      sheetRestore(lay0[0], new Set(lay0[1]));
+      /* s30p-more */
+    }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */

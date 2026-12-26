@@ -33621,15 +33621,24 @@ function sheetClean(root, hasFloor, k){
   if(k>0){
     const fsR=12.5/k, fsD=10/k, fsF=SHEET_FS_FL/k, num=(s, re)=>{ const m=(s||'').match(re); return m ? +m[1] : 0; };
     const rot=(w, h, a)=>{ const c=Math.abs(Math.cos(a*Math.PI/180)), sn=Math.abs(Math.sin(a*Math.PI/180)); return [w*c+h*sn, w*sn+h*c]; };
+    /* 房间名压着家具 / 洁具时垫一块半透明的白底：深色床上「20' × 28' · 585 sq ft」那行只靠 2 px 白边读不清。没压着的不垫，那些页与以前逐字节相同 */
+    const dark=state.items.filter(onCurLevel).filter(i=>{ const sp=itemSpec(i); return sp && sp.kind!=='rug' && !isLight(sp); }).map(i=>obbCorners(i, itemSpec(i)))
+      .concat(effFixtures().map(fxCorners)).filter(P=>P && P.length>2).map(P=>P.map(q=>[q[0]*S, q[1]*S]));
     const rl=[...root.querySelectorAll('text.roomlabel')].map(t=>{
       const x=+t.getAttribute('x')||0, y=+t.getAttribute('y')||0, ts=[...t.querySelectorAll('tspan')], nm=ts[0] ? ts[0].textContent : t.textContent, dm=ts.find(e=>e.classList.contains('dim'));
       const w=Math.max(textEm(nm)*fsR, dm ? textEm(dm.textContent)*fsD : 0), top=y-0.85*fsR, bot=dm ? y+1.5*fsD : y+0.25*fsR;
       const [bw, bh]=rot(w, bot-top, num(t.getAttribute('transform'), /rotate\(\s*(-?[\d.]+)/)), cy=(top+bot)/2;
-      return {x0:x-bw/2, x1:x+bw/2, y0:cy-bh/2, y1:cy+bh/2}; });
+      const plate=dark.some(P=>Math.abs(GEO_PTS.convexClipArea(P, [[x-bw/2,cy-bh/2],[x+bw/2,cy-bh/2],[x+bw/2,cy+bh/2],[x-bw/2,cy+bh/2]]))*k*k > 1);
+      if(plate){
+        const m=3/k, wp=w*0.92, at={x:x-wp/2-m, y:top-m/2, width:wp+2*m, height:bot-top+m, rx:2.5/k, fill:'#ffffff', 'fill-opacity':0.88, class:'lblPlate'}, e=document.createElementNS(NS,'rect');
+        for(const q in at) e.setAttribute(q, typeof at[q]==='number' ? at[q].toFixed(2) : at[q]);
+        if(t.getAttribute('transform')) e.setAttribute('transform', t.getAttribute('transform'));
+        t.parentNode.insertBefore(e, t); }
+      return {x0:x-bw/2, x1:x+bw/2, y0:cy-bh/2, y1:cy+bh/2, k:plate ? 12 : 1}; });   /* k：白底不透，家具名让得更彻底（压着 2% 就挪） */
     /* 复核第 4 轮 QA r4-02 / R4ADV-04：以前「任何相交就删」—— 床摆在卧室正中时纸上没有名字（清单页却列着它），估算字框擦边 1–2 纸面像素的也整个删掉（个人户型 12 个删了 4 个）。
        现在：相交面积 ≥ 名字框的 1/4 才算压着；压着的先在件框内沿件的 y 轴挪（先往下、再往上，半行一档，取最近的不压着的位置；超出件框不试），挪不开才让位。
        仍按估算字框算（不实测 getBBox：放大 / 缩小后导出要逐字节相同，78.9） */
-    const ovl=(b)=>{ let a=0; for(const r of rl){ const w=Math.min(b.x1, r.x1)-Math.max(b.x0, r.x0), h=Math.min(b.y1, r.y1)-Math.max(b.y0, r.y0); if(w>0 && h>0) a+=w*h; } return a; };
+    const ovl=(b)=>{ let a=0; for(const r of rl){ const w=Math.min(b.x1, r.x1)-Math.max(b.x0, r.x0), h=Math.min(b.y1, r.y1)-Math.max(b.y0, r.y0); if(w>0 && h>0) a+=w*h*r.k; } return a; };
     for(const t of root.querySelectorAll('.furn text.fl')){
       const tr=t.parentNode.getAttribute('transform')||'', cx=num(tr, /translate\(\s*(-?[\d.e+-]+)/), cy=num(tr, /translate\(\s*-?[\d.e+-]+[ ,]+(-?[\d.e+-]+)/);
       const ang=num(tr, /rotate\(\s*(-?[\d.e+-]+)/), lineH=fsF*1.15;
