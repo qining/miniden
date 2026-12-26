@@ -7264,6 +7264,58 @@ export const FLOWS = [
         `打「${b0.typed}」回车 → 一段 ${seg[0].toFixed(2)} cm（水平）· 真按 3：视图 ${b1.view}、数字「${b1.typed}」· Esc 后数字「${b2.typed}」链 ${b2.n} 点 · 收口后墙长 ${last.toFixed(2)} cm`
       );
       await t.shot('s28g-typed-length');
+
+      await t.step(
+        '复核第 2 轮：真打 3 0 0 后真双击收尾 = 只加一段 300cm；右墙长真打 430 回车 → 真 ⌘Z → 再真打 430 回车，两次面积一样'
+      );
+      await t.click(await t.planPoint(X + 19, Y + 1));
+      const dp = await t.planPoint(X + 19, Y + 7);
+      await t.mouse('mouseMoved', dp.x, dp.y);
+      for (const [k, c, v] of [
+        ['3', 'Digit3', 51],
+        ['0', 'Digit0', 48],
+        ['0', 'Digit0', 48],
+      ])
+        await t.key(k, c, v);
+      const n0 = (await t.eval(st)).w;
+      for (const cc of [1, 2]) {
+        await t.mouse('mousePressed', dp.x, dp.y, { button: 'left', buttons: 1, clickCount: cc });
+        await t.mouse('mouseReleased', dp.x, dp.y, { button: 'left', buttons: 0, clickCount: cc });
+      }
+      await t.waitFor(`wallEdit.drawPts.length===0`, 5000, '双击收口');
+      const dbl = await t.eval(
+        `(()=>{const ws=effWalls().filter(s=>s._src==='u'), s=ws[ws.length-1]; return [ws.length, Math.hypot(s.x2-s.x1, s.y2-s.y1)*30.48];})()`
+      );
+      await t.click('#wtoolSeg button[data-t="select"]');
+      // 屋外这两段先真 ⌘Z 撤掉：改长会停在不相连的墙前面
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`effWalls().filter(s=>s._src==='u').length===5`, 5000, '撤掉屋外两段');
+      const setLen = async () => {
+        await t.click(await t.planPoint(X + 16, Y + 3));
+        await t.eval(`(()=>{wallEdit.lenFix=0; fillLenCtl();})()`);
+        await t.type('#wLen', '430');
+        await t.key('Enter', 'Enter', 13);
+        await t.waitFor(`Math.abs(selSegLen()*30.48-430)<1`, 5000, '右墙改成 430');
+        return t.eval(
+          `({a:effRooms().map(r=>+(roomArea(r)*0.092903).toFixed(2)), g:roomRegionsAll().map(q=>q.area*0.092903)})`
+        );
+      };
+      const e1 = await setLen();
+      await t.eval(`document.activeElement && document.activeElement.blur()`);
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.waitFor(`effWalls().every(s=>Math.max(s.y1,s.y2)<${Y + 12.05})`, 5000, '撤销');
+      const e2 = await setLen();
+      t.assert(
+        's28g-typed-dblclick-and-redo-edit',
+        dbl[0] === n0 + 1 &&
+          Math.abs(dbl[1] - 300) < 0.5 &&
+          e1.a.length === 2 &&
+          JSON.stringify(e1.a) === JSON.stringify(e2.a) &&
+          e2.a.every((a) => e2.g.some((g) => Math.abs(g - a) < 0.05)) &&
+          e2.a[0] > each + 0.5,
+        `双击：墙 +${dbl[0] - n0} 段 ${dbl[1].toFixed(1)} cm · 改 430：${e1.a.join(' / ')} m² → ⌘Z 再改一次：${e2.a.join(' / ')} m²`
+      );
     },
   },
   {
@@ -7378,6 +7430,16 @@ export const FLOWS = [
       await t.key('ArrowRight', 'ArrowRight', 39);
       await t.key('Escape', 'Escape', 27);
       const mv1 = await t.eval(`({on:wallEdit.on, area:wallEdit.area, mv:!!imgMove})`);
+      // 带 nativeVirtualKeyCode 的 → / Esc 会把页面变成 hidden（AGENTS §11），鼠标事件要压 5 秒才到、菜单可能先收了 → 先切回前台再点
+      await t.cdp('Page.bringToFront');
+      await t.waitFor(`document.visibilityState==='visible'`, 5000, '页面回到前台');
+      await t.eval(
+        `new Promise(r=>{ const T=setTimeout(r,1500); requestAnimationFrame(()=>requestAnimationFrame(()=>{ clearTimeout(T); r(); })); })`
+      );
+      if (await t.eval(`openMenuId==='btnUnderlayMenu'`)) {
+        await t.click('#btnUnderlayMenu'); // 真点一下收起；下面的点击会重新打开它
+        await t.waitFor(`openMenuId!=='btnUnderlayMenu'`, 8000, '底图菜单收起');
+      }
       await t.click('#btnImgMove');
       await t.waitFor(`!!imgMove`, 5000, '再进「移动底图」');
       await t.click('#wtoolSeg button[data-t="wall"]');
