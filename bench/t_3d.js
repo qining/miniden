@@ -3171,6 +3171,99 @@ async function run3DTest() {
         three.lightsOn = false;
         applyLightMode();
 
+        /* 1c · 窗台板、有明暗的褶、画背后的软影（几何按户型现算） */
+        three.night = false;
+        three.lightsOn = false;
+        applyLightMode();
+        {
+          const g = effWalls().find((q) => {
+              if (q.t !== 'g') return false;
+              const d = entById(q._id);
+              return (
+                !(d && d.fullHeight) &&
+                (d && d.sill != null ? d.sill : 2.2) > 0.6 &&
+                Math.hypot(q.x2 - q.x1, q.y2 - q.y1) > 1
+              );
+            }),
+            gd = entById(g._id),
+            gf = segFrame(g),
+            gk = curtainSide(gd || {}, g),
+            off = winWallTh(g) / 2 + 0.07,
+            sy = gd && gd.sill != null ? gd.sill : 2.2,
+            gx = (g.x1 + g.x2) / 2 + gf.nx * gk * off,
+            gz = (g.y1 + g.y2) / 2 + gf.ny * gk * off;
+          three.scene.updateMatrixWorld(true);
+          const top = down(three.staticGroup, gx, gz, E0 + sy + 1) - E0;
+          T(
+            'b4-window-sill',
+            Math.abs(top - sy) < 0.05,
+            '窗台高 ' + sy.toFixed(2) + ' ft，墙面外 2 cm 处往下第一眼碰到 ' + top.toFixed(2)
+          );
+          const pc = curtainMat('pleat', '#c9b79c').map.image,
+            pd = pc.getContext('2d').getImageData(0, 0, pc.width, pc.height).data,
+            cols = [];
+          for (let x = 0; x < pc.width; x += 4) {
+            let v = 0;
+            for (let y = 0; y < pc.height; y += 4) v += pd[(y * pc.width + x) * 4 + 1];
+            cols.push(v);
+          }
+          T(
+            'b4-curtain-pleats-shaded',
+            Math.max(...cols) / Math.min(...cols) > 1.3,
+            '褶峰 ÷ 褶谷的亮度 ' + (Math.max(...cols) / Math.min(...cols)).toFixed(2)
+          );
+          /* 从站位朝四个方向找一块平整的墙（左右 2.6 ft、高 1–7 ft 都是同一个面），画挂上去，量画下沿 6 cm 与 60 cm 处的墙 */
+          let hit = null;
+          for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            const ray = (u, y) => {
+              const h = new THREE.Raycaster(V(ctr[0] - dz * u, E0 + y, ctr[1] + dx * u), V(dx, 0, dz)).intersectObject(
+                three.staticGroup,
+                true
+              )[0];
+              return h ? h.distance : 1e9;
+            };
+            const ds = [-2.6, 0, 2.6].flatMap((u) => [1, 3, 5, 7].map((y) => ray(u, y)));
+            if (Math.max(...ds) - Math.min(...ds) < 0.05 && ds[0] > 2.5 && ds[0] < 60) {
+              hit = { dx, dz, d: ds[0] };
+              break;
+            }
+          }
+          const mx = ctr[0] + hit.dx * hit.d,
+            mz = ctr[1] + hit.dz * hit.d,
+            nx = -hit.dx,
+            nz = -hit.dz,
+            ip = itemSpec({ ref: 'art-wide-a' }),
+            o = cm2ft(ip.d) / 2,
+            it = {
+              uid: 9002,
+              ref: 'art-wide-a',
+              z: cm2ft(95),
+              x: mx + nx * o,
+              y: mz + nz * o,
+              rot: (Math.atan2(-nx, nz) * 180) / Math.PI,
+            };
+          state.items = [it];
+          sync3D();
+          three.aoDirty = 3;
+          const y0 = E0 + itemZ(it),
+            wall = (dy) => lum(look(V(mx + nx * 2, y0 - dy, mz + nz * 2), V(mx, y0 - dy, mz)));
+          const nearL = wall(0.2),
+            farL = wall(2);
+          state.items = [];
+          sync3D();
+          three.aoDirty = 3;
+          T(
+            'b4-wall-art-soft-shadow',
+            nearL < farL * 0.96 && nearL > farL * 0.6,
+            '画下沿 6 cm 的墙 ' + nearL.toFixed(0) + ' · 60 cm 处 ' + farL.toFixed(0)
+          );
+        }
+
         /* 3 · 金属：室内反射屋里（中性），俯瞰仍是窗外全景 */
         const steel = new THREE.Mesh(
           new THREE.BoxGeometry(1.5, 1.5, 0.02),

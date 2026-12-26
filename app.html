@@ -12227,7 +12227,7 @@ const PANORAMA_GEN={
     S.ring(108,124, night?'#1a1d22':'#9b9a94'); S.mottle(420,.055);
     for(let i=0;i<13;i++){ const az=(i+rnd(.1,.9))/13*Math.PI*2-Math.PI, d=rnd(135,185); S.put(kit.house[(i*3+(rnd01()*2|0))%4], az, d, 27+rnd(0,6), rnd01()<.5, .25); }
     S.trees(kit.leaf.concat(kit.pine), 30, 150, 205, 30, 54, .2); S.trees(kit.shrub, 46, 126, 140, 4, 8, .12);
-    S.trees(kit.leaf.slice(0,4).concat(kit.leaf.slice(0,3),kit.leaf[4],kit.pine[1]), 15, 62, 108, 26, 42, .26); S.trees(kit.shrub, 30, 50, 66, 3.5, 7, .16);
+    S.trees(kit.leaf.slice(0,4).concat(kit.leaf.slice(0,3),kit.leaf[4],kit.pine[1]), 15, 64, 112, 20, 36, .26); S.trees(kit.shrub, 30, 50, 66, 3.5, 7, .16);
     if(night){ S.lamps(12,104,126,13,8); }
     return panoTex(S.c, key);
   },
@@ -12623,7 +12623,7 @@ function dayFill(on){ fillProbe(on ? DAY_FILL : null, 1, .995, .985); }
 /* 夜里开着灯的反弹光：灯具多半只往下照，天花 / 灯照不到的墙以前几乎全黑，真房子里它们是被地面和墙反弹回来的暖光照亮的。
    同一个探针、换一组目标：强弱看这一层的灯离相机多远、多亮（饱和，不会越加越亮），颜色跟着灯具自己的色温走一半；
    一盏灯都没摆也给个底（「开灯」= 屋里有普通照明）。关灯 = 0，还是原来夜里的样子。跟着光源池一起更新，不加灯、不换 program */
-var NIGHT_FILL = {up:.55, x:.52, z:.64, down:.86, base:.75};
+var NIGHT_FILL = {up:.75, x:.52, z:.64, down:.86, base:.75};
 function nightFill(src){
   if(three.lightsOn===false){ fillProbe(null); return; }
   let e=0, r=0, g=0, b=0;
@@ -12775,11 +12775,22 @@ function aoContact(g){
   for(let z=0;z+1<nz;z++) for(let x=0;x+1<nx;x++){ const p=z*nx+x; if(al[p]+al[p+1]+al[p+nx]+al[p+nx+1]>.02) ix.push(p,p+nx,p+nx+1, p,p+nx+1,p+1); }
   return ix.length ? {pos, al, ix} : null;
 }
+/* 挂在墙上的薄件（画 / 电视 / 镜子）：背后的墙上一圈软影，往下偏一点（光多半从上面来）。背面 15 cm 内没有墙的不画 */
+function aoHung(it, sp, pos, al, ix){
+  const e=levelElev(itemLevel(it)), src=(three.aoSrc||[]).find(q=>Math.abs(q.y-e)<.01); if(!src) return;
+  const t=(it.rot||0)*Math.PI/180, c=Math.cos(t), s=Math.sin(t), hd=cm2ft(sp.d)/2, hw=cm2ft(sp.w)/2, hh=cm2ft(sp.h)/2, cy=itemZ(it)+hh, at=(x,z)=>[it.x+x*c-z*s, it.y+x*s+z*c];
+  const inW=g=>{ const q=at(0,-hd-g); return src.walls.some(w=>w.y0<=cy && w.y1>=cy && ptInPoly(q, w.q)); };
+  let g=0; while(g<.5 && !inW(g)) g+=.02; if(g>=.5) return;
+  const R=.24+Math.min(.12,hd+g), a=.40, z=-hd-g+.032, X=[[-hw-R,0],[-hw-R*.45,.30],[-hw+.06,1],[hw-.06,1],[hw+R*.45,.30],[hw+R,0]], Y=[[-hh-R*1.5,0],[-hh-R*.7,.34],[-hh+.04,1],[hh-.10,1],[hh+R*.2,.22],[hh+R*.6,0]], b=pos.length/3;
+  for(const [y,ky] of Y) for(const [x,kx] of X){ const q=at(x,z); pos.push(q[0], e+cy+y, q[1]); al.push(a*kx*ky); }
+  for(let j=0;j<5;j++) for(let i=0;i<5;i++){ const p=b+j*6+i; ix.push(p,p+1,p+7, p,p+7,p+6, p,p+7,p+1, p,p+6,p+7); }
+}
 function aoFurniture(white, out){
   const pos=[], al=[], ix=[], rugs=[], isRug=k=>k==='rug' || k==='playMat';
   for(const it of state.items){ const sp=itemSpec(it); if(sp && isRug(sp.kind)) rugs.push({it, w:cm2ft(sp.w)/2, d:cm2ft(sp.d)/2, h:cm2ft(sp.h)}); }
   for(const it of state.items){
-    const sp=itemSpec(it), rec=three.furnMap && three.furnMap.get(it.uid); if(!sp || !rec || isRug(sp.kind) || itemZ(it)>.15) continue;
+    const sp=itemSpec(it), rec=three.furnMap && three.furnMap.get(it.uid); if(sp && rec && itemZ(it)>.5 && sp.d<=15 && sp.w>=30 && sp.h>=25 && !isLight(sp)) aoHung(it, sp, pos, al, ix);
+    if(!sp || !rec || isRug(sp.kind) || itemZ(it)>.15) continue;
     if(rec.aoG!==rec.g){ rec.aoG=rec.g; rec.ao=aoContact(rec.g); }
     if(!rec.ao) continue;
     let y=.036; for(const r of rugs){ if(itemLevel(r.it)!==itemLevel(it)) continue; const t=(r.it.rot||0)*Math.PI/180, dx=it.x-r.it.x, dy=it.y-r.it.y; if(Math.abs(dx*Math.cos(t)+dy*Math.sin(t))<r.w && Math.abs(-dx*Math.sin(t)+dy*Math.cos(t))<r.d) y=Math.max(y, r.h+.012); }
@@ -13508,15 +13519,25 @@ function buildRoomPaint(scene, r, cut){
 /* S21：窗帘的 3D。帘杆在窗头上 12cm（顶不到天花），离墙皮 ~9cm；落地帘 = 两侧收拢的两幅（各占窗宽 ~1/4，两头各伸出窗洞 15cm，
    碰到相邻的墙就收）；纱帘 = 整幅半透；卷帘 = 盖住上 45% 的平帘 + 卷筒。褶 = 沿帘宽的正弦起伏（落地帘 11cm 一个褶、深 3cm） */
 let _curtainMats = new Map();
+/* 有褶的帘布：一张 = 四个褶，褶峰亮、褶谷暗（室内多是漫射光，光靠几何起伏分不出明暗，看着是一块平板）；底下是同一张织物纹 */
+let _foldTex=null;
+function foldTexture(){
+  if(_foldTex) return _foldTex;
+  const N=512, c=document.createElement('canvas'); c.width=c.height=N; const g=c.getContext('2d'), im=fabricTexture().image, k=N/8;
+  for(let x=0;x<8;x++) for(let y=0;y<8;y++) g.drawImage(im, x*k, y*k, k, k);
+  const q=g.createLinearGradient(0,0,N,0); for(let i=0;i<=64;i++){ const v=Math.sin(i/64*8*Math.PI), a=v<0 ? .04-.34*v : .04*(1-v); q.addColorStop(i/64, `rgba(38,34,32,${a.toFixed(3)})`); }
+  g.fillStyle=q; g.fillRect(0,0,N,N);
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.encoding=THREE.sRGBEncoding; t.anisotropy=8; _foldTex=t; return t;
+}
 function curtainMat(kind, color){
   const key=kind+'|'+color; if(_curtainMats.has(key)) return _curtainMats.get(key);
   const col=new THREE.Color(color).convertSRGBToLinear();
   const m = kind==='sheer'
     ? new THREE.MeshPhysicalMaterial({color:col.clone().lerp(new THREE.Color(1,1,1), 0.35), map:fabricTexture(), transparent:true, opacity:.42,
         roughness:.9, side:THREE.DoubleSide, depthWrite:false, envMapIntensity:.15})
-    : new THREE.MeshStandardMaterial({color:col, map:fabricTexture(), normalMap:normalFromTexture(fabricTexture(), 0.6), roughness:.95,
+    : new THREE.MeshStandardMaterial({color:col, map:kind==='pleat' ? foldTexture() : fabricTexture(), normalMap:normalFromTexture(kind==='pleat' ? foldTexture() : fabricTexture(), kind==='pleat' ? 0.3 : 0.6), roughness:.95,
         side:THREE.DoubleSide, envMapIntensity:.18});
-  m.userData.curtain=kind;
+  m.userData.curtain=kind==='pleat' ? 'drape' : kind;
   _curtainMats.set(key, m); return m;
 }
 function buildCurtain3D(scene, s, w){
@@ -13538,7 +13559,7 @@ function buildCurtain3D(scene, s, w){
     const W=t1-t0, n=Math.max(4, Math.ceil(W/(P/8)));
     const pos=[], uv=[], idx=[];
     for(let i=0;i<=n;i++){ const t=t0+W*i/n, kk=A ? Math.sin(2*Math.PI*(t-t0)/P)*A : 0;
-      for(const y of [y0, y1]){ const p=at(t, o+kk, y); pos.push(p[0],p[1],p[2]); uv.push((t-t0)/1.5, y/1.5); } }
+      for(const y of [y0, y1]){ const p=at(t, o+kk, y); pos.push(p[0],p[1],p[2]); uv.push(mat.map===_foldTex ? (t-t0)/(P*4) : (t-t0)/1.5, y/1.5); } }
     for(let i=0;i<n;i++){ const a=i*2; idx.push(a,a+2,a+1, a+1,a+2,a+3); }
     const g=new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
@@ -13577,8 +13598,8 @@ function buildCurtain3D(scene, s, w){
       panel(-e0, f.L+e1, off0-(c.style==='drapeSheer'?0.06:0), floorY, rodY-0.05, 0.26, 0.05, curtainMat('sheer', c.color));
     if(c.style==='drape' || c.style==='drapeSheer'){
       const pw=Math.max(1.3, Math.min(2.6, f.L*0.26));
-      panel(-e0, -e0+pw, off0+0.08, floorY, rodY-0.05, 0.36, 0.11, curtainMat('drape', c.color));
-      panel(f.L+e1-pw, f.L+e1, off0+0.08, floorY, rodY-0.05, 0.36, 0.11, curtainMat('drape', c.color));
+      panel(-e0, -e0+pw, off0+0.08, floorY, rodY-0.05, 0.36, 0.11, curtainMat('pleat', c.color));
+      panel(f.L+e1-pw, f.L+e1, off0+0.08, floorY, rodY-0.05, 0.36, 0.11, curtainMat('pleat', c.color));
     }
     rod(-e0-0.08, f.L+e1+0.08, off0+0.08, rodY, 0.035);
   }
@@ -13819,6 +13840,10 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
       const r2 = wallMesh(s, .12, .3, matF); if(r2){ r2.position.y=headH-0.02; scene.add(r2); }
       const gl = wallMesh(s, glH, .1, (wDoc && wDoc.frost) ? matFrost : matGlass); if(gl){ gl.castShadow=false; gl.position.y=sillH+0.05+glH/2; scene.add(gl); }
       const midY = sillH+0.05+glH/2;
+      /* 窗台板：室内一侧挑出墙面 4 cm、两头各长出窗洞 5 cm，下面一道收口线（以前窗洞底下直接是墙，像挖了个洞）。窗台落到 15 cm 以下的不做 */
+      if(sillH>0.5 && L>0.8){ const kS=curtainSide(wDoc||{}, s), fS=segFrame(s), hw=wth/2, mS=_frMats.sill || (_frMats.sill=new THREE.MeshStandardMaterial({color:0xe9e7e2, roughness:.6, metalness:0, envMapIntensity:.12}));
+        const slab=(ex, y0, y1, o0, o1)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(L+2*ex, y1-y0, o1-o0), mS), o=(o0+o1)/2*kS; m.position.set((s.x1+s.x2)/2+fS.nx*o, (y0+y1)/2, (s.y1+s.y2)/2+fS.ny*o); m.rotation.y=-Math.atan2(dy,dx); m.castShadow=m.receiveShadow=true; m.userData.winSill=1; scene.add(m); };
+        slab(.16, sillH-.07, sillH+.012, .05, hw+.13); slab(.10, sillH-.24, sillH-.07, hw-.02, hw+.035); }
       if(wDoc && wDoc.muntin) addMuntins(scene, s, sillH+0.05, sillH+0.05+glH, wDoc.muntin, matF);   // S26e：窗格
       const mull=(t,w,h,ty)=>{ const mm=new THREE.Mesh(new THREE.BoxGeometry(w,h,.18), matF);
         mm.position.set(s.x1+dx*t, ty, s.y1+dy*t); mm.castShadow=true; scene.add(mm); };
