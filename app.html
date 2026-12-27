@@ -4015,6 +4015,12 @@ function footprintPts(){
   _fpCache.set(key, pts); if(_fpCache.size>8) _fpCache.delete(_fpCache.keys().next().value);
   return pts;
 }
+/* 分得清「朝外 / 朝里」的外轮廓：柱子也算挡着，窗和门洞按它那截墙的厚度算（与识别房间同一套墙）。footprintPts 只看墙线：外墙有一处是柱子堵上的，
+   室外就从那儿漏进来，整条走廊都成了「外面」—— 复制楼层把卧室、卫生间朝走廊的门当成朝外的封掉。那一份是地板的形状，画好的房子不动它 */
+function outerPts(){
+  const fp=footprintPts(); let o=null; try{ const q=roomRegionInput(), dv=new Set(effDividers().map(z=>z.id)); o=GEO_PTS.footprint({segs:q.segs.filter(s=>!dv.has(s.id)), polys:q.polys, cell:1/6}); }catch(e){ o=null; }
+  return o && o.length>=3 && (!fp || GEO_PTS.polyArea(o)>1.02*GEO_PTS.polyArea(fp)) ? o : fp;
+}
 /* S17：这一层还什么都没画（新加的空楼层没带外墙）→ 地板轮廓沿用最近一层有几何的楼层（先下后上）。
    上下层通常是同一个外框；否则 2D 是一块不在房子上的默认画布、3D 是一块悬在半空的 20×14 楼板。 */
 function neighbourFloorPts(){
@@ -9044,7 +9050,7 @@ function withLevel(id, fn){
    窗照搬（楼上楼下常是同一列窗）；门洞补成实墙（厚度取相邻那段外墙）—— 只复制墙的话，窗和门洞的位置是一道缺口；
    门本身不带（入户门不会在二楼）。 */
 function exteriorShell(){
-  const fp = footprintPts(); if(!fp) return {walls:[], windows:[], filled:0, openings:[]};
+  const fp = outerPts(); if(!fp) return {walls:[], windows:[], filled:0, openings:[]};
   const pip=(p)=>GEO_PTS.pointInPoly(p, fp);
   const ids=new Set();
   for(const s of effWalls()){
@@ -34906,7 +34912,7 @@ var _sheetSeq=0;   /* 复核第 2 轮 QA r2-04：每张出图页里保留的图�
 function sheetFloor(){
   const own=!docImported() || (Array.isArray(DOC.floorOutline) && DOC.floorOutline.length>=3) || planIsBlank() || DOC.floorAuto===true, pts=floorPts();
   if(own || !effWalls().length) return {pts, exact:true};
-  const fp=footprintPts(); if(fp && GEO_PTS.polyArea(fp)>=0.4*GEO_PTS.polyArea(pts)) return {pts:fp, exact:true};
+  const fp=outerPts(); if(fp && GEO_PTS.polyArea(fp)>=0.4*GEO_PTS.polyArea(pts)) return {pts:fp, exact:true};
   let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9; for(const s of effWalls()){ const L=Math.hypot(s.x2-s.x1, s.y2-s.y1)||1, h=((s.wd!=null ? s.wd : 6.5)/S)/2, nx=Math.abs(s.y2-s.y1)/L*h, ny=Math.abs(s.x2-s.x1)/L*h;
     x0=Math.min(x0, s.x1-nx, s.x2-nx); x1=Math.max(x1, s.x1+nx, s.x2+nx); y0=Math.min(y0, s.y1-ny, s.y2-ny); y1=Math.max(y1, s.y1+ny, s.y2+ny); }
   return {pts:[[x0,y0],[x1,y0],[x1,y1],[x0,y1]], exact:false};

@@ -39204,6 +39204,42 @@ async function runPBTest() {
         );
       });
 
+      /* 外墙有一处是柱子堵上的：复制楼层只封朝外的门，屋里的门留着；出图页的外轮廓面积也不许漏掉半边 */
+      await run91('s32-dup-keeps-inner-door', async () => {
+        plan91([
+          [0, 0, 10, 0],
+          [11, 0, 24, 0],
+          [24, 0, 24, 16],
+          [24, 16, 0, 16],
+          [0, 16, 0, 0],
+          [8, 0, 8, 16],
+        ]);
+        pushUserPoly([
+          [9.8, -0.4],
+          [11.2, -0.4],
+          [11.2, 0.4],
+          [9.8, 0.4],
+        ]);
+        geoChanged();
+        insertDoorAt([8, 8], {});
+        insertDoorAt([0, 8], {});
+        await tick();
+        const at = () => DOC.doors.map((d) => ((d.geom.x1 + d.geom.x2) / 2).toFixed(0)).sort((a, b) => a - b),
+          d0 = at(),
+          A = GEO_PTS.polyArea(typeof outerPts === 'function' ? outerPts() : footprintPts());
+        document.querySelector('#lvDupFurn').checked = false;
+        dupLevelUI();
+        await tick();
+        const d1 = at();
+        undoStep();
+        await tick();
+        T(
+          's32-dup-keeps-inner-door',
+          d0.join() === '0,8' && d1.join() === '8' && Math.abs(A - 24.4 * 16.4) < 8,
+          `门 ${d0} → 二层 ${d1} · 外轮廓 ${A.toFixed(0)} sq ft（应约 400）`
+        );
+      });
+
       state.items = items91;
       setWallEdit(false);
       switchPlan(BUILTIN_PLAN_ID);
