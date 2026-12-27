@@ -39329,6 +39329,29 @@ async function runPBTest() {
         );
       });
 
+      /* 公制下框里写着 396（真值 396.24）：原样按回车不许把墙改短 2 毫米、也不占撤销步 */
+      await run91('s32-len-untouched', async () => {
+        plan91([
+          [0, 0, 13, 0],
+          [13, 0, 13, 10],
+          [13, 10, 0, 10],
+          [0, 10, 0, 0],
+        ]);
+        state.unit = 'cm';
+        lenFieldsUI();
+        wallEdit.sel = { kind: 'w', id: DOC.walls[0].id };
+        updateWallBarFromSel();
+        const box = document.querySelector('#wLen').lenText(),
+          u0 = undoRing.length;
+        applyLenEdit(false);
+        const g = DOC.walls[0].geom;
+        T(
+          's32-len-untouched',
+          box === '396' && Math.abs(g.x2 - g.x1 - 13) < 1e-9 && undoRing.length === u0,
+          `框 ${box} · 墙 ${(g.x2 - g.x1).toFixed(4)}ft · 撤销 +${undoRing.length - u0}`
+        );
+      });
+
       state.items = items91;
       setWallEdit(false);
       switchPlan(BUILTIN_PLAN_ID);

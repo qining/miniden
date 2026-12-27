@@ -12202,7 +12202,7 @@ function applyLenEdit(solo){
   const seg=selWallSeg(); if(!seg){ wMsg('这个构件没有可改的长度', true); return; }
   const ent=entById(s.id), isWin=isWinEnt(ent);
   const dx=seg.x2-seg.x1, dy=seg.y2-seg.y1, L=Math.hypot(dx,dy)||1e-6, ux=dx/L, uy=dy/L;
-  if(Math.abs(L2-L)<0.005){ wMsg('长度没变（'+lenLabel(L)+'）'); return; }
+  if(Math.abs(L2-L)<0.005 || $('#wLen').value===String(doorLenToUI(L))){ wMsg('长度没变（'+lenLabel(L)+'）'); return; }
   if(isWin){
     // S22a：画出来 / 开出来的窗在墙段链里：中心不动、两头的墙跟着伸缩（门的联动那一套）；不再伸进相邻的墙、也不留缝
     const link=doorLinkage(seg, s, {win:true}), r0=link.range(0), r1=link.range(1);
@@ -12298,7 +12298,7 @@ function applyRunLenEdit(solo){
   const v=+$('#wRunLen').value;
   if(!(v>0)){ wMsg('「整面」里要输入一个正数（没写单位按 '+(lenBareFt('wRunLen') ? '英尺' : doorLenUnit())+'）', true); return; }
   const L2=doorLenFromUI(v), L=run.L;
-  if(Math.abs(L2-L)<0.005){ wMsg('整面墙的长度没变（'+lenLabel(L)+'）'); return; }
+  if(Math.abs(L2-L)<0.005 || $('#wRunLen').value===String(doorLenToUI(L))){ wMsg('整面墙的长度没变（'+lenLabel(L)+'）'); return; }
   if(L2<WALL_LEN_FT[0]-1e-9 || L2>WALL_LEN_FT[1]+1e-9){ wMsg('墙长要在 5 cm – 50 m 之间（填的是 '+lenLabel(L2)+'）', true); return; }
   const armKey='run:'+e0.id+':'+L2.toFixed(3);
   if(L2>3*L+1e-9 && _lenArm!==armKey){ _lenArm=armKey; wMsg('要把这一面从 '+lenLabel(L)+' 改成 '+lenLabel(L2)+'（超过原长 3 倍）？再点一次「改整面」/ 再按一次回车确认', false); return; }
