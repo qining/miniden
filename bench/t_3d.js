@@ -1253,6 +1253,35 @@ async function run3DTest() {
       tOK.push(sp.id + ' ' + (cov * 100).toFixed(0) + '%/' + (sp2 * 100).toFixed(0) + '%');
     }
     T('thumb-renders', tBad.length === 0, tBad.length ? tBad.join(' | ') : tOK.join(' · '));
+    /* S32：缩略图场景里的灯数对每一件都一样（灯数是着色器 define：以前 1 盏 / 2 盏 / 带聚光的灯具各编一套，第一次滚到灯具时每张卡 100 多毫秒） */
+    {
+      const G = thumbGL(),
+        real = G.r.render,
+        by = {};
+      G.r.render = function (sc, cam) {
+        let p = 0,
+          q = 0;
+        sc.traverseVisible((o) => {
+          if (o.isPointLight) p++;
+          else if (o.isSpotLight) q++;
+        });
+        by[p + '点' + q + '聚'] = (by[p + '点' + q + '聚'] || 0) + 1;
+        return real.call(this, sc, cam);
+      };
+      const ids = ['hw-02e', 'dl-4', 'evedal-0', CATALOG[0].id];
+      try {
+        for (const id of ids) {
+          const c = CATALOG.find((x) => x.id === id);
+          if (c) {
+            _thumbCache.delete(thumbKey(c));
+            furnThumb(c);
+          }
+        }
+      } finally {
+        G.r.render = real;
+      }
+      T('s32-thumb-one-light-count', Object.keys(by).length === 1 && !!by['2点1聚'], JSON.stringify(by));
+    }
     // 缩略图不能是全透明/纯色：统计非空像素
     const tsp = CATALOG.find((c) => c.id === 'billy');
     const turl = furnThumb(tsp);
