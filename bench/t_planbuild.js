@@ -39240,6 +39240,54 @@ async function runPBTest() {
         );
       });
 
+      /* 出图页开着尺寸标注：名义的「宽 × 深」不再写；标注放不下的小房间把净尺寸写在名字下。关着照旧 */
+      await run91('s32-print-one-size', async () => {
+        plan91([
+          [0, 0, 30, 0],
+          [30, 0, 30, 24],
+          [30, 24, 0, 24],
+          [0, 24, 0, 0],
+          [26.4, 0, 26.4, 3.6],
+          [26.4, 3.6, 30, 3.6],
+        ]);
+        for (const [r, nm, wd, dp] of [
+          [effRooms()[0], '大厅', 30, 24],
+          [effRooms()[1], '储物', 3.6, 3.6],
+        ]) {
+          r.label = nm;
+          r.wd = wd;
+          r.dp = dp;
+          delete r.poly;
+        }
+        state.unit = 'ft';
+        geoChanged();
+        const on0 = sheetDimsOn(),
+          read = (on) => {
+            setSheetDims(on);
+            const s = sheetSvgFor(curLevelId()).svg,
+              o = {};
+            for (const t of s.querySelectorAll('text.roomlabel')) {
+              const q = [...t.querySelectorAll('tspan')].map((e) => e.textContent);
+              o[q[0]] = q[1] || '';
+            }
+            o.n = s.querySelectorAll('.sheetDims .sdW, .sheetDims .sdD').length;
+            return o;
+          };
+        const a = read(false),
+          b = read(true);
+        setSheetDims(on0);
+        sheetRestore(selected, selGroup);
+        T(
+          's32-print-one-size',
+          /^30' × 24' · /.test(a['大厅']) &&
+            /^\d+ sq ft$/.test(b['大厅']) &&
+            b.n >= 2 &&
+            /^3' [\d/-]+" × 3' [\d/-]+" · \d+ sq ft$/.test(b['储物']) &&
+            !/3' 7"/.test(b['储物']),
+          JSON.stringify([a, b])
+        );
+      });
+
       state.items = items91;
       setWallEdit(false);
       switchPlan(BUILTIN_PLAN_ID);

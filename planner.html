@@ -6080,7 +6080,7 @@ function regionFarFromNominal(a, naive){ return naive>0 && !(a>=naive*0.6 && a<=
 function sheetDimText(p, wd, dp, room){
   const naive = wd && dp ? wd*dp : null;
   const a = sheetRoomArea(p, naive, room);
-  const base = naive ? fmtLen2(wd, dp) : '';
+  const base = naive && !(a>0 && sheetDimsOn()) ? fmtLen2(wd, dp) : '';   /* 开着尺寸标注：图上标的是净尺寸，名义的「20′ × 12′」不再写（一张纸两个数）；标注放不下的房间由 sheetDims 把净尺寸补到名字下 */
   if(a==null || !(a>0)){ if(naive) sheetNote(p, naive, null); return naive ? base+' · '+fmtArea(naive) : ''; }
   return base ? base+' · '+(regionFarFromNominal(a, naive) ? '整块 ' : '')+fmtArea(a) : fmtArea(a);
 }
@@ -37119,15 +37119,18 @@ function sheetDims(out, inner, k, P){
     const bin=new Map(); poly.forEach((p,i)=>{ const q=poly[(i+1)%poly.length], L=Math.hypot(q[0]-p[0], q[1]-p[1]); if(L<1e-6) return; let a=Math.atan2(q[1]-p[1], q[0]-p[0])*180/Math.PI; a=((a%90)+90)%90; if(a>89.5) a-=90; const b=Math.round(a); const e=bin.get(b)||[0,0]; bin.set(b, [e[0]+L, e[1]+a*L]); });
     const best=[...bin.values()].sort((p,q)=>q[0]-p[0])[0]; if(!best) continue; let th=best[1]/best[0]; if(th>45) th-=90; if(Math.abs(th)<0.6) th=0; th*=Math.PI/180;
     const c=Math.cos(th), s=Math.sin(th), to=p=>[p[0]*c+p[1]*s, -p[0]*s+p[1]*c], back=p=>[p[0]*c-p[1]*s, p[0]*s+p[1]*c], R=poly.map(to);
+    const net=[0,0]; let drawn=0;
     for(const d of [0,1]){   // 0 = 宽（沿 x 的弦）、1 = 深
       const o=1-d, lo=Math.min(...R.map(p=>p[o])), hi=Math.max(...R.map(p=>p[o])), N=24, ch=[];
       for(let i=0;i<N;i++){ const v=lo+(hi-lo)*(i+0.5)/N, X=[]; R.forEach((p,j)=>{ const q=R[(j+1)%R.length]; if((p[o]>v)!==(q[o]>v)) X.push(p[d]+(q[d]-p[d])*(v-p[o])/(q[o]-p[o])); }); X.sort((a,b)=>a-b);
         for(let j=0;j+1<X.length;j+=2) ch.push({v, a:X[j], b:X[j+1], e:Math.min(v-lo, hi-v)}); }
       if(!ch.length) continue; const mx=Math.max(...ch.map(q=>q.b-q.a)), pad=11/(S*k);
-      const good=ch.filter(q=>q.b-q.a>mx-0.02 && q.e>=Math.min(pad, (hi-lo)*0.2)).sort((a,b)=>a.e-b.e || b.v-a.v);
+      net[d]=mx; const good=ch.filter(q=>q.b-q.a>mx-0.02 && q.e>=Math.min(pad, (hi-lo)*0.2)).sort((a,b)=>a.e-b.e || b.v-a.v);
       const mk=(q, t)=>back(d ? [q.v, t] : [t, q.v]); let ok=false;
-      for(const q of good){ for(const at of [0.5,0.3,0.7]){ const A=mk(q, q.a), B=mk(q, q.b); if(line(P(A[0],A[1]), P(B[0],B[1]), len(q.b-q.a), at, d ? 'sdD' : 'sdW', true)){ ok=true; break; } } if(ok) break; }
+      for(const q of good){ for(const at of [0.5,0.3,0.7]){ const A=mk(q, q.a), B=mk(q, q.b); if(line(P(A[0],A[1]), P(B[0],B[1]), len(q.b-q.a), at, d ? 'sdD' : 'sdW', true)){ ok=true; drawn++; break; } } if(ok) break; }
     }
+    /* 有一条放不下（小房间）：名字下写「净宽 × 净深 · 面积」，同一套数；只补原来写着名义尺寸的房间 */
+    if(drawn<2 && r.wd && r.dp && r.pos && net[0]>0 && net[1]>0){ const t=[...inner.querySelectorAll('text.roomlabel')].find(e=>{ const q=e.querySelector('tspan'); return q && q.textContent===r.label && Math.hypot(e.getAttribute('x')/S-r.pos[0], e.getAttribute('y')/S-r.pos[1])<3; }), m=t && t.querySelector('tspan.dim'); if(m && !/×/.test(m.textContent)) m.textContent=len(net[0])+' × '+len(net[1])+' · '+m.textContent; }
   }
   return g;
 }
