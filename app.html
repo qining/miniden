@@ -754,6 +754,7 @@
   #runModHint{margin:2px 0 6px; padding:6px 9px; border:1px solid var(--accent-line); border-radius:6px; font-size:12px; line-height:1.5; color:var(--text);}
   #baseLiteNote{display:none;} #underlayMenu.lite #baseLiteNote{display:block;}
   #underlayMenu.lite :is(#btnUnderlay,#btnRefPhoto,#btnImgMove,#btnImgRecal,#btnTrace,#btnImgDel,#btnUnderlayAuto,#underlayNoImg){display:none !important;}
+  #trace line{visibility:hidden;} #trace line.hot{visibility:visible;}
   .pvDims{border:1px solid var(--accent-line); border-radius:6px; padding:4px 8px; font-weight:600;}
   .pvOpt{display:inline-flex; align-items:center; gap:4px; white-space:nowrap; cursor:pointer;} .pvNote{color:var(--muted); font-size:12px;}
   #printPages{overflow:auto; padding:14px; display:flex; flex-direction:column; gap:14px; align-items:center; background:#2e2a26;}
@@ -967,7 +968,7 @@
   <div class="setRow" id="baseImgOpRow" title="底图画得多实：往左更透、往右更实（只对带底图的导入户型；随户型保存）"><label for="baseImgOp">底图透明度</label><input type="range" id="baseImgOp" min="10" max="100" step="5" value="62" style="flex:1; min-width:110px"><span class="setNote" id="baseImgOpV" style="min-width:34px; text-align:right">62%</span></div>
   <button title="移动底图：按住拖动，方向键 1cm（Shift 10cm），Esc 结束（只对带底图的导入户型）" class="mi" id="btnImgMove">移动底图…</button>
   <button title="重新标定比例：在图上点两个已知距离的点、填实际距离，底图和已画的墙、门窗、家具一起按新比例缩放（一步撤销）" class="mi" id="btnImgRecal">重新标定比例…</button>
-  <button title="从底图里自动找出墙线，画墙时磁性吸附；再点一次关掉" class="mi chk" id="btnTrace">画墙时吸附图上的墙线</button>
+  <button title="从底图里自动找出墙线，画墙时磁性吸附（鼠标靠近哪条，哪条变绿）；再点一次关掉" class="mi chk" id="btnTrace">画墙时吸附图上的墙线</button>
   <button title="删掉这一层的底图（墙、门窗、家具都留着；一步撤销可恢复）。要点两次确认" class="mi danger" id="btnImgDel">删除底图…</button>
   <button title="进「改户型」时自动把原户型图叠上（只对带原户型图的户型）" class="mi chk" id="btnUnderlayAuto">进改户型时自动叠上</button>
   <div class="setNote" id="underlayNoImg" style="display:none"></div>
@@ -5353,11 +5354,11 @@ function build2D(){
   if(!CALIB && showTrace && wallEdit.on && wallEdit.area==='build'){
     const tsv=traceSegsDoc();
     if(tsv){
-      const gt=el('g',{id:'trace', opacity:0.6},root);
-      for(const s of tsv){
+      const gt=el('g',{id:'trace'},root);   // 全部线都在，只有正在吸附的那一条看得见（.hot）：以前一张照片几十上百条绿线一起亮着，盖住正在描的墙
+      tsv.forEach((s,i)=>{
         el('line',{x1:s.a[0]*S, y1:s.a[1]*S, x2:s.b[0]*S, y2:s.b[1]*S,
-          stroke:'#39d98a','stroke-width':1.2,'stroke-linecap':'round','pointer-events':'none'},gt);
-      }
+          stroke:'#39d98a','stroke-width':2.2,'stroke-linecap':'round','pointer-events':'none',class:i===_traceHot?'hot':''},gt);
+      });
     }
   }
   gFurn = el('g',{id:'furn'},root);
@@ -6422,7 +6423,7 @@ svg.addEventListener('pointermove', ev=>{
   if(lvMove) return;
   if(imgMove){ imgMoveMove(ev); return; }
   if(meas.on){ measMove(svgPoint(ev), ev.shiftKey); return; }
-  if(wallEdit.on && (!drag || drag.mode!=='pan')){ wallEditMove(ev); return; }
+  if(wallEdit.on && (!drag || drag.mode!=='pan')){ _traceHot=-1; wallEditMove(ev); traceHotUI(); return; }
   if(!drag) return;
   if(drag.mode==='pan'){
     vb.x = drag.vx - (ev.clientX-drag.px)*drag.k;
@@ -6528,7 +6529,7 @@ svg.addEventListener('wheel', ev=>{
 let _gest = null;
 svg.addEventListener('gesturestart', ev=>{ ev.preventDefault(); _gest = ev.scale||1; });
 svg.addEventListener('gesturechange', ev=>{ ev.preventDefault(); if(_gest==null) _gest=1; const sc=ev.scale||1; zoom2DAt(_gest/sc, ev.clientX, ev.clientY); _gest=sc; });
-svg.addEventListener('pointerleave', ()=>{ if(wallEdit.modPrev && !drag){ wallEdit.modPrev=null; drawWallEdit(); if(runModArmed()) wMsg(runModArmTxt()); } });   // 鼠标离开画布：落点预览收起
+svg.addEventListener('pointerleave', ()=>{ if(_traceHot>=0 && !drag){ _traceHot=-1; traceHotUI(); } if(wallEdit.modPrev && !drag){ wallEdit.modPrev=null; drawWallEdit(); if(runModArmed()) wMsg(runModArmTxt()); } });   // 鼠标离开画布：落点预览收起
 svg.addEventListener('gestureend', ev=>{ ev.preventDefault(); _gest=null; });
 /* S28-79：两指捏合（触屏 / 平板）：按两指距离之比缩放、按中点平移；捏合期间别的指针处理（拖家具 / 平移 / 框选）一概不接 */
 const _ptrs = new Map(); let _pinch = null;
@@ -7423,15 +7424,18 @@ function traceSegsDoc(){   // 像素 → 文档 ft；缓存失效/未开启 → 
   const t=imgT(DOC.baseImage);
   return _traceCache.segs.map(s=>({a:t.toDoc(s.a.x,s.a.y), b:t.toDoc(s.b.x,s.b.y)}));
 }
+/* 正在吸附的那条特征线（没吸上 = -1，一条都不显示）。只管显示，吸附判定照旧在 traceSnap */
+var _traceHot=-1;
+function traceHotUI(){ const g=document.querySelector('#svg2d #trace'); if(!g) return; const on=g.querySelector('.hot'), want=_traceHot>=0 ? g.children[_traceHot] : null; if(on===want) return; if(on) on.classList.remove('hot'); if(want) want.classList.add('hot'); }
 function traceSnap(p){
   const segs=traceSegsDoc(); if(!segs) return null;
   const rEdge=Math.min(0.18, 7/pxPerFt());   // 与墙中心线磁吸同半径（≈7 屏幕px，随缩放收缩）
   let bE=null, bd=rEdge;
-  for(const s of segs){
+  for(const [i,s] of segs.entries()){
     const dx=s.b[0]-s.a[0], dy=s.b[1]-s.a[1], L2=dx*dx+dy*dy; if(L2<1e-9) continue;
     let t=((p[0]-s.a[0])*dx+(p[1]-s.a[1])*dy)/L2; t=Math.max(0,Math.min(1,t));
     const fx=s.a[0]+dx*t, fy=s.a[1]+dy*t, d=Math.hypot(p[0]-fx,p[1]-fy);
-    if(d<bd){bd=d; bE=[fx,fy];}
+    if(d<bd){bd=d; bE=[fx,fy]; _traceHot=i;}
   }
   return bE;
 }
@@ -11363,6 +11367,7 @@ function wallEditMove(ev){
     if(wallEdit.drawPts.length){
       if(wallEdit.tool==='stair' && wallEdit.drawPts.length>=4){ if(wallEdit.hover){ wallEdit.hover=null; drawWallEdit(); } }   // 复核第 3 轮 R3-04：最多 4 个点 —— 满了不跟着鼠标画第 5 段
       else { const hp=snapPt(p0,ev); wallEdit.hover = wallEdit.tool==='stair' ? stairOrtho(hp) : hp; drawWallEdit(); } }
+    else if(showTrace && ['wall','rect','poly','stair'].includes(wallEdit.tool)) snapPt(p0,ev);   // 第一下还没点：先亮出这一下会吸到哪条线
     if(wallEdit.tool==='deco' && state.view==='2d'){   // S26b：悬停预高亮一面墙（琥珀虚线），提示行说点了会怎样
       const F=faceAt(p0[0], p0[1]), cur=wallEdit.faceHover, key=F ? F.r.id+F.a.join()+F.b.join() : '', ck=cur ? cur.r.id+cur.a.join()+cur.b.join() : '';
       if(key!==ck){ wallEdit.faceHover=F; drawWallEdit(); svg.style.cursor = F ? 'pointer' : ''; if(F && !wallEdit.sel) wMsg('点一下 = 只改这面墙（'+faceName(F.r,F.a,F.b)+'）'); }

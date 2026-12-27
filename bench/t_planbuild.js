@@ -38114,6 +38114,82 @@ async function runPBTest() {
           `按钮点得到 ${vis} · 只留显示 / 透明度 ${lite} · 滑块起点 ${v0} · 改的是 fade ${slid} · 隐藏 ${hid} · 改户型里收起 ${inBuild} · 没有底图不出 ${gone}`
         );
       });
+      await sec('s30n-trace-one-line', async () => {
+        DOC.baseImage = { data: px1, w: 100, h: 100, mPerPx: 0.08, ox: 0, oy: 0, rot: 0 };
+        const segs = [];
+        for (let i = 0; i < 30; i++) segs.push({ a: { x: 20, y: 35 + i }, b: { x: 80, y: 35 + i } });
+        _traceCache = { key: px1, segs };
+        showTrace = true;
+        geoChanged();
+        setWallEdit(true, 'build');
+        document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        fit2DToContent();
+        const lit = () =>
+          [...pbSvg.querySelectorAll('#trace line')].filter((e) => getComputedStyle(e).visibility === 'visible');
+        const all = pbSvg.querySelectorAll('#trace line').length,
+          idle = lit().length;
+        const D = traceSegsDoc(),
+          k = 12,
+          y = D[k].a[1],
+          x = (D[k].a[0] + D[k].b[0]) / 2;
+        mv(x, y + 0.03);
+        const one = lit(),
+          right = one.length === 1 && Math.abs(+one[0].getAttribute('y1') - y * S) < 0.01;
+        const want = traceSnap([x, y + 0.03]);
+        const dn = mv(x, y + 0.03);
+        dn('pointerdown');
+        dn('pointerup');
+        const pt = wallEdit.drawPts[0] && wallEdit.drawPts[0].slice(0, 2);
+        mv(x + 3, y + 0.03);
+        const drawing = lit().length;
+        mv(24, 2);
+        const away = lit().length;
+        pbSvg.dispatchEvent(new PointerEvent('pointerleave'));
+        wallEdit.drawPts = [];
+        showTrace = false;
+        _traceCache = null;
+        setWallEdit(false);
+        T(
+          's30n-trace-one-line',
+          all === 30 &&
+            idle === 0 &&
+            right &&
+            drawing === 1 &&
+            away === 0 &&
+            !!pt &&
+            Math.abs(pt[0] - want[0]) < 0.006 &&
+            Math.abs(pt[1] - want[1]) < 0.006,
+          `找到 ${all} 条 · 没靠近时亮 ${idle} · 靠近亮 ${one.length}（就是吸的那条 ${right}）· 画线中 ${drawing} · 移开 ${away} · 落点 ${JSON.stringify(pt)} = 吸附点 ${JSON.stringify(want)}`
+        );
+      });
+      await sec('s30n-furn-snap-faces-max-two', async () => {
+        /* 家具拖到墙角：两个方向各一条，不会更多（几段共线的墙也只描最近的一段） */
+        addItem(CATALOG.find((c) => c.kind === 'sofa').id);
+        const it = state.items.find((i) => i.uid === selected);
+        const out = [];
+        const w2 = cm2ft(itemSpec(it).w) / 2,
+          d2 = cm2ft(itemSpec(it).d) / 2,
+          g = effWalls()[0].wd / S / 2 + 0.1; // 离墙皮 0.1 ft
+        for (const [x, y] of [
+          [26 - w2 - g, d2 + g],
+          [w2 + g, 19.5 - d2 - g],
+          [16, d2 + g],
+          [16, 10],
+        ]) {
+          it.x = 16;
+          it.y = 12;
+          it.rot = 0;
+          drawFurniture();
+          const f = snapItemPos(it, itemSpec(it), x, y, SNAP_PX / pxPerFt(), false, { rot0: 0 }).faces;
+          const fs = placementObstacles().faces;
+          out.push([f.length, new Set(f.map((i) => Math.abs(fs[i].n[0]) > 0.7)).size]);
+        }
+        T(
+          's30n-furn-snap-faces-max-two',
+          out.map((o) => o.join('/')).join() === '2/2,2/2,1/1,0/0',
+          '吸上的墙皮 / 方向数 ' + out.map((o) => o.join('/')).join(' · ')
+        );
+      });
       /* s30n-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');

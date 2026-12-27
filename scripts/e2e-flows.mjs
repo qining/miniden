@@ -8760,4 +8760,161 @@ export const FLOWS = [
       );
     },
   },
+  {
+    name: 's30n-trace-to-furnish',
+    title:
+      's30 新手走查（真实鼠标）：真选一张画着墙的图 → 照着描墙：没靠近时一条绿线都没有、靠近只亮吸住的那一条 → 描完「完成」底图自动调淡 → 画布右上「底图 ▾」真点滑块、真刷新还在 → 装修画台面 → 选「水槽」：出提示、悬停有落点、一下放上',
+    run: async (t) => {
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const dir = t.tmpPack('s30n-dir.json', {})[0].replace(/\/[^/]+$/, '');
+      const W = 800,
+        H = 600,
+        img = new PNG({ width: W, height: H });
+      img.data.fill(255);
+      const box = (x0, y0, x1, y1) => {
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) img.data.fill(20, (y * W + x) * 4, (y * W + x) * 4 + 3);
+      };
+      /* 一圈外墙 + 隔墙 + 一堆家具线 / 尺寸线（会被提成特征线的杂线） */
+      for (const b of [
+        [100, 80, 700, 90],
+        [100, 510, 700, 520],
+        [100, 80, 110, 520],
+        [690, 80, 700, 520],
+        [330, 80, 340, 280],
+        [100, 270, 340, 280],
+        [100, 40, 700, 42],
+        [740, 80, 742, 520],
+      ])
+        box(...b);
+      for (let i = 0; i < 8; i++) box(420, 330 + i * 14, 640, 332 + i * 14);
+      const imgPath = dir + '/s30n-plan.png';
+      fs.writeFileSync(imgPath, PNG.sync.write(img));
+
+      await t.step('真选图、按默认比例导入，点「开始描墙」');
+      await ensureProTools(t);
+      await t.setFiles('#fileImg', [imgPath]);
+      await t.waitFor(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`, 8000, '底图对话框');
+      const pr = await t.eval(
+        `(()=>{const r=document.querySelector('#imgPrev').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height};})()`
+      );
+      await t.click({ x: pr.x + pr.w * 0.13, y: pr.y + pr.h * 0.5 });
+      await t.click({ x: pr.x + pr.w * 0.87, y: pr.y + pr.h * 0.5 });
+      await t.eval(
+        `(()=>{const u=document.querySelector('#imgDistU'); u.value='m'; u.dispatchEvent(new Event('change'));})()`
+      );
+      await t.type('#imgDist', '8');
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage`, 8000, '底图户型建好');
+      const pid = await t.eval('PLAN_ID');
+      await t.click('#ecDraw');
+      await t.waitFor(`wallEdit.on && wallEdit.tool==='wall'`, 5000, '描墙');
+      if (!(await t.eval('showTrace'))) await t.click('#btnTrace');
+      await t.waitFor(`showTrace && !!traceSegsDoc()`, 20000, '图上的墙线提好了');
+      if (await t.eval(`!!openMenuId`)) await t.key('Escape', 'Escape', 27);
+
+      /* 图上像素 → 文档 ft */
+      const ft = async (x, y) =>
+        t.eval(
+          `(()=>{const b=DOC.baseImage, k=b.w/${W}, q=imgT(b).toDoc(${x}*k, ${y}*k); return Array.isArray(q) ? q : [q.x, q.y];})()`
+        );
+      const lit = `[...document.querySelectorAll('#svg2d #trace line')].filter(e=>getComputedStyle(e).visibility==='visible').length`;
+      const at = async (x, y) => {
+        const q = await ft(x, y);
+        return t.planPoint(q[0], q[1]);
+      };
+      await t.step('鼠标在屋子中间：没有绿线；移到上墙：只亮一条');
+      let p = await at(230, 420);
+      await t.mouse('mouseMoved', p.x, p.y);
+      const n0 = await t.eval(lit);
+      p = await at(220, 80);
+      await t.mouse('mouseMoved', p.x, p.y);
+      const n1 = await t.eval(lit);
+      const total = await t.eval(`document.querySelectorAll('#svg2d #trace line').length`);
+      await t.shot('s30n-trace');
+      t.assert(
+        's30n-one-green-line',
+        total > 6 && n0 === 0 && n1 === 1,
+        `图上找到 ${total} 条线 · 屋中间亮 ${n0} · 上墙边亮 ${n1}`
+      );
+
+      await t.step('描一圈墙 → 完成：底图自动调淡');
+      for (const [x, y] of [
+        [105, 85],
+        [695, 85],
+        [695, 515],
+        [105, 515],
+        [105, 85],
+      ])
+        await t.click(await at(x, y));
+      await t.waitFor(`effWalls().length>=4 && !wallEdit.drawPts.length`, 6000, '一圈墙');
+      const op = `+document.querySelector('#svg2d image').getAttribute('opacity')`;
+      const o0 = await t.eval(op);
+      await t.click('#wDone');
+      const o1 = await t.eval(op);
+      await t.shot('s30n-faded');
+      await t.click('#btnBaseChip');
+      await t.shot('s30n-base-menu');
+      await t.click('#baseImgOp');
+      const o2 = await t.eval(op);
+      await t.key('Escape', 'Escape', 27);
+      await t.reload();
+      await t.waitFor(`PLAN_ID===${JSON.stringify(pid)} && !!DOC.baseImage`, 15000, '刷新后还是这份户型');
+      const o3 = await t.eval(op);
+      t.assert(
+        's30n-base-fades-and-adjustable',
+        o0 === 0.62 && o1 === 0.2 && o2 === 0.55 && o3 === 0.55,
+        `描图时 ${o0} → 完成 ${o1} → 真点滑块中点 ${o2} → 真刷新 ${o3}`
+      );
+
+      await t.step('装修 → 画一条台面 → 选「水槽」');
+      await t.click('#modeDeco');
+      await t.click('#decoToolSeg button[data-t="run"]');
+      await t.click(await at(300, 511));
+      await t.click(await at(560, 511));
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`(DOC.runs||[]).length===1 && !wallEdit.drawPts.length`, 6000, '台面');
+      await t.eval(
+        `(()=>{const s=document.querySelector('#runModule');s.value='sink';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+      const hint = await t.eval(
+        `({t:document.querySelector('#runModHint').textContent, h:document.querySelector('#runModHint').getBoundingClientRect().height, m:document.querySelector('#wMsg').textContent, n:document.querySelectorAll('#svg2d .runTarget').length})`
+      );
+      p = await at(430, 490);
+      await t.mouse('mouseMoved', p.x, p.y);
+      const pv = await t.eval(
+        `({n:document.querySelectorAll('#svg2d .runModPreview').length, at:wallEdit.modPrev&&wallEdit.modPrev.at, m:document.querySelector('#wMsg').textContent})`
+      );
+      await t.shot('s30n-module-preview');
+      await t.click(p);
+      const got = await t.eval(`(DOC.runs[0].modules||[]).map(m=>[m.type,m.at])`);
+      t.assert(
+        's30n-module-hint-preview-place',
+        /点台面.*水槽/.test(hint.t) &&
+          hint.h > 10 &&
+          hint.m === hint.t &&
+          hint.n >= 1 &&
+          pv.n === 1 &&
+          got.length === 1 &&
+          got[0][0] === 'sink' &&
+          got[0][1] === pv.at,
+        `提示「${hint.t}」· 预览「${pv.m}」@${pv.at} → 放下 ${JSON.stringify(got)}`
+      );
+      await t.click('#wDone');
+      await ensureProTools(t);
+      await t.click('#btnPrint');
+      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='flex'`, 10000, '打印预览');
+      await t.shot('s30n-print');
+      const pr2 = await t.eval(
+        `({img:document.querySelectorAll('#printPages .ppage.plan image').length, ts:document.querySelector('#printPages text.ts').textContent, r:[...document.querySelectorAll('#printPages .roomlabel .dim')].map(e=>e.textContent)})`
+      );
+      t.assert(
+        's30n-print-clean',
+        pr2.img === 0 && /净面积/.test(pr2.ts) && /外轮廓面积/.test(pr2.ts),
+        JSON.stringify(pr2)
+      );
+      await t.key('Escape', 'Escape', 27);
+    },
+  },
 ];
