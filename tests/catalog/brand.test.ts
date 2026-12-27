@@ -51,15 +51,16 @@ describe('S31 品牌 / 店', () => {
     expect(splitBrandToken('沙发')).toEqual(['沙发']);
   });
 
-  it('内置目录：310 条有标签，18 条通用件留空', () => {
+  it('内置目录：没有标签的只有 30 条通用件，商品都认得出品牌或店', () => {
     const html = readFileSync('app.html', 'utf8');
     const a = html.indexOf('const CATALOG = [') + 'const CATALOG = '.length;
     const list = new Function('return ' + html.slice(a, html.indexOf('\n];', a) + 2))() as Array<
       Record<string, unknown>
     >;
     const none = list.filter((c) => !brandLabels(c).length);
-    expect(none.length).toBe(18);
-    expect(none.every((c) => !c.url)).toBe(true); // 有链接的都认得出店
+    expect(none.length).toBe(30);
+    // 有链接又不是「通用尺寸」参考机型的，都认得出店
+    expect(none.every((c) => !c.url || (c.noPrice === true && /通用尺寸/.test(String(c.name))))).toBe(true);
   });
 
   it('schema：收下、去空格；格式不对只去掉字段；家具包一样', () => {
