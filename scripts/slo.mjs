@@ -277,7 +277,7 @@ const DRIVER = `
       const keep = CATALOG.slice(0);
       while (CATALOG.length < 1000) {
         const s = keep[CATALOG.length % keep.length];
-        CATALOG.push(Object.assign({}, s, { id:'slo-'+CATALOG.length, name:s.name+' · SLO'+CATALOG.length }));
+        CATALOG.push(Object.assign({}, s, { id:'slo-'+CATALOG.length, name:s.name+' · SLO'+CATALOG.length, group:undefined }));
       }
       buildCatalog('');
       const cards = document.querySelectorAll('.catGrid .catCard').length;

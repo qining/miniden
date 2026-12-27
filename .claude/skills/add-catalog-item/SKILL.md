@@ -82,6 +82,7 @@ Length/reach 对应的**最大占地**，不是机身尺寸。如果录好的 sp
 {id:'xxx-0', cat:'沙发 / 单椅', name:'名称 · 配色', w:139.7, d:69.9, h:53.8,
  price:275.57, priceCA:274.97, color:'#主色', color2:'#辅色', seatH:23.9,
  model:'xxx', kind:'playCouch', wood:'pine', url:'...', note:'...',
+ group:'款名',   // 可选：同款不同色价格不一样时，每条写同一个，目录里合成一张带色点的卡（价格一样的自动合，不用写）
  brand:'...', store:'...'}   // 可选（≤40 字）：链接是品牌官网时不写，按域名推（src/catalog/brand.ts）；平台上买的写 brand
 ```
 

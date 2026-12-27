@@ -64,6 +64,8 @@ export interface CatalogEntry {
   brand?: string;
   /** S31：在哪买（≤ 40 字），只在与品牌不同时写 */
   store?: string;
+  /** S31-2：同款不同色的共同记号（≤ 40 字）；没写时按模型 / 尺寸 / 价格 / 名字推（variants.ts） */
+  group?: string;
   /** 扩展包来源标记（R8-5K-2）：内置条目没有这个字段 */
   sourcePack?: string;
   [extra: string]: unknown;
@@ -172,6 +174,7 @@ const KNOWN_FIELDS = new Set([
   'note',
   'brand',
   'store',
+  'group', // 同款不同色（S31-2）：同一分类、同一尺寸、同一个 group 的条目在目录里合成一张卡（variants.ts）
   'cct',
   'lum',
   'glassShelf',
@@ -290,8 +293,8 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
   if (e.note !== undefined && (!isStr(e.note) || e.note.length > 400))
     push('error', 'note', 'note 必须是 ≤400 字符的文本');
 
-  // ---- 品牌 / 店（S31）：格式不对只去掉这个字段，不拒收整条（没有它照样能摆） ----
-  for (const k of ['brand', 'store'] as const) {
+  // ---- 品牌 / 店/ 同款记号（S31）：格式不对只去掉这个字段，不拒收整条（没有它照样能摆） ----
+  for (const k of ['brand', 'store', 'group'] as const) {
     const v = e[k];
     if (v === undefined) continue;
     const t = isStr(v) ? v.trim() : '';
@@ -333,6 +336,7 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
     'note',
     'brand',
     'store',
+    'group',
     'cct',
     'lum',
     'glassShelf',

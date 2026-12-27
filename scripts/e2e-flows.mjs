@@ -61,13 +61,13 @@ export const FLOWS = [
         `(()=>{const cards=[...document.querySelectorAll('.catCard')];
           const vis=cards.filter(k=>{const b=k.getBoundingClientRect();return b.height>20&&b.top<innerHeight&&b.bottom>0;});
           const done=vis.filter(k=>k.querySelector('.ph.has')).length;
-          return {cards:cards.length, catalog:CATALOG.length, vis:vis.length, thumbs:done,
+          return {cards:cards.length, catalog:catCardsN(CATALOG), vis:vis.length, thumbs:done,
            seeded:((JSON.parse(document.querySelector('#miniden-plan').textContent).layout||{}).items||[]).length,
            red:document.querySelectorAll('#furn .furn.overlap').length,
            why:[...document.querySelectorAll('#furn .furn')].filter(g=>g.querySelector('[stroke="#e05656"]')).map(g=>(g.querySelector('title')||{}).textContent||'').join(' | '),
            title:document.title, sub:document.querySelector('#titleSub').textContent};})()`
       );
-      t.assert('startup-catalog-cards', c.cards === c.catalog, `卡片 ${c.cards} = 目录 ${c.catalog}`);
+      t.assert('startup-catalog-cards', c.cards === c.catalog, `卡片 ${c.cards} = 目录 ${c.catalog} 款`);
       t.assert(
         'startup-thumbs-visible-rendered',
         c.vis >= 4 && c.thumbs === c.vis,
@@ -772,8 +772,7 @@ export const FLOWS = [
       await t.step('摆 L 形沙发、壁炉、电视（搜索 → 点卡片 → 真拖）');
       const add = async (q, id) => {
         await t.type('#catSearch', q);
-        const card = `.catCard:has(.ph[data-thumb="${id}"])`;
-        await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 8000, '搜得到 ' + id);
+        const card = await t.pickCard(id);
         const n = await t.eval('state.items.length');
         await t.click(card);
         await t.waitFor(`state.items.length===${n + 1}`, 6000, id);
@@ -3628,7 +3627,7 @@ export const FLOWS = [
       const w90 = await t.eval(
         `(()=>{const ids=[...document.querySelectorAll('.catCard [data-thumb]')].map(e=>e.dataset.thumb);
           const sp=id=>catalogAll().find(c=>c.id===id); return {n:ids.length, bad:ids.filter(id=>+sp(id).w>90).length,
-          want:catalogAll().filter(c=>+c.w<=90).length, tag:document.querySelector('#catSizeN').textContent};})()`
+          want:catCardsN(catalogAll().filter(c=>+c.w<=90)), tag:document.querySelector('#catSizeN').textContent};})()`
       );
       t.assert(
         'catalog-size-width',
@@ -6488,7 +6487,6 @@ export const FLOWS = [
         ['卫生间', 1, 9, 8, 13],
         ['门厅', 8, 9, 11, 13],
       ];
-      const cardOf = (ref) => `.catCard:has(.ph[data-thumb="${ref}"])`;
       const counts = () =>
         t.eval(
           `({walls:DOC.walls.filter(e=>e.src==='user').length, win:DOC.windows.filter(e=>e.src==='user').length,` +
@@ -6687,8 +6685,7 @@ export const FLOWS = [
       const place = async (ref, kw, at, rot90) => {
         placedCount++;
         await t.type('#catSearch', kw);
-        await t.waitFor(`!!document.querySelector(${JSON.stringify(cardOf(ref))})`, 8000, '目录里出现 ' + ref);
-        await t.click(cardOf(ref));
+        await t.click(await t.pickCard(ref));
         await t.waitFor(`state.items.length===${placedCount}`, 8000, ref + ' 加入目录清单');
         const it = await t.eval(
           `(()=>{const i=state.items[state.items.length-1];return {uid:i.uid,ref:i.ref,x:i.x,y:i.y};})()`
@@ -8981,7 +8978,11 @@ export const FLOWS = [
       await t.step('收藏：第一张点心形；第二张 Tab 过去按空格');
       await t.click('#catList .catCard .fav');
       await t.eval(`document.querySelector('#catList .catCard .fav').focus()`);
-      await t.key('Tab', 'Tab', 9);
+      /* 卡片和色点也各占一站：一直 Tab 到下一颗心形 */
+      for (let i = 0; i < 9; i++) {
+        await t.key('Tab', 'Tab', 9);
+        if (await t.eval(`document.activeElement.classList.contains('fav')`)) break;
+      }
       await t.key(' ', 'Space', 32);
       const s5 = await st();
       t.assert(
@@ -9048,6 +9049,92 @@ export const FLOWS = [
         s12.tags.length === 4 && s13.tags.length === 1 && s14.tags.length === 0 && s14.n === s0.n,
         `标签 ${s12.tags.length} → 回车三下 ${s13.tags.length} → 再一下 ${s14.tags.length} · 目录回到 ${s14.n} 件`
       );
+    },
+  },
+
+  {
+    name: 's31b-variants',
+    title:
+      'S31-2 同款不同色一张卡：真鼠标点色点 → 缩略图 / 名字换掉、没摆家具 → 点卡片摆的是这个色 → 「+N」全摊开 → 方向键换色、回车摆 → 检视面板换色一步撤销 → 搜 navy 卡片就是海军蓝',
+    run: async (t) => {
+      const card = (id) => `#catList .catGroup .catCard:has(.ph[data-thumb="${id}"])`;
+      const read = (id) =>
+        t.eval(`(()=>{const c=document.querySelector(${JSON.stringify(card(id))});if(!c)return null;const p=c.querySelector('.ph');
+          return {id:p.dataset.thumb, bg:p.style.backgroundImage.length>200?p.style.backgroundImage.slice(-120):'', tint:(c.querySelector('.vdN')||{}).textContent, dots:c.querySelectorAll('.vd').length, n:state.items.length};})()`);
+      const thumbed = (id) =>
+        t.waitFor(`!!document.querySelector(${JSON.stringify(card(id) + ' .ph.has')})`, 20000, id + ' 的缩略图');
+      const last = () => t.eval(`(()=>{const i=state.items[state.items.length-1];return i&&i.ref;})()`);
+
+      await t.step('搜 figgy，点第二个色点');
+      await t.type('#catSearch', 'figgy');
+      await thumbed('figgy-0');
+      const a = await read('figgy-0');
+      await t.click(card('figgy-0') + ' .vd[data-v="figgy-1"]');
+      await thumbed('figgy-1');
+      const b = await read('figgy-1');
+      t.assert(
+        's31b-dot-mouse',
+        a.dots === 5 && b.tint !== a.tint && b.bg !== a.bg && b.n === a.n && (await read('figgy-0')) === null,
+        `「${a.tint}」→「${b.tint}」· 缩略图换了 ${b.bg !== a.bg} · 没摆家具 ${b.n === a.n}`
+      );
+      await t.click(card('figgy-1') + ' .ph');
+      await t.waitFor(`state.items.length===${a.n + 1}`, 5000, '摆上一件');
+      t.assert('s31b-card-places-shown-colour', (await last()) === 'figgy-1', `摆的是 ${await last()}`);
+
+      await t.step('「+N」摊开，点最后一个颜色');
+      await t.click(card('figgy-1') + ' .vdMore');
+      const all = await t.eval(
+        `[...document.querySelectorAll(${JSON.stringify(card('figgy-1') + ' .vd')})].map(x=>x.dataset.v)`
+      );
+      const want = await t.eval(`catGroupOf('figgy-1').items.map(c=>c.id)`);
+      await t.click(card('figgy-1') + ` .vd[data-v="${all[all.length - 1]}"]`);
+      await t.shot('s31b-dots-open');
+      t.assert(
+        's31b-all-colours',
+        all.join() === want.join() && (await read(all[all.length - 1])).n === a.n + 1,
+        `摊开 ${all.length} 个 = 目录里的 ${want.length} 个 · 点「+N」和色点都没多摆家具`
+      );
+
+      await t.step('键盘：Tab 到色点，→ → 换两个颜色，焦点回到卡片按回车');
+      await t.type('#catSearch', 'nomad');
+      await t.eval(`document.querySelector(${JSON.stringify(card('nomad3-0'))}).focus()`);
+      const pos0 = await t.eval(`JSON.stringify(state.items.map(i=>[i.x,i.y]))`);
+      await t.key('Tab', 'Tab', 9);
+      const onDot = await t.eval(`document.activeElement.dataset.v||''`);
+      await t.key('ArrowRight', 'ArrowRight', 39);
+      await t.key('ArrowRight', 'ArrowRight', 39);
+      const kb = await t.eval(`document.activeElement.dataset.v||''`);
+      const pos1 = await t.eval(`JSON.stringify(state.items.map(i=>[i.x,i.y]))`);
+      await t.eval(`document.activeElement.closest('.catCard').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      await t.waitFor(`state.items.length===${a.n + 2}`, 5000, '回车摆上一件');
+      t.assert(
+        's31b-dots-real-keys',
+        onDot === 'nomad3-0' && kb === 'nomad3-2' && pos0 === pos1 && (await last()) === 'nomad3-2',
+        `焦点 ${onDot} → ${kb} · 选中的家具没被方向键挪走 ${pos0 === pos1} · 摆的是 ${await last()}`
+      );
+
+      await t.step('检视面板点「海军蓝」→ ⌘Z');
+      const it = `state.items[state.items.length-1]`;
+      const before = await t.eval(`JSON.stringify(${it})`);
+      await t.click('#pTints .vd[data-v="nomad3-1"]');
+      const after = await t.eval(`JSON.stringify(${it})`);
+      await t.shot('s31b-inspector');
+      await t.eval(`document.activeElement&&document.activeElement.blur()`);
+      await t.key('z', 'KeyZ', 90, process.platform === 'darwin' ? 4 : 2);
+      const undone = await t.eval(`JSON.stringify(${it})`);
+      t.assert(
+        's31b-inspector-undo',
+        after === before.replace('nomad3-2', 'nomad3-1') && undone === before,
+        `${before} → ${after} · 撤销一步回到原样 ${undone === before}`
+      );
+
+      await t.step('搜 navy');
+      await t.type('#catSearch', '');
+      await t.type('#catSearch', 'navy');
+      const navy = await t.eval(`[...document.querySelectorAll('#catList .catGroup .ph')].map(e=>e.dataset.thumb)`);
+      await t.shot('s31b-navy');
+      t.assert('s31b-search-navy', navy.includes('nomad3-1') && !navy.includes('nomad3-2'), navy.join());
     },
   },
 ];

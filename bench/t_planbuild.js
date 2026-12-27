@@ -12194,7 +12194,7 @@ async function runPBTest() {
         await tick();
       };
       const unitBtn = (u) => Q('#unitSeg button[data-u="' + u + '"]');
-      const nAll = catalogAll().length;
+      const nAll = catCardsN(catalogAll());
 
       /* 47.1 bug 猎 #94：目录重建时不能丢掉搜索词（以前换单位 / 撤销 / 切户型 / 导入布局之后：框里写着「沙发」，目录显示全部） */
       await setIn('#catSearch', '沙发');
@@ -12218,7 +12218,7 @@ async function runPBTest() {
       /* 47.2 宽 ≤ 100cm：只剩宽不超过 100 的；件数写在那一行末尾；框高亮 */
       await setIn('#catW', 100);
       const w100 = cards();
-      const wantW = catalogAll().filter((c) => +c.w <= 100).length;
+      const wantW = catCardsN(catalogAll().filter((c) => +c.w <= 100)); // 件数 = 卡片数（同款不同色一张）
       T(
         'pb-s24d-width-filter',
         w100.length === wantW &&
@@ -12233,12 +12233,14 @@ async function runPBTest() {
       await setIn('#catD', 50);
       await setIn('#catSearch', '柜');
       const both = cards();
-      const wantB = catalogAll().filter(
-        (c) =>
-          +c.w <= 100 &&
-          +c.d <= 50 &&
-          (foldText(c.name).includes(foldText('柜')) || foldText(c.cat).includes(foldText('柜')))
-      ).length;
+      const wantB = catCardsN(
+        catalogAll().filter(
+          (c) =>
+            +c.w <= 100 &&
+            +c.d <= 50 &&
+            (foldText(c.name).includes(foldText('柜')) || foldText(c.cat).includes(foldText('柜')))
+        )
+      );
       T(
         'pb-s24d-depth-and-text',
         both.length === wantB && both.every((id) => +specOf(id).w <= 100 && +specOf(id).d <= 50),
@@ -12337,11 +12339,11 @@ async function runPBTest() {
       await tick();
       T(
         'pb-s24d-clear',
-        cards().length === catalogAll().length &&
+        cards().length === catCardsN(catalogAll()) &&
           catSize.w == null &&
           !Q('#catSize').classList.contains('on') &&
           Q('#catSizeN').textContent === '',
-        '清掉后 ' + cards().length + ' / ' + catalogAll().length
+        '清掉后 ' + cards().length + ' / ' + catCardsN(catalogAll())
       );
 
       /* 收尾 */
@@ -38202,6 +38204,8 @@ async function runPBTest() {
         catClearAll();
         Q('#catSearch').value = '';
         if (curNow() !== 'usd') setCurrency('usd');
+        catPick.clear();
+        catDotsAll.clear();
         catFav = [];
         catRecent = [];
         STORE.remove(CAT_FAV_KEY);
@@ -38212,6 +38216,12 @@ async function runPBTest() {
       const tags31 = () => [...document.querySelectorAll('#catTags .tag')].map((b) => b.dataset.k).join();
       const brand31 = (c) => CATPACK.brandLabels(c);
       const ids31 = (a) => a.map((c) => c.id).join();
+      /* 没点过色点、没搜没筛时每款显示的那一条（目录原序里的第一个颜色） */
+      const reps31 = (l) => l.filter((c) => catGroupOf(c.id).items[0] === c);
+      const cardOf31 = (id) =>
+        [...document.querySelectorAll('#catList .catGroup .catCard')].find((k) =>
+          catSameGroup(k.querySelector('.ph').dataset.thumb, id)
+        );
       await sec('s31-default-unchanged', async () => {
         /* 没设条件：每组里的次序 = 目录原序，标签行 / 两个入口都不占地方 */
         reset31();
@@ -38220,7 +38230,7 @@ async function runPBTest() {
         const same = Object.keys(by).every(
           (k) =>
             by[k].join() ===
-            catalogAll()
+            reps31(catalogAll())
               .filter((c) => c.cat === k)
               .map((c) => c.id)
               .join()
@@ -38228,7 +38238,10 @@ async function runPBTest() {
         T(
           's31-default-unchanged',
           same &&
-            cat31().length === catalogAll().length &&
+            cat31().length === catCardsN(catalogAll()) &&
+            [...document.querySelectorAll('#catList .catGroup h3 small')].every(
+              (e, i) => +e.textContent === Object.values(by)[i].length
+            ) &&
             Q('#catTags').offsetHeight === 0 &&
             Q('#catMine').offsetHeight === 0 &&
             Q('#catFilterBtn').textContent === '筛选 ▾' &&
@@ -38257,18 +38270,18 @@ async function runPBTest() {
         T(
           's31-brand-search-and-card',
           cn === en &&
-            cn.split(',').length === catalogAll().filter((c) => brand31(c).includes('IKEA')).length &&
+            cn.split(',').length === catCardsN(catalogAll().filter((c) => brand31(c).includes('IKEA'))) &&
             cn.split(',').length > 100 &&
             !brand31(specIndex().get('wardrobe-100')).length && // 通用尺寸、不计价：链接只是尺寸参考，不挂店名
             !brand31(specIndex().get('tv-55')).length &&
             allIkea &&
             sofa.length > 0 &&
             sofa.every((c) => brand31(c).includes('IKEA')) &&
-            costco.length === catalogAll().filter((c) => brand31(c).includes('Costco')).length && // 件数跟目录现算
+            costco.length === catCardsN(catalogAll().filter((c) => brand31(c).includes('Costco'))) && // 件数跟目录现算
             costco.length > 0 &&
             / · Costco$/.test(line) &&
-            both === 8 &&
-            !noBr.querySelector('.br'),
+            both === 1 &&
+            noBr.querySelector('.br').offsetHeight === 0,
           `宜家 = ikea ${cn === en}（${cn.split(',').length}）· 宜家沙发 ${sofa.length} · 好市多 ${costco.length}「${line}」· strider amazon ${both}`
         );
       });
@@ -38278,7 +38291,7 @@ async function runPBTest() {
         const usd = cat31();
         const shown = (c) => Math.round(priceOf(c).v);
         const okUsd = usd.length > 0 && usd.every((c) => shown(c) >= 100 && shown(c) < 300);
-        const want = catalogAll().filter((c) => priceOf(c) && shown(c) >= 100 && shown(c) < 300).length;
+        const want = catCardsN(catalogAll().filter((c) => priceOf(c) && shown(c) >= 100 && shown(c) < 300));
         const n0 = usd.length;
         setCurrency('cad');
         const cad = cat31();
@@ -38319,11 +38332,11 @@ async function runPBTest() {
           .filter((c) => c.cat === '沙发 / 单椅')
           .map((c) => c.id)
           .join();
-        const raw = ids31(catalogAll().filter((c) => c.cat === '沙发 / 单椅'));
+        const raw = ids31(reps31(catalogAll()).filter((c) => c.cat === '沙发 / 单椅'));
         reset31();
         T(
           's31-sort',
-          r.every(Boolean) && n === catalogAll().length && back === raw,
+          r.every(Boolean) && n === catCardsN(catalogAll()) && back === raw,
           `价升 / 价降 / 宽升 / 宽降 ${r} · 选回缺省 = 原序 ${back === raw}`
         );
       });
@@ -38335,7 +38348,7 @@ async function runPBTest() {
         const a = cat31();
         Q('#catTurn').click();
         const b = cat31();
-        const want = catalogAll().filter((c) => (c.w <= 90 && c.d <= 200) || (c.d <= 90 && c.w <= 200)).length;
+        const want = catCardsN(catalogAll().filter((c) => (c.w <= 90 && c.d <= 200) || (c.d <= 90 && c.w <= 200)));
         const t = tags31();
         chip31('#catTags', 'turn').click();
         const c = cat31().length;
@@ -38454,7 +38467,7 @@ async function runPBTest() {
         buildCatalog();
         const then = cat31().length;
         Q('#catFavBtn').click();
-        const list = catalogAll()
+        const list = reps31(catalogAll())
           .slice(0, 14)
           .map((c) => c.id);
         for (const id of list) addItem(id);
@@ -38485,7 +38498,7 @@ async function runPBTest() {
         reset31();
         const set0 = STORE.set,
           ls0 = STORE.lsGet;
-        const [x, y, z] = catalogAll();
+        const [x, y, z] = reps31(catalogAll());
         let bad = null,
           mem = null,
           thrown = '';
@@ -38522,6 +38535,236 @@ async function runPBTest() {
           `写入抛错时内存里 ${mem}${thrown && ' · 抛出 ' + thrown} · 恢复后补写 ${back} · 与另一页合并 ${merged}`
         );
       });
+      /* ===== S31-2：同款不同色 = 一张卡 ===== */
+      const dots31 = (k) => [...k.querySelectorAll('.vd')];
+      const thumb31 = (k) => k.querySelector('.ph').dataset.thumb;
+      await sec('s31b-every-colour-reachable', async () => {
+        /* 每一条都在恰好一款里；同款 = 同分类同尺寸；把色点全摊开，目录里每个颜色都点得到，一个不丢 */
+        reset31();
+        const all = catalogAll(),
+          gs = [...new Set(all.map((c) => catGroupOf(c.id)))];
+        const once =
+          gs
+            .flatMap((g) => g.items.map((c) => c.id))
+            .sort()
+            .join() ===
+          all
+            .map((c) => c.id)
+            .sort()
+            .join();
+        const same = gs.every((g) => g.items.every((c) => ['cat', 'w', 'd', 'h'].every((f) => c[f] === g.items[0][f])));
+        const n0 = state.items.length;
+        for (const m of document.querySelectorAll('#catList .vdMore')) m.click();
+        const quiet = state.items.length === n0; // 点「+N」不许摆家具
+        const got = [];
+        for (const k of document.querySelectorAll('#catList .catGroup .catCard')) {
+          const d = dots31(k);
+          if (d.length) got.push(...d.map((b) => b.dataset.v));
+          else got.push(thumb31(k));
+        }
+        const miss = all.filter((c) => !got.includes(c.id)).map((c) => c.id);
+        const n = document.querySelectorAll('#catList .catGroup .catCard').length;
+        reset31();
+        T(
+          's31b-every-colour-reachable',
+          once && same && quiet && !miss.length && got.length === all.length && n === gs.length && n < all.length * 0.7,
+          `${all.length} 条 → ${n} 张卡 · 每条恰好一款 ${once} · 同款同尺寸 ${same} · 点不到的 ${miss.slice(0, 4).join() || '无'}`
+        );
+      });
+      await sec('s31b-dot-swaps-in-place', async () => {
+        reset31();
+        catOpenState.set('床 / 婴儿床', true);
+        buildCatalog();
+        const n0 = state.items.length,
+          k = cardOf31('sap-aq-m'),
+          read = () => [thumb31(k), k.querySelector('.sub b').textContent, k.querySelector('.vdN').textContent];
+        const a = read();
+        dots31(k)
+          .find((b) => b.dataset.v === 'sap-aq-b')
+          .click();
+        const b = read(),
+          stay = document.contains(k) && state.items.length === n0;
+        buildCatalog(); // 换单位 / 撤销都会重建：点过的颜色还在
+        const kept = thumb31(cardOf31('sap-aq-m'));
+        cardOf31('sap-aq-m').click();
+        const put = state.items[state.items.length - 1].ref;
+        const dt = new DataTransfer();
+        cardOf31('sap-aq-m').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const drag = dt.getData('text/x-miniden-ref');
+        cardOf31('sap-aq-m').dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+        undoStep();
+        reset31();
+        T(
+          's31b-dot-swaps-in-place',
+          a[0] === 'sap-aq-m' &&
+            b[0] === 'sap-aq-b' &&
+            a[1] !== b[1] &&
+            a[2] !== b[2] &&
+            stay &&
+            [kept, put, drag].every((x) => x === 'sap-aq-b'),
+          `${a.join(' ')} → ${b.join(' ')} · 没摆家具也没重建 ${stay} · 重建后 ${kept} · 点卡片摆 ${put} · 拖的是 ${drag}`
+        );
+      });
+      await sec('s31b-dots-keyboard', async () => {
+        /* 方向键在色点之间换颜色，不挪选中的家具；回车摆的是当前颜色 */
+        reset31();
+        addItem('nomad3-0');
+        const it = state.items[state.items.length - 1],
+          x0 = it.x,
+          y0 = it.y;
+        type31('nomad');
+        const k = cardOf31('nomad3-0'),
+          key = (el, kk) =>
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: kk, bubbles: true, cancelable: true }));
+        const stops = dots31(k).filter((b) => b.tabIndex === 0).length;
+        dots31(k)[0].focus();
+        key(document.activeElement, 'ArrowRight');
+        const a = thumb31(k),
+          f = document.activeElement.dataset.v;
+        key(document.activeElement, 'ArrowLeft');
+        key(document.activeElement, 'ArrowLeft');
+        const b = thumb31(k),
+          still = it.x === x0 && it.y === y0;
+        k.focus();
+        key(k, 'Enter');
+        const put = state.items[state.items.length - 1].ref;
+        undoStep();
+        undoStep();
+        reset31();
+        T(
+          's31b-dots-keyboard',
+          stops === 1 && a === 'nomad3-1' && f === a && b === 'nomad3-2' && still && put === b,
+          `Tab 停 ${stops} 处 · → ${a} · ←← ${b} · 家具没动 ${still} · 回车摆 ${put}`
+        );
+      });
+      await sec('s31b-colour-search', async () => {
+        /* 搜颜色 → 卡片就是那个颜色；中英文互通；不带空格也行 */
+        reset31();
+        const run = (q) => (type31(q), cat31());
+        const has = (l, id) => l.some((c) => c.id === id);
+        const cn = run('海军蓝'),
+          en = run('navy'),
+          glued = run('海军蓝沙发'),
+          white = run('白色'),
+          eric = run('Clementine');
+        const same = ids31(cn) === ids31(en);
+        const isWhite = white.every((c) => /白|white/i.test(c.name) || brand31(c).some((l) => /white/i.test(l)));
+        const other = run('沙发').find((c) => catSameGroup(c.id, 'nomad3-1'));
+        reset31();
+        T(
+          's31b-colour-search',
+          same &&
+            has(cn, 'nomad3-1') &&
+            has(cn, 'brittany-2') &&
+            has(glued, 'nomad3-1') &&
+            glued.length <= cn.length &&
+            white.length > 10 &&
+            isWhite &&
+            ids31(eric) === 'figgy-13' &&
+            other.id === 'nomad3-0',
+          `海军蓝 = navy ${same}（${cn.length}）· 海军蓝沙发 ${ids31(glued)} · 白色 ${white.length} 张全是白的 ${isWhite} · Clementine ${ids31(eric)} · 只搜沙发时仍是 ${other.id}`
+        );
+      });
+      await sec('s31b-price-filter-picks-colour', async () => {
+        /* 同款两个价：筛哪一档，卡片就换到落在那一档的颜色 */
+        reset31();
+        const at = (t) => {
+          catF.price.clear();
+          catF.price.add(t);
+          buildCatalog();
+          const k = cardOf31('sap-af-m');
+          return k ? thumb31(k) : '';
+        };
+        const hi = at('p3'),
+          lo = at('p2'),
+          no = at('p0');
+        reset31();
+        T(
+          's31b-price-filter-picks-colour',
+          hi === 'sap-af-m' && lo === 'sap-af-b' && no === '',
+          `800–2000 → ${hi} · 300–800 → ${lo} · 不到 100 → 「${no}」`
+        );
+      });
+      await sec('s31b-fav-by-style', async () => {
+        /* 收藏按款、记着颜色；以前按色收藏的几个合成一颗心，取消再点回来都还在 */
+        reset31();
+        type31('nomad');
+        const k = cardOf31('nomad3-0'),
+          fav = k.querySelector('.fav'),
+          on = () => fav.getAttribute('aria-pressed') === 'true';
+        dots31(k)[1].click();
+        fav.click();
+        dots31(k)[2].click();
+        const stays = on(),
+          stored = catFav.join();
+        type31('');
+        catPick.clear();
+        catF.fav = true;
+        buildCatalog();
+        const view = ids31(cat31());
+        catF.fav = false;
+        catFav = ['figgy-3', 'figgy-9', 'poang'];
+        STORE.set(CAT_FAV_KEY, JSON.stringify(catFav));
+        buildCatalog();
+        const n = Q('#catFavBtn').textContent;
+        const f2 = cardOf31('figgy-0').querySelector('.fav'),
+          on2 = f2.getAttribute('aria-pressed');
+        f2.click();
+        const off = catFav.join();
+        f2.click();
+        const back = catFav.slice().sort().join();
+        reset31();
+        T(
+          's31b-fav-by-style',
+          stays &&
+            stored === 'nomad3-1' &&
+            view === 'nomad3-1' &&
+            / 2$/.test(n) &&
+            on2 === 'true' &&
+            off === 'poang' &&
+            back === 'figgy-3,figgy-9,poang',
+          `换色后心还亮 ${stays} · 存 ${stored} · 只看收藏 ${view} · 旧收藏三条 =「${n}」· 取消剩 ${off} · 点回来 ${back}`
+        );
+      });
+      await sec('s31b-inspector-colour', async () => {
+        /* 检视面板换色：只换条目和盖上去的显示颜色，其余字段一个不动；一步撤销 */
+        reset31();
+        addItem('nomad3-0');
+        const it = state.items[state.items.length - 1];
+        Object.assign(it, { rot: 37, flip: true, z: 0.5, st: 'own', color: '#ff0000' });
+        selOnly(it.uid);
+        drawFurniture();
+        const row = Q('#pTintRow').offsetHeight > 0,
+          bs = dots31(Q('#pTints')),
+          u0 = undoRing.length,
+          was = JSON.stringify(it);
+        const lbl0 = Q('#pTintN').textContent;
+        bs.find((b) => b.dataset.v === 'nomad3-2').click();
+        const now = state.items.find((i) => i.uid === it.uid),
+          rest = (o) => {
+            const q = Object.assign({}, typeof o === 'string' ? JSON.parse(o) : o);
+            delete q.ref;
+            delete q.color;
+            return JSON.stringify(q);
+          };
+        const ok = now.ref === 'nomad3-2' && !now.color && rest(now) === rest(was),
+          steps = undoRing.length - u0,
+          lbl = Q('#pTintN').textContent,
+          title = Q('#pTitle').textContent;
+        undoStep();
+        const undone = state.items.find((i) => i.uid === it.uid);
+        const back = undone.ref === 'nomad3-0' && undone.color === '#ff0000';
+        undoStep();
+        addItem('kivik3');
+        const none = Q('#pTintRow').offsetHeight === 0;
+        undoStep();
+        reset31();
+        T(
+          's31b-inspector-colour',
+          row && bs.length === 3 && ok && steps === 1 && back && none && lbl !== lbl0 && /炭灰/.test(title),
+          `三个色点 ${bs.length} · 其余字段不动 ${ok} · ${steps} 步撤销、撤回原样 ${back} · 「${lbl}」· 没有别的颜色的不出这一行 ${none}`
+        );
+      });
       await sec('s31-narrow-200', async () => {
         /* 200 px、加元、英制、条件全开：没有元素伸出目录栏 */
         reset31();
@@ -38537,6 +38780,7 @@ async function runPBTest() {
         for (const k of ['IKEA', 'Costco', 'Bayside Furnishings']) catF.store.add(k);
         catF.sort = 'pd';
         catFav = ['colin-0'];
+        catDotsAll.add(catGroupOf('figgy-0').key);
         const over = () => {
           const R = el.getBoundingClientRect();
           return [...el.querySelectorAll('*')].filter((e) => {

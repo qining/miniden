@@ -495,6 +495,28 @@ async function runEntry(entry) {
         await sleep(80);
       }
     },
+    /* 目录里同款不同色是一张卡（S31-2）：要的那个颜色没显示就真点它的色点（藏在「+N」里先点开），返回这张卡的选择器 */
+    async pickCard(ref, why = ref) {
+      const card = `.catCard:has(.ph[data-thumb="${ref}"])`;
+      const id = JSON.stringify(ref);
+      await t.waitFor(
+        `[...document.querySelectorAll('.catCard .ph')].some(e=>catSameGroup(e.dataset.thumb, ${id}))`,
+        8000,
+        '目录里有 ' + why
+      );
+      if (!(await t.eval(`!!document.querySelector(${JSON.stringify(card)})`))) {
+        const dot = `.catCard .vd[data-v="${ref}"]`;
+        if (!(await t.eval(`!!document.querySelector(${JSON.stringify(dot)})`))) {
+          const cur = await t.eval(
+            `[...document.querySelectorAll('.catCard .ph')].find(e=>catSameGroup(e.dataset.thumb, ${id})).dataset.thumb`
+          );
+          await t.click(`.catCard:has(.ph[data-thumb="${cur}"]) .vdMore`);
+        }
+        await t.click(dot);
+        await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 4000, '卡片换成 ' + ref);
+      }
+      return card;
+    },
     async click(target, opt = {}) {
       if (typeof target === 'string') await t.openMenuFor(target);
       const p = typeof target === 'string' ? await t.rectOf(target) : target;

@@ -364,8 +364,7 @@ const flowOf = (story) => ({
       const nm = await t.eval(`(CATALOG.find(c=>c.id===${JSON.stringify(b.ref)})||{}).name`);
       await t.step('买一件：' + nm, '搜索 → 点卡片 → 转方向 → 拖到位');
       await t.type('#catSearch', nm.split(/[ ·]/)[0]);
-      const card = `.catCard:has(.ph[data-thumb="${b.ref}"])`;
-      await t.waitFor(`!!document.querySelector(${JSON.stringify(card)})`, 8000, '搜得到 ' + b.ref);
+      const card = await t.pickCard(b.ref);
       const n0 = await t.eval('state.items.length');
       await t.click(card);
       await t.waitFor(`state.items.length===${n0 + 1}`, 6000, b.ref + ' 摆进来');
