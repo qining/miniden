@@ -108,7 +108,7 @@ window.addEventListener('load', ()=>{ setTimeout(async ()=>{
     g.traverse(o=>{ if(!o.isMesh||!o.material) return;
       const m=Array.isArray(o.material)?o.material[0]:o.material;
       mesh++; mats.add(m.uuid);
-      if(o.geometry&&o.geometry.attributes.position) tri+=o.geometry.attributes.position.count/3;
+      if(o.geometry&&o.geometry.attributes.position) tri+=(o.geometry.index||o.geometry.attributes.position).count/3;   // 索引几何按索引数，否则少数
       if(exempt(m)){ skip++; return; }
       if(!m.map) noMap++;
       if(!m.normalMap && !(m.userData&&m.userData.noNrm)) noNrm++; });

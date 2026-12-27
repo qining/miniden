@@ -3102,6 +3102,46 @@ async function run3DTest() {
         if (e.length) b3bad.push(sp.id + ':' + e.join('/'));
       }
       T('b3-models-fit', B3.length === 30 && !b3bad.length, B3.length + ' 件 · ' + (b3bad.join(' | ') || '都合格'));
+      /* S31 第 1 批（北美家具店 10 件 / 23 个条目）：包围盒与目录尺寸差 ≤ 1 cm、走专属模型、品牌和店都认得出 */
+      const S31 = CATALOG.filter((c) =>
+        /^(benchwright|wemcbed|nomad3|tisdale|kaysville|linden|gwshaker|arbon|layla|shalini)-/.test(c.id)
+      );
+      const s31bad = [];
+      for (const sp of S31) {
+        const r = fitOf(sp),
+          off = [sp.w, sp.d, sp.h].map((v, i) => (r.f[i] - 1) * v),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (!off.every((v) => Math.abs(v) <= 1)) e.push('差 ' + off.map((v) => v.toFixed(1)).join('/') + ' cm');
+        if (!(Math.abs(r.ct.x) < 0.03 && Math.abs(r.ct.z) < 0.03)) e.push('重心偏');
+        if (!(r.minY > -0.02)) e.push('沉地板 ' + r.minY);
+        if (!(sp.price > 0) && sp.noPrice !== true) e.push('没写价格');
+        if (!CATPACK.brandOf(sp)) e.push('没有品牌');
+        if (e.length) s31bad.push(sp.id + ':' + e.join('/'));
+      }
+      T(
+        's31-batch1-fit',
+        S31.length === 23 && new Set(S31.map((c) => c.model)).size === 10 && !s31bad.length,
+        S31.length + ' 条 · ' + (s31bad.join(' | ') || '都合格')
+      );
+      /* Tisdale：L 形 + 另一头的脚凳 —— 茶几摆在中间不算撞，压到脚凳算撞；左右翻转以后跟着换边 */
+      const tis = CATALOG.find((c) => c.id === 'tisdale-0'),
+        ped = { w: 60, d: 60, h: 40, kind: 'coffeeTable' };
+      const tisHit = (flip, dx) =>
+        obbOverlap(
+          Object.assign({ x: 0, y: 0, rot: 0 }, flip ? { flip: true } : {}),
+          tis,
+          { x: cm2ft(dx), y: cm2ft(50), rot: 0 },
+          ped
+        );
+      const tisGot = [false, true].map((f) => [-138, -50, 50, 138].map((x) => +tisHit(f, x)).join(''));
+      T(
+        's31-tisdale-footprint',
+        tisGot.join() === '1001,1001' && footParts({ x: 0, y: 0, rot: 0 }, tis).length === 3,
+        tisGot.join(' / ')
+      );
+      const tisEdge = [false, true].map((f) => [-60, 60].map((x) => +tisHit(f, x)).join(''));
+      T('s31-tisdale-flip', tisEdge.join() === '01,10', tisEdge.join(' / '));
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);

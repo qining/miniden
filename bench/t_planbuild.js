@@ -38264,7 +38264,8 @@ async function runPBTest() {
             allIkea &&
             sofa.length > 0 &&
             sofa.every((c) => brand31(c).includes('IKEA')) &&
-            costco.length === 5 &&
+            costco.length === catalogAll().filter((c) => brand31(c).includes('Costco')).length && // 件数跟目录现算
+            costco.length > 0 &&
             / · Costco$/.test(line) &&
             both === 8 &&
             !noBr.querySelector('.br'),
