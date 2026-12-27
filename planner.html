@@ -8320,6 +8320,8 @@ function drawFurniture(){
     const a=boxes[i]; if((a.spec.kind==='rug')) continue;
     const why=[];
     const c = isLight(a.spec) ? null : GEO_PTS.obbCorners(a.it.x, a.it.y, cm2ft(a.spec.w), cm2ft(a.spec.d), a.it.rot||0);
+    /* L 形沙发按两截算（同「和别的家具重叠」）：柱子、墙角、门扇落在空着的那个拐角里不算插墙 / 挡门（以前按外包矩形，照样标红） */
+    const cs = !c ? [] : lDims(a.spec) ? footParts(a.it, a.spec).map(([o, q])=>GEO_PTS.obbCorners(o.x, o.y, cm2ft(q.w), cm2ft(q.d), o.rot||0)) : [c], clip=P=>cs.reduce((v, q)=>v+GEO_PTS.convexClipArea(P, q), 0);
     const high = vSpanIt(a.it, a.spec)[0] >= doorHeadMax();   // S19：整件高过门洞上沿的壁挂件：不挡门、不压楼梯（插墙照样判）
     for(let j=0;j<boxes.length;j++){
       if(i===j) continue; const b=boxes[j];
@@ -8328,11 +8330,11 @@ function drawFurniture(){
       if(!vOverlapIt(a.it,a.spec,b.it,b.spec)) continue;      // 高度不重叠（如吸顶灯 vs 矮家具 / 壁挂电视 vs 下面的电视柜）不算碰撞
       if(obbOverlap(a.it,a.spec,b.it,b.spec)){ why.push('overlap'); break; }
     }
-    if(c && !high && stObs.length && stObs.some(P=>GEO_PTS.convexClipArea(P, c) > 0.05)) why.push('onStair');
-    if(c && obsP && obsP.polys.some(P=>GEO_PTS.convexClipArea(P, c) > WALL_TOL)) why.push('inWall');
-    if(c && fobs.length && hitsFixed(a.spec, c, vSpanIt(a.it, a.spec), fobs)) why.push('onFixture');
+    if(c && !high && stObs.length && stObs.some(P=>clip(P) > 0.05)) why.push('onStair');
+    if(c && obsP && obsP.polys.some(P=>clip(P) > WALL_TOL)) why.push('inWall');
+    if(c && fobs.length && cs.some(q=>hitsFixed(a.spec, q, vSpanIt(a.it, a.spec), fobs))) why.push('onFixture');
     if(c && !high && sweeps.length){
-      const hitD = sweeps.filter(d=>GEO_PTS.convexClipArea(d.poly, c) > DOOR_TOL);
+      const hitD = sweeps.filter(d=>clip(d.poly) > DOOR_TOL);
       if(hitD.length){ why.push('blocksDoor'); for(const d of hitD) if(!blockedSweeps.includes(d)) blockedSweeps.push(d); }
     }
     /* 离地框把「顶 ≤ 层高」夹住了，但改低层高 / 放进一件比层高还高的柜子 / 改自定义件的高度都绕得过去：

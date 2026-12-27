@@ -39240,6 +39240,47 @@ async function runPBTest() {
         );
       });
 
+      /* L 形沙发空着的拐角里立一根柱子：不算插进墙里（翻了左右手也一样）；柱子落在坐的那截上照旧标红 */
+      await run91('s32-l-sofa-notch', async () => {
+        plan91([
+          [0, 0, 30, 0],
+          [30, 0, 30, 24],
+          [30, 24, 0, 24],
+          [0, 24, 0, 0],
+        ]);
+        setWallEdit(false);
+        const c = CATALOG.find((x) => x.model === 'kivikL'),
+          W = cm2ft(c.w),
+          D = cm2ft(c.d),
+          got = [];
+        for (const flip of [false, true])
+          for (const sg of [-1, 1]) {
+            DOC.solids = [];
+            const x = 15 + sg * (W / 2 - 1.2),
+              y = 12 + D / 2 - 1.2;
+            pushUserPoly([
+              [x - 0.7, y - 0.7],
+              [x + 0.7, y - 0.7],
+              [x + 0.7, y + 0.7],
+              [x - 0.7, y + 0.7],
+            ]);
+            geoChanged();
+            state.items = [];
+            addItem(c.id);
+            const it = state.items[0];
+            Object.assign(it, { x: 15, y: 12, rot: 0 });
+            if (flip) it.flip = true;
+            drawFurniture();
+            got.push((furnWhy.get(it.uid) || []).join('+') || '无');
+          }
+        state.items = items91;
+        T(
+          's32-l-sofa-notch',
+          got.join() === '无,inWall,inWall,无',
+          '没翻：空角 / 坐垫 · 翻了：坐垫 / 空角 = ' + got.join(' · ')
+        );
+      });
+
       /* 出图页开着尺寸标注：名义的「宽 × 深」不再写；标注放不下的小房间把净尺寸写在名字下。关着照旧 */
       await run91('s32-print-one-size', async () => {
         plan91([
