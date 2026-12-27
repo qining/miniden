@@ -638,6 +638,7 @@
   #catChips button:hover, #catMine button:hover, #catSize .cfRow button:hover, #catTags button:hover{color:var(--text); border-color:var(--muted);}
   #catSize .cfRow button{padding:0 7px;} #catTags button.all{border-color:transparent; text-decoration:underline;}
   #catChips button.on, #catMine button.on, #catSize .cfRow button.on, #catTags button.tag{background:var(--sel-bg); color:var(--sel-text); border-color:var(--accent-line);}
+  #catChips button:disabled{opacity:.45; cursor:default;}
   #customForm h3{font-size:12px; color:var(--muted); margin-bottom:8px;}
   #customForm .row{display:flex; gap:6px; margin-bottom:6px;}
   #customForm input{width:100%; font-size:12px;}
@@ -1305,8 +1306,8 @@
         <button class="btn" id="catSizeClr" title="清除尺寸筛选">清除</button>
         <span id="catSizeN"></span>
       </div>
-      <div id="catTags" style="display:none"></div>
       <div id="catChips"></div>
+      <div id="catTags" style="display:none"></div>
       <div id="catMine" style="display:none"><button id="catFavBtn" type="button"></button><button id="catRecBtn" type="button"></button></div></div>
     <div id="catList"></div>
     <div id="decoPanel" style="display:none">
@@ -2091,10 +2092,19 @@ const CATALOG = [
  {id:'altari-1', cat:'沙发 / 单椅', name:'Altari 三人沙发 · 板岩蓝黑 Slate', w:215.9, d:96.5, h:94, noPrice:true, color:'#43454b', color2:'#c9ccd0', kind:'sofa', model:'altari', seatH:50.8, url:'https://www.ashleyfurniture.com/p/altari_sofa/8721338.html', note:'官方尺寸图 85×38×37″，座高 20″、扶手高 26″；官网现价没核实到（摘要里的 $649.99 是六年多以前的页面，经销商 $450–$780 不等），不计价（2026-12-26）；含两只抱枕'},
 ];
 /* 目录侧栏分类的显示顺序（未列出的分类，如用户自定义，按出现顺序附后） */
-/* F4（X36 的分类部分）：目录顶部分类芯片 = 跳转（展开对应的组并滚过去）；「全部」= 回到顶部 */
-const CAT_CHIPS=[['全部',null],['卧室',['床 / 婴儿床','床头柜','衣柜']],['客厅',['沙发 / 单椅','茶几 / 边几','电视 / 家电','壁炉']],['餐厅',['餐椅 / 吧凳','餐桌']],
-  ['书房',['书桌','办公椅']],['儿童',['儿童沙发','手推车','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具']],['收纳',['收纳 / 搁架','入户 / 衣物']],
+/* S31-2：目录顶部的房间按钮 = 筛选，只看这个房间会用的分类（以前是跳转）。[名字, 主分类, 也会用到的分类]：
+   主分类各归一个按钮，合起来就是「全部」时的分组次序；一个分类可以在好几个房间里（地毯 = 客厅 / 卧室 / …）。
+   新加分类要进这张表（t_planbuild 的 s31b-room-map 守着）；表里没有的分类（自定义件、目录包自己起的名字）不知道归哪间，哪个房间都照样显示 */
+const CAT_CHIPS=[['全部',null],
+  ['卧室',['床 / 婴儿床','床头柜','衣柜'],['收纳 / 搁架','台灯','落地灯','地毯 / 爬行垫','绿植 / 装饰']],
+  ['客厅',['沙发 / 单椅','茶几 / 边几','电视 / 家电','壁炉'],['收纳 / 搁架','落地灯','台灯','地毯 / 爬行垫','绿植 / 装饰']],
+  ['餐厅',['餐椅 / 吧凳','餐桌'],['收纳 / 搁架','地毯 / 爬行垫','绿植 / 装饰']],
+  ['书房',['书桌','办公椅'],['收纳 / 搁架','台灯','落地灯','地毯 / 爬行垫','绿植 / 装饰']],
+  ['儿童',['儿童沙发','手推车','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具'],['床 / 婴儿床','收纳 / 搁架','地毯 / 爬行垫']],
+  ['收纳',['收纳 / 搁架','入户 / 衣物'],['衣柜','床头柜','手推车']],
   ['灯具',['落地灯','台灯','固定灯具']],['地毯与装饰',['地毯 / 爬行垫','绿植 / 装饰']]];
+const CAT_KNOWN=new Set(CAT_CHIPS.flatMap(c=>c[1]||[]));
+function catRoomCats(room){ const r=CAT_CHIPS.find(c=>c[0]===room); return r && r[1] ? [...r[1], ...(r[2]||[])] : null; }
 const CAT_ORDER = ['床 / 婴儿床','床头柜','衣柜','沙发 / 单椅','儿童沙发','餐椅 / 吧凳','办公椅','餐桌','茶几 / 边几','电视 / 家电','壁炉','书桌','收纳 / 搁架','手推车','入户 / 衣物','绿植 / 装饰','落地灯','台灯','固定灯具','地毯 / 爬行垫','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具'];
 
 /* =====================================================================
@@ -27439,7 +27449,7 @@ function observeThumbs(container){
    搜索期间全展开是临时的（搜索结果当然都要露出来），不写进这里。 */
 const catOpenState = new Map();
 const catSize = {w:null, d:null};   // S24d：cm；null = 不限
-const catF = {price:new Set(), store:new Set(), sort:'', turn:false, fav:false, recent:false};   // S31：空 / false = 不限
+const catF = {room:'', price:new Set(), store:new Set(), sort:'', turn:false, fav:false, recent:false};   // S31：空 / false = 不限
 /* =====================================================================
    S31-2：同款不同色 = 一张卡片（判据在 src/catalog/variants.ts）。这里只管「卡片上现在是哪个颜色」：
    目录、分组、件数、收藏、最近用过都按款数；摆进户型的、清单里的仍是那个颜色自己的条目 id。
@@ -27518,6 +27528,7 @@ function catTierOf(c){ if(isBuiltIn(c)) return ''; const p=priceOf(c); return CA
 /* skip = 当这一组条件不存在（零结果时算「去掉它还有几件」） */
 function catPass(c, skip){
   if(!catFits(c, skip==='w' ? null : catSize.w, skip==='d' ? null : catSize.d)) return false;
+  if(catF.room && !catSwap && skip!=='room' && CAT_KNOWN.has(c.cat) && !catRoomCats(catF.room).includes(c.cat)) return false;   // 「换一件」本来就只看同一类，房间不再叠上去
   if(catF.price.size && skip!=='price' && !catF.price.has(catTierOf(c))) return false;
   if(catF.store.size && skip!=='store' && !CATPACK.brandLabels(c).some(l=>catF.store.has(l))) return false;
   if(catF.fav && skip!=='fav' && !catFav.includes(c.id)) return false;
@@ -27526,6 +27537,7 @@ function catPass(c, skip){
 }
 function catConds(){
   const L=(cm)=>doorLenToUI(cm2ft(cm))+' '+doorLenUnit(), o=[];
+  if(catF.room && !catSwap) o.push({g:'room', text:'房间 '+catF.room});
   if(catSize.w!=null) o.push({g:'w', text:'宽 ≤ '+L(catSize.w)});
   if(catSize.d!=null) o.push({g:'d', text:'深 ≤ '+L(catSize.d)});
   if(catF.price.size) o.push({g:'price', text:'价位 '+catTiersOn().map(catTierText).join(' / ')});
@@ -27538,11 +27550,12 @@ function catTiersOn(){ return [...CATPACK.PRICE_TIERS.map(t=>t.id), 'na'].filter
 function catRelax(g){
   if(g==='w' || g==='d'){ catSize[g]=null; $(g==='w' ? '#catW' : '#catD').value=''; catSizeUI(); }
   else if(g==='price' || g==='store') catF[g].clear();
+  else if(g==='room') catF.room='';
   else if(g==='fav' || g==='recent') catF[g]=false;
   else if(g==='q') $('#catSearch').value='';
 }
 function catClearAll(keepSort){
-  for(const g of ['price','store','fav','recent','w','d']) catRelax(g);
+  for(const g of ['room','price','store','fav','recent','w','d']) catRelax(g);
   catF.turn=false; if(!keepSort) catF.sort='';
 }
 function catSortCmp(){
@@ -27618,6 +27631,7 @@ function catFilterUI(n){
   for(const c of catConds()) if(c.g==='w' || c.g==='d') tags.push([c.g, c.text]);
   if(catF.turn && sized) tags.push(['turn', '可以转 90°']);
   const nPanel=tags.length;
+  if(catF.room && !catSwap) tags.unshift(['room', catF.room]);
   if(catF.fav) tags.push(['fav', '收藏']); if(catF.recent) tags.push(['recent', '最近用过']);
   const fb=$('#catFilterBtn'); fb.textContent = nPanel ? '筛选 · '+nPanel+' ▾' : '筛选 ▾'; fb.classList.toggle('on', !!nPanel);
   const tb=$('#catTags'), ts=JSON.stringify(tags);
@@ -27630,6 +27644,7 @@ function catFilterUI(n){
     if(had>=0){ const bs=tb.querySelectorAll('button'); (bs.length ? bs[Math.min(had, bs.length-1)] : fb).focus(); } }
   if(tags.length) $('#catTagN').textContent=n+' 件';
   $('#catSize').classList.toggle('tagged', tags.length>0);
+  $('#catChips').querySelectorAll('button').forEach(b=>{ const on=!catSwap && b.dataset.chip===(catF.room || '全部'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled=!!catSwap; });
   catMineUI();
 }
 catPrefLoad();
@@ -27867,7 +27882,7 @@ function catEmptyUI(listEl, filter, q, sized, sw, all, hit){
     if(!more){ const row=document.createElement('div'); row.className='catEmptyChips'; const lb=document.createElement('span'); lb.textContent='按分类看：'; row.appendChild(lb);
     for(const [label, cats] of CAT_CHIPS){ if(!cats) continue;
       const b=document.createElement('button'); b.type='button'; b.className='btn'; b.dataset.chip=label; b.textContent=label;
-      b.onclick=()=>{ b.blur(); $('#catSearch').value=''; buildCatalog(''); const cb=[...$('#catChips').querySelectorAll('button')].find(x=>x.dataset.chip===label); if(cb) cb.click(); };
+      b.onclick=()=>{ b.blur(); $('#catSearch').value=''; catSetRoom(label); };
       row.appendChild(b); }
     em.appendChild(row); }
     const near=catNearest(raw, all.filter(c=>catPass(c)), 4);
@@ -27967,8 +27982,8 @@ function buildCatalog(filter){
     for(const k of Object.keys(cats)) cats[k].sort((a,b)=>rk(a)-rk(b)); }
   else if(toks.length){ for(const k of Object.keys(cats)) cats[k].sort((a,b)=>score.get(a)-score.get(b)); }   // S28-07：稳定排序，同分照目录原序
   let first=true;
-  // QA Q12：目录面板按分类芯片的分组排（同一个芯片的组挨在一起，点芯片跳过去就是整段）；采购清单仍按 CAT_ORDER
-  const _chipOrder = CAT_CHIPS.flatMap(c=>c[1]||[]);
+  // QA Q12：目录面板按分类芯片的分组排（同一个芯片的组挨在一起，同一间的挨着）；采购清单仍按 CAT_ORDER
+  const _chipOrder = catF.room && !sw ? catRoomCats(catF.room) : [...CAT_KNOWN];   // 选了房间：这个房间自己的分类在前
   const _ordered = [..._chipOrder, ...CAT_ORDER.filter(k=>!_chipOrder.includes(k))].filter(k=>cats[k]);
   const _rest = Object.keys(cats).filter(k=>!_ordered.includes(k));
   const _seq = [..._ordered, ..._rest];
@@ -29269,19 +29284,15 @@ $('#cfAdd').onclick=()=>{
   if(openMenuId==='cfOpen') closeMenus();
 };
 $('#cfCancel').onclick=()=>{ $('#cfCancel').blur(); closeMenus(); };
+/* S31-2：房间 = 筛选。再点一次同一个 / 点「全部」= 不限 */
+function catSetRoom(label){ catF.room = catRoomCats(label) ? label : ''; buildCatalog(); $('#catList').scrollTop=0; }
 function catChipsUI(){
   const box=$('#catChips'); if(!box || box.childElementCount) return;
-  $('#catSearch').addEventListener('input', ()=>box.querySelectorAll('button.on').forEach(x=>x.classList.remove('on')));   // QA Q12：搜索后芯片不再亮着
-  for(const [label, cats] of CAT_CHIPS){
-    const b=document.createElement('button'); b.textContent=label; b.dataset.chip=label;
-    b.onclick=()=>{ b.blur();
-      box.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b && !!cats));
-      if(!cats){ $('#catList').scrollTop=0; return; }
-      for(const c of cats) catOpenState.set(c, true);
-      buildCatalog();
-      const g=[...$('#catList').querySelectorAll('.catGroup')].find(x=>{ const h=x.querySelector('h3'); return h && cats.some(c=>h.textContent.indexOf(c)===0); });
-      if(g){ $('#catList').scrollTop = g.offsetTop - $('#catList').offsetTop; }
-    };
+  box.setAttribute('role','group'); box.setAttribute('aria-label','只看这个房间会用的');
+  for(const [label] of CAT_CHIPS){
+    const b=document.createElement('button'); b.type='button'; b.textContent=label; b.dataset.chip=label; b.title=label==='全部' ? '不限房间' : '只看'+label+'会用的，再点一次取消';
+    b.onclick=ev=>{ if(ev.detail) b.blur(); catSetRoom(catF.room===label ? '' : label); };
+    if(label==='全部'){ b.classList.add('on'); b.setAttribute('aria-pressed','true'); } else b.setAttribute('aria-pressed','false');
     box.appendChild(b);
   }
 }

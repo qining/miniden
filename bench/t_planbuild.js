@@ -29330,6 +29330,7 @@ async function runPBTest() {
             cards: document.querySelectorAll('#catList .catGroup .catCard').length,
             on: (Q('#catChips button.on') || {}).dataset ? Q('#catChips button.on').dataset.chip : '',
           };
+          catSetRoom(''); // 芯片现在是筛选（S31-2），收尾要点掉
           const n0 = state.items.length;
           cards77('shelfz');
           const card = Q('#catEmpty .catCard');
@@ -38763,6 +38764,116 @@ async function runPBTest() {
           's31b-inspector-colour',
           row && bs.length === 3 && ok && steps === 1 && back && none && lbl !== lbl0 && /炭灰/.test(title),
           `三个色点 ${bs.length} · 其余字段不动 ${ok} · ${steps} 步撤销、撤回原样 ${back} · 「${lbl}」· 没有别的颜色的不出这一行 ${none}`
+        );
+      });
+      /* ===== S31-2：房间按钮 = 筛选 ===== */
+      const chip31b = (l) => [...Q('#catChips').querySelectorAll('button')].find((b) => b.dataset.chip === l);
+      const lit31b = () => [...document.querySelectorAll('#catChips .on')].map((b) => b.dataset.chip).join();
+      await sec('s31b-room-map', async () => {
+        /* 内置目录的每个分类都进了表，表里没有目录里不存在的分类；每个分类恰好一个主房间 */
+        const cats = [...new Set(CATALOG.map((c) => c.cat))];
+        const prim = CAT_CHIPS.flatMap((c) => c[1] || []);
+        const lost = cats.filter((c) => prim.filter((x) => x === c).length !== 1);
+        const ghost = CAT_CHIPS.flatMap((c) => [...(c[1] || []), ...(c[2] || [])]).filter((c) => !cats.includes(c));
+        const inRoom = (r, c) => catRoomCats(r).includes(c);
+        T(
+          's31b-room-map',
+          !lost.length &&
+            !ghost.length &&
+            inRoom('卧室', '床头柜') &&
+            ['客厅', '卧室'].every((r) => inRoom(r, '地毯 / 爬行垫')) &&
+            !inRoom('客厅', '床 / 婴儿床'),
+          `${cats.length} 个分类 · 没归房间 / 归了两次 ${lost.join() || '无'} · 目录里没有的 ${ghost.join() || '无'}`
+        );
+      });
+      await sec('s31b-room-filter', async () => {
+        reset31();
+        const all0 = cat31().length,
+          lit0 = lit31b();
+        chip31b('客厅').click();
+        const got = cat31(),
+          cats = [...new Set(got.map((c) => c.cat))],
+          want = catCardsN(catalogAll().filter((c) => !CAT_KNOWN.has(c.cat) || catRoomCats('客厅').includes(c.cat)));
+        const first = Q('#catList .catGroup h3').textContent,
+          tag = Q('#catTags .tag').textContent,
+          lit = lit31b(),
+          heads = [...document.querySelectorAll('#catList .catGroup')].every(
+            (g) => +g.querySelector('h3 small').textContent === g.querySelectorAll('.catCard').length
+          );
+        type31('宜家');
+        chip31('#catPrice', 'p1').click();
+        const stack = cat31(),
+          keep = lit31b();
+        type31('');
+        chip31('#catPrice', 'p1').click();
+        chip31b('卧室').click();
+        const sw =
+          lit31b() + ':' + cat31().some((c) => c.cat === '床头柜') + cat31().some((c) => c.cat === '沙发 / 单椅');
+        chip31b('卧室').click();
+        const off = cat31().length;
+        chip31b('书房').click();
+        chip31b('全部').click();
+        const off2 = cat31().length;
+        chip31b('书房').click();
+        Q('#catTags .tag').click();
+        const off3 = cat31().length,
+          litEnd = lit31b();
+        reset31();
+        T(
+          's31b-room-filter',
+          lit0 === '全部' &&
+            lit === '客厅' &&
+            got.length === want &&
+            got.length < all0 &&
+            !cats.includes('床 / 婴儿床') &&
+            cats.includes('地毯 / 爬行垫') &&
+            /^沙发 \/ 单椅/.test(first) &&
+            /^客厅/.test(tag) &&
+            heads &&
+            keep === '客厅' &&
+            stack.length > 0 &&
+            stack.every((c) => catRoomCats('客厅').includes(c.cat) && brand31(c).includes('IKEA')) &&
+            sw === '卧室:truefalse' &&
+            [off, off2, off3].every((n) => n === all0) &&
+            litEnd === '全部',
+          `客厅 ${got.length}（应 ${want}，全部 ${all0}）· 第一组「${first}」· 标签「${tag}」· 叠上宜家 + 100–300：${stack.length} · 换卧室 ${sw} · 再点 / 点全部 / 点掉标签 ${[off, off2, off3]}`
+        );
+      });
+      await sec('s31b-room-zero-and-swap', async () => {
+        /* 房间把搜到的全挡住 → 说清是房间、点一下放宽；不认识的分类哪个房间都在；「换一件」不受房间影响 */
+        reset31();
+        chip31b('书房').click();
+        type31('马桶垫xx');
+        type31('婴儿床');
+        const tx = (Q('#catEmpty') || {}).textContent || '';
+        const b = document.querySelector('#catRelax button[data-k="room"]');
+        const n = b ? +/→ (\d+) 件/.exec(b.textContent)[1] : 0;
+        if (b) b.click();
+        const after = cat31().length;
+        reset31();
+        const odd = catPass(Object.assign({}, CATALOG[0], { id: 'odd', cat: '园艺' }));
+        catF.room = '书房';
+        const oddIn = catPass(Object.assign({}, CATALOG[0], { id: 'odd', cat: '园艺' }));
+        addItem('malm_q');
+        swapStart([state.items[state.items.length - 1]]);
+        const beds = cat31();
+        const off = chip31b('书房').disabled;
+        swapEnd();
+        const back = lit31b();
+        undoStep();
+        reset31();
+        T(
+          's31b-room-zero-and-swap',
+          /房间 书房/.test(tx) &&
+            n > 0 &&
+            after === n &&
+            odd &&
+            oddIn &&
+            beds.length > 0 &&
+            beds.every((c) => c.cat === '床 / 婴儿床') &&
+            off &&
+            back === '书房',
+          `「${tx.slice(0, 50)}」→ 写 ${n} 件、点了 ${after} 件 · 陌生分类照样在 ${oddIn} · 换床时候选 ${beds.length} 张床、按钮停用 ${off}、收起后回到 ${back}`
         );
       });
       await sec('s31-narrow-200', async () => {

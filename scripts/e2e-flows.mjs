@@ -9137,4 +9137,57 @@ export const FLOWS = [
       t.assert('s31b-search-navy', navy.includes('nomad3-1') && !navy.includes('nomad3-2'), navy.join());
     },
   },
+
+  {
+    name: 's31b-rooms',
+    title:
+      'S31-2 房间按钮 = 筛选：真点「客厅」只剩客厅会用的 → 叠搜索 → 零结果点「去掉房间」放宽 → 再点一次取消 → 键盘按「卧室」',
+    run: async (t) => {
+      const st = () =>
+        t.eval(`({n:document.querySelectorAll('#catList .catGroup .catCard').length,
+          on:[...document.querySelectorAll('#catChips .on')].map(b=>b.dataset.chip).join(),
+          tags:[...document.querySelectorAll('#catTags .tag')].map(b=>b.textContent),
+          heads:[...document.querySelectorAll('#catList .catGroup h3')].map(h=>h.firstChild.textContent), top:document.querySelector('#catList').scrollTop})`);
+      const s0 = await st();
+      const at = () => t.rectOf('#catChips button[data-chip="客厅"]');
+      const p0 = await at();
+      await t.click('#catChips button[data-chip="客厅"]');
+      const s1 = await st(),
+        p1 = await at();
+      t.assert('s31b-room-chip-stays', p0.x === p1.x && p0.y === p1.y, '点了以后按钮没挪位置：原地再点一次就是取消');
+      await t.shot('s31b-room-living');
+      t.assert(
+        's31b-room-click',
+        s1.on === '客厅' &&
+          s1.n < s0.n &&
+          s1.heads[0] === '沙发 / 单椅' &&
+          !s1.heads.includes('床 / 婴儿床') &&
+          s1.tags.length === 1,
+        `${s0.n} → ${s1.n} 件 · ${s1.heads.join('、')} · 标签 ${s1.tags}`
+      );
+      await t.type('#catSearch', '婴儿床');
+      const s2 = await st();
+      await t.shot('s31b-room-zero');
+      await t.click('#catRelax button[data-k="room"]');
+      const s3 = await st();
+      t.assert(
+        's31b-room-zero-relax',
+        s2.n === 0 && s2.on === '客厅' && s3.n > 0 && s3.on === '全部',
+        `零结果 → 放宽后 ${s3.n} 件`
+      );
+      await t.type('#catSearch', '');
+      await t.click('#catChips button[data-chip="书房"]');
+      const s4 = await st();
+      await t.click('#catChips button[data-chip="书房"]');
+      const s5 = await st();
+      await t.eval(`document.querySelector('#catChips button[data-chip="卧室"]').focus()`);
+      await t.key('Enter', 'Enter', 13);
+      const s6 = await st();
+      t.assert(
+        's31b-room-toggle-and-key',
+        s4.on === '书房' && s5.on === '全部' && s5.n === s0.n && s6.on === '卧室' && s6.heads.includes('床头柜'),
+        `书房 ${s4.n} → 再点一次 ${s5.n} · 回车「卧室」${s6.n}`
+      );
+    },
+  },
 ];
