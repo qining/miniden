@@ -230,7 +230,7 @@ open('/tmp/planner_check.js','w').write(m.group(1))
 #     + 重新生成 12 个 bench HTML（4 脚本 × source/dist/公开入口，work/ 下 gitignore）
 #     改完 app.html / bench/*.js 之后必跑（dist 与根 planner.html 都是构建产物，不同步就是过期副本）
 
-# 3) 交互测试台（t_walledit 261 / t_3d 408 / t_planbuild 1059 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
+# 3) 交互测试台（t_walledit 261 / t_3d 411 / t_planbuild 1059 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
 #    推荐直接 node scripts/run-bench.mjs）
 # 4) 校准回归（§1.1）
 # 5) 视觉验证（截图 + 放大目检，见 §4）
@@ -2034,7 +2034,7 @@ requestRender();
 
 `restZ()`：`kind:'tableLamp'` 拖到床头柜 / 边几 / 抽屉柜等（`LAMP_ON`）上，离地自动 = 台面高，挪开回地上，拖那件家具时台灯跟着走（`riders()`）；
 目录带 `z` 的壁挂件（电视 / 挂画）碰到 `kind:'fireplace'` 时抬到壁炉台上方；高 ≥ 200 cm 的壁炉（通高壁炉墙）正面当墙皮吸附。
-有专属建模的吊灯：`spec.h` = 从天花到灯底的总长，模型自己按 `CEIL_H` 挂。L 形沙发加款要在 `L_FOOT` 里登记两段的进深。
+有专属建模的吊灯：`spec.h` = 从天花到灯底的总长，模型自己按 `CEIL_H` 挂。L 形沙发加款要在 `L_FOOT` 里登记两段的进深；另一头前面带脚凳的（Tisdale）再加第 5 个数 = 脚凳宽，2D 图例、碰撞、左右翻转都跟着它。圆形茶几的 `kind` 仍是 `coffeeTable`，型号登记进 `roundCT()` 才按圆画、按圆算碰撞。
 
 ### 8.2 加可编辑性
 
