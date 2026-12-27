@@ -3169,7 +3169,7 @@ async function run3DTest() {
         S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
       );
       /* S31 第 3 批：同一套口径 */
-      const S31C_M = ['rndend', 'thatcher', 'loring', 'serifsq'],
+      const S31C_M = ['rndend', 'thatcher', 'loring', 'serifsq', 'benchround', 'wemcmini', 'brancherg'],
         S31C = CATALOG.filter((c) => S31C_M.includes(c.model)),
         s31c = [];
       for (const sp of S31C) {
@@ -3232,6 +3232,12 @@ async function run3DTest() {
         ['bookshelf', 'loring'],
         ['end table', 'rndend'],
         ['coffee table', 'serifsq'],
+        ['圆餐桌', 'benchround'],
+        ['round table', 'benchround'],
+        ['extendable table', 'benchround'],
+        ['人体工学椅', 'brancherg'],
+        ['ergonomic', 'brancherg'],
+        ['writing desk', 'wemcmini'],
       ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
       T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
