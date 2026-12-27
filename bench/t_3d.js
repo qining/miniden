@@ -3282,7 +3282,7 @@ async function run3DTest() {
       T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
       /* S31-4 开始 */
       /* S31 第 4 批：同一套口径（下限放到 1000：脚凳就是一只软包方块） */
-      const S31D_M = ['primrose', 'maxinebar', 'loungeott'],
+      const S31D_M = ['primrose', 'maxinebar', 'loungeott', 'slope', 'aeron'],
         S31D = CATALOG.filter((c) => S31D_M.includes(c.model)),
         s31d = [];
       for (const sp of S31D) {
@@ -3313,23 +3313,46 @@ async function run3DTest() {
         ['脚凳', 'loungeott'],
         ['ottoman', 'loungeott'],
         ['crate & barrel', 'maxinebar'],
+        ['吧凳', 'slope'],
+        ['counter stool', 'slope'],
+        ['dining chair', 'slope'],
+        ['aeron', 'aeron'],
+        ['ergonomic chair', 'aeron'],
+        ['herman miller', 'aeron'],
       ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
       T('s31-batch4-search', !s31q4.length, s31q4.map((x) => x[0]).join() || '都找得到');
-      /* 落地镜：镜面走反射烘焙（不是照出窗外的全景），两面镜子各有自己的材质 */
+      /* 落地镜：镜面走反射烘焙（不是照出窗外的全景），两面镜子各有自己的材质；反射从 mesh 原点那里烘，原点要在镜子中间（在地上就会照出窗外） */
       const prMir = [0, 1].map(() => {
         const sp = CATALOG.find((c) => c.model === 'primrose');
         let m = null;
-        furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp).traverse((o) => {
+        const g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp);
+        g.updateMatrixWorld(true);
+        g.traverse((o) => {
           if (o.isMesh && o.userData.mirrorFurn) m = o;
         });
         return m;
       });
       T(
         's31-primrose-mirror',
-        prMir.every((m) => m && m.material.metalness === 1 && m.material.roughness <= 0.05) &&
-          prMir[0].material !== prMir[1].material,
+        prMir.every(
+          (m) =>
+            m &&
+            Math.abs(m.getWorldPosition(new THREE.Vector3()).y / cm2ft(213.4) - 0.5) < 0.15 &&
+            m.material.metalness === 1 &&
+            m.material.roughness <= 0.05
+        ) && prMir[0].material !== prMir[1].material,
         prMir
-          .map((m) => (m ? 'metal ' + m.material.metalness + ' rough ' + m.material.roughness : '没有镜面'))
+          .map((m) =>
+            m
+              ? 'metal ' +
+                m.material.metalness +
+                ' rough ' +
+                m.material.roughness +
+                ' 原点高 ' +
+                (m.getWorldPosition(new THREE.Vector3()).y * 30.48).toFixed(0) +
+                ' cm'
+              : '没有镜面'
+          )
           .join(' / ')
       );
       /* S31-4 结束 */
