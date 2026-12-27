@@ -38257,7 +38257,10 @@ async function runPBTest() {
         T(
           's31-brand-search-and-card',
           cn === en &&
-            cn.split(',').length === 159 &&
+            cn.split(',').length === catalogAll().filter((c) => brand31(c).includes('IKEA')).length &&
+            cn.split(',').length > 100 &&
+            !brand31(specIndex().get('wardrobe-100')).length && // 通用尺寸、不计价：链接只是尺寸参考，不挂店名
+            !brand31(specIndex().get('tv-55')).length &&
             allIkea &&
             sofa.length > 0 &&
             sofa.every((c) => brand31(c).includes('IKEA')) &&
