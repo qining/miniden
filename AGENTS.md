@@ -13,7 +13,7 @@
 - **2D SVG 平面编辑器**：拖放家具、编辑墙体/门/柱、标准建筑图例
 - **3D 渲染**（Three.js r147，本地 `lib/`，离线可用）：娃娃屋视角 + 室内第一人称漫游
 - **照片级渲染**：GPU 浮点渐进累积（软阴影/环境光/抗锯齿）
-- **家具库**：**402 条目**（25 类；215 个模型函数；没有专属建模的只剩固定灯具几件）
+- **家具库**：**426 条目**（25 类；224 个模型函数；没有专属建模的只剩固定灯具几件）
 
 依赖只有 `lib/three.min.js` 和 `lib/OrbitControls.js`（已本地化）。没有构建步骤，直接用浏览器打开。
 
@@ -230,7 +230,7 @@ open('/tmp/planner_check.js','w').write(m.group(1))
 #     + 重新生成 12 个 bench HTML（4 脚本 × source/dist/公开入口，work/ 下 gitignore）
 #     改完 app.html / bench/*.js 之后必跑（dist 与根 planner.html 都是构建产物，不同步就是过期副本）
 
-# 3) 交互测试台（t_walledit 261 / t_3d 420 / t_planbuild 1073 / t_pt 60 条断言，见 §3；dist 变体同断言，见 §5.7；
+# 3) 交互测试台（t_walledit 261 / t_3d 425 / t_planbuild 1073 / t_pt 60 条断言，见 §3；dist 变体同断言，见 §5.7；
 #    推荐直接 node scripts/run-bench.mjs）
 # 4) 校准回归（§1.1）
 # 5) 视觉验证（截图 + 放大目检，见 §4）
@@ -1761,7 +1761,8 @@ three 按 XYZ 序复合（`R = Rx·Ry·Rz`），块会被转翻、沉到地板�
 
 **镜子类家具（S19b KNAPPER）**：镜面 mesh 挂 `userData.mirrorFurn=true`、**材质每件 new 一份**
 （`installMirrorProbes` 按 mesh 改 `material.envMap`）、`metalness 1 / roughness ≤0.05` + `noTex/noNrm`。
-不挂标记 = 反射环境全景（室内镜子里出现窗外城市）。挂了之后 `sync3D` 按镜子位姿指纹防抖 400ms 重烘，
+不挂标记 = 反射环境全景（室内镜子里出现窗外城市）。反射从镜面 mesh 的**原点**那里烘：`ShapeGeometry` 一类原点在地上的，要先把几何平移到镜子中间再给 mesh 定位置，
+不然挂了标记也照出窗外（S31 Primrose）；断言只看材质看不出来，要出一张室内图。框的 `metal` ≥ 0.5 时光追里会发黑，镀金取 0.4 上下。挂了之后 `sync3D` 按镜子位姿指纹防抖 400ms 重烘，
 镜子 mesh 被丢弃时 `disposeOwned` 释放它那张立方体贴图。
 
 ---
@@ -2044,7 +2045,7 @@ requestRender();
 
 `restZ()`：`kind:'tableLamp'` 拖到床头柜 / 边几 / 抽屉柜等（`LAMP_ON`）上，离地自动 = 台面高，挪开回地上，拖那件家具时台灯跟着走（`riders()`）；
 目录带 `z` 的壁挂件（电视 / 挂画）碰到 `kind:'fireplace'` 时抬到壁炉台上方；高 ≥ 200 cm 的壁炉（通高壁炉墙）正面当墙皮吸附。
-有专属建模的吊灯：`spec.h` = 从天花到灯底的总长，模型自己按 `CEIL_H` 挂。L 形沙发加款要在 `L_FOOT` 里登记两段的进深；另一头前面带脚凳的（Tisdale）再加第 5 个数 = 脚凳宽，2D 图例、碰撞、左右翻转都跟着它；回头段是没有靠背的贵妃（Hamilton）第 6 个数写 1。软包共用件：`b3Soft`（平滑圆角软垫）/ `b3Pil`（抱枕）/ `b3Back`（后仰靠垫）/ `b3Loft`（一圈圈截面放样）；改 `C.rb` 的 UV 要先复制几何并**换掉 `userData`**（`clone()` 的 `userData` 是同一个对象，直接 `delete` 会抹掉缓存里的 shared 标记，`s28e-17-shared-kept` 会红）。圆形茶几的 `kind` 仍是 `coffeeTable`，型号登记进 `roundCT()` 才按圆画、按圆算碰撞。直径 < 60 cm 的圆边几（`sideTable`）缺省画成方的，也要登记进 `roundCT()`。能变形的件（伸缩桌、沙发床）按状态各一个条目、同一个模型，模型看 `C.spec.w` / `h` 决定画哪种；俯视图例跟着分支。
+有专属建模的吊灯：`spec.h` = 从天花到灯底的总长，模型自己按 `CEIL_H` 挂。L 形沙发加款要在 `L_FOOT` 里登记两段的进深；另一头前面带脚凳的（Tisdale）再加第 5 个数 = 脚凳宽，2D 图例、碰撞、左右翻转都跟着它；回头段是没有靠背的贵妃（Hamilton）第 6 个数写 1。软包共用件：`b3Soft`（平滑圆角软垫）/ `b3Pil`（抱枕）/ `b3Back`（后仰靠垫）/ `b3Loft`（一圈圈截面放样）；改 `C.rb` 的 UV 要先复制几何并**换掉 `userData`**（`clone()` 的 `userData` 是同一个对象，直接 `delete` 会抹掉缓存里的 shared 标记，`s28e-17-shared-kept` 会红）。圆形茶几的 `kind` 仍是 `coffeeTable`，型号登记进 `roundCT()` 才按圆画、按圆算碰撞。直径 < 60 cm 的圆边几（`sideTable`）缺省画成方的，也要登记进 `roundCT()`。上下铺（`mlbunk`）长边是宽、背面靠墙，梯子靠「左右翻转」换边；弯成一笔的圆钢腿用 `b3Bend`，白 / 灰 / 黑漆面与清漆木面由 `b3Paint` 按颜色选。能变形的件（伸缩桌、沙发床）按状态各一个条目、同一个模型，模型看 `C.spec.w` / `h` 决定画哪种；俯视图例跟着分支。
 
 ### 8.2 加可编辑性
 
