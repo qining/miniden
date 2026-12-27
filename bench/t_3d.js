@@ -3144,7 +3144,9 @@ async function run3DTest() {
       T('s31-tisdale-flip', tisEdge.join() === '01,10', tisEdge.join(' / '));
       /* S31 第 2 批：同一套口径（包围盒差 ≤ 1 cm、专属模型、价格 / noPrice、品牌），外加「不许悄悄退回通用造型」的三角形上限 */
       const S31B = CATALOG.filter((c) =>
-        /^(hamilton|loungedeep|harmony|wemcdresser|wemcmedia|vernon|cozyswivel)$/.test(c.model)
+        /^(hamilton|loungedeep|harmony|wemcdresser|wemcmedia|vernon|cozyswivel|eastbluff|livingston|benchbuffet)$/.test(
+          c.model
+        )
       );
       const s31b = [];
       for (const sp of S31B) {
@@ -3163,7 +3165,7 @@ async function run3DTest() {
       }
       T(
         's31-batch2-fit',
-        new Set(S31B.map((c) => c.model)).size === 7 && !s31b.length,
+        new Set(S31B.map((c) => c.model)).size === 10 && !s31b.length,
         S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
       );
       /* Hamilton：贵妃在 +x 那头，左右翻转换边；拐角空着的地方摆茶几不算撞 */
@@ -3182,6 +3184,22 @@ async function run3DTest() {
           .join('')
       );
       T('s31-hamilton-flip', hamGot.join() === '01,10', hamGot.join(' / '));
+      /* 搜「餐边柜 / 玄关桌 / 玻璃门书柜」能找到，以前的「目录里没有餐边柜」不再出现 */
+      const s31find = (q) => CATALOG.filter((c) => catSearchScore(c, catSearchTokens(q)));
+      const s31q = [
+        ['餐边柜', 'benchbuffet'],
+        ['buffet', 'benchbuffet'],
+        ['sideboard', 'benchbuffet'],
+        ['玄关', 'eastbluff'],
+        ['console', 'eastbluff'],
+        ['console table', 'eastbluff'],
+        ['glass cabinet', 'livingston'],
+      ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
+      T(
+        's31-batch2-search',
+        !s31q.length && !catSearchNote('餐边柜') && !!catSearchNote('壁灯'),
+        s31q.map((x) => x[0]).join() || '都找得到'
+      );
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);
