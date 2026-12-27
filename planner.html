@@ -1340,8 +1340,8 @@
         <label>层高 <input id="lvCeil" type="number" min="213" max="610" step="1"> cm</label>
         <label class="lvChk" title="外墙与窗照搬，门洞补成实墙，门不带"><input type="checkbox" id="lvCopyShell" checked> 新加的楼层带上本层外墙与窗</label>
         <button class="btn" id="lvAddDown">＋ 往下加一层（地下室）</button>
-        <button class="btn" id="lvDup" title="整层照抄一份叠到最上面：墙、门窗、洁具、台面、点位、房间和材质都带；楼梯留在原来那层">复制这一层</button>
-        <label class="lvChk" title="只带眼下这套方案里摆在这一层的家具"><input type="checkbox" id="lvDupFurn" checked> 复制时连家具一起</label>
+        <button class="btn" id="lvDup" title="整层照抄一份叠到最上面：墙、门窗、洁具、台面、点位、房间和材质都带；楼梯留在原来那层，朝外的门补成墙">复制这一层</button>
+        <label class="lvChk" title="只带眼下这套方案里摆在这一层的家具"><input type="checkbox" id="lvDupFurn"> 复制时连家具一起</label>
         <button class="btn" id="lvMove" title="把这一层整个拖过去（墙 / 门窗 / 房间 / 这一层的家具 / 底图一起走）：导入的图纸和下一层对不齐时用">移动这一层…</button>
         <button class="btn danger" id="lvDel">删除这一层</button>
       </div>
@@ -10829,7 +10829,7 @@ function withLevel(id, fn){
    窗照搬（楼上楼下常是同一列窗）；门洞补成实墙（厚度取相邻那段外墙）—— 只复制墙的话，窗和门洞的位置是一道缺口；
    门本身不带（入户门不会在二楼）。 */
 function exteriorShell(){
-  const fp = footprintPts(); if(!fp) return {walls:[], windows:[], filled:0};
+  const fp = footprintPts(); if(!fp) return {walls:[], windows:[], filled:0, openings:[]};
   const pip=(p)=>GEO_PTS.pointInPoly(p, fp);
   const ids=new Set();
   for(const s of effWalls()){
@@ -10840,7 +10840,7 @@ function exteriorShell(){
   }
   const clone=(o)=>Object.assign(JSON.parse(JSON.stringify(o)), {src:'user'});
   const ends=(g)=>[[g.x1,g.y1],[g.x2,g.y2]];
-  let filled=0;
+  let filled=0; const openings=[];   // openings = 补成实墙的那几段（复制整层时按它们封门洞）
   const walls=DOC.walls.filter(w=>ids.has(w.id)).map(w=>{
     const c=clone(w);
     if(c.kind==='opening' || c.kind==='passage'){
@@ -10848,6 +10848,7 @@ function exteriorShell(){
       const adj = c.geom && c.geom.t==='seg' && DOC.walls.find(o=>o!==w && o.kind==='wall' && ids.has(o.id) && o.geom && o.geom.t==='seg' &&
         ends(o.geom).some(q=>ends(c.geom).some(p=>Math.hypot(p[0]-q[0], p[1]-q[1])<0.06)));
       if(adj){ for(const k of ['thick','wdPx']){ if(adj[k]!=null) c[k]=adj[k]; else delete c[k]; } }
+      openings.push(c);
     }
     return c;
   });
@@ -10856,7 +10857,7 @@ function exteriorShell(){
   // 留着悬空引用，validate 会拒这份文档，下次 loadDoc 就把整栋房子当成读不动。
   // 窗帘（S21）是这一层那个房间的软装（与墙色同类，房间本来就不复制）：楼上同一列窗不该自动挂上楼下的帘（bug 猎 #70）
   const windows=(DOC.windows||[]).filter(w=>ids.has(w.id)).map(clone).map(w=>{ delete w.curtain; if(w.wallId && !wallIds.has(w.wallId)) w.wallId=null; return w; });
-  return {walls, windows, filled};
+  return {walls, windows, filled, openings};
 }
 function switchLevel(id, quiet){
   matEndPreview();   // S28-02：先收掉选择器的预览（快照绑在当前这一层 / 这份户型上），再换
@@ -10897,21 +10898,31 @@ function autoLevelName(lv){
 }
 /* 复制这一层：叠到最上面（「往上加一层」放哪这里就放哪）。墙 / 门窗 / 洁具 / 台面 / 点位 / 房间和材质都带，id 全部重起（LV.cloneLevel）；
    楼梯不带 —— 它属于起步的那层，新一层的楼梯口由下面那层的楼梯算出来；家具按勾选（只有眼下这套方案的）。一步撤销 */
+/* 朝外的门洞在复制出来的那层补成实墙、门去掉 —— 与「往上加一层」同一条规矩（楼上没有入户门，照抄就是一扇开向半空的门）。返回去掉的门数 */
+function sealOuterDoors(openings){
+  let n=0; const near=(p, g)=>{ const dx=g.x2-g.x1, dy=g.y2-g.y1, L2=dx*dx+dy*dy||1, t=Math.max(0, Math.min(1, ((p[0]-g.x1)*dx+(p[1]-g.y1)*dy)/L2)); return Math.hypot(p[0]-g.x1-t*dx, p[1]-g.y1-t*dy)<0.2; };
+  for(const o of openings){ const g=o.geom, w=g && DOC.walls.find(x=>(x.kind==='opening' || x.kind==='passage') && x.geom && ['x1','y1','x2','y2'].every(k=>Math.abs(x.geom[k]-g[k])<1e-6)); if(!w) continue;
+    w.kind='wall'; for(const k of ['thick','wdPx']){ if(o[k]!=null) w[k]=o[k]; else delete w[k]; }
+    const keep=(DOC.doors||[]).filter(d=>!(d.hole===w.id || (d.geom && near([d.geom.x1, d.geom.y1], g) && near([d.geom.x2, d.geom.y2], g))));
+    n+=(DOC.doors||[]).length-keep.length; DOC.doors=keep; }
+  return n;
+}
 function dupLevelUI(){
   matEndPreview();
   if(!canAddLevels()){ addLevelUI('above'); return null; }   // 不能加楼层的户型：同一句原因
   if(photoFrozen('复制楼层')) return null;
   const from=curLevelId(), nm=hasLevelsNow() ? levelName(from) : '一层', furn=$('#lvDupFurn').checked ? state.items.filter(onCurLevel) : [];
   const nSt=(DOC.stairs||[]).length, nVoid=voidRooms(from).length;
+  const outer=exteriorShell().openings;
   pushUndo('levelDup', true);
   LV.enableLevels(DOC, '一层');
   const lv=LV.cloneLevel(DOC, from); if(!lv) return null;
   autoLevelName(lv);
   for(const it of furn){ const n=JSON.parse(JSON.stringify(it)); n.uid=uidSeq++; n.lv=lv.id; state.items.push(n); }
   if(furn.length) for(const it of furn) if(!it.lv) it.lv=from;   // 原来只有一层的户型里家具不写楼层
-  switchLevel(lv.id, true); save();
+  switchLevel(lv.id, true); const nSeal=sealOuterDoors(outer); if(nSeal){ geoChanged(); } save();
   geoDirty3D=true; if(three && is3D()) schedule3DRebuild();
-  toast('已把「'+nm+'」复制成「'+lv.name+'」'+(furn.length ? '（连同 '+furn.length+' 件家具）' : '（没带家具）')+(nSt ? '；楼梯留在原来那层' : '')+(nVoid ? '；挑空的地方在新的一层照常有楼板' : '')+' · '+modKey()+'Z 撤掉', 6000);
+  toast('已把「'+nm+'」复制成「'+lv.name+'」'+(furn.length ? '（连同 '+furn.length+' 件家具）' : '（没带家具）')+(nSt ? '；楼梯留在原来那层' : '')+(nSeal ? '；朝外的门补成了墙' : '')+(nVoid ? '；挑空的地方在新的一层照常有楼板' : '')+' · '+modKey()+'Z 撤掉', 6000);
   return lv;
 }
 function addLevelUI(where){

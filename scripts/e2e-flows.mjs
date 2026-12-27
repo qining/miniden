@@ -8701,7 +8701,8 @@ export const FLOWS = [
       await t.eval(
         `(()=>{createBlankPlan(); setWallEdit(true,'build'); document.querySelector('#wtoolSeg button[data-t="wall"]').click(); wallEdit.drawPts=[[0,0],[24,0],[24,16],[0,16],[0,0]]; applyDrawWallChain(); insertWindowAt([8,0],{}); insertDoorAt([16,16],{}); setWallEdit(false); addItem('kivik-3',{x:12,y:5}); fit2DToContent();})()`
       );
-      await t.step('楼层 ▾ → 复制这一层');
+      await t.step('楼层 ▾ → 勾上带家具 → 复制这一层');
+      await t.click('#lvDupFurn');
       await t.click('#lvDup');
       const s = `(()=>{const v=LV.sortedLevels(DOC).map(l=>LV.levelContentOf(DOC,l.id)); return {n:v.length, w:v.map(c=>[c.walls.length,c.windows.length,c.doors.length,c.rooms.length].join()), on:levelName(DOC.level), f:state.items.map(i=>i.lv)};})()`;
       const a = await t.eval(s);
@@ -8714,7 +8715,8 @@ export const FLOWS = [
       t.assert(
         's30p-dup-level-click',
         a.n === 2 &&
-          a.w[0] === a.w[1] &&
+          a.w[0].split(',')[2] === '1' &&
+          a.w[1] === a.w[0].replace(/^(\d+,\d+),1,/, '$1,0,') && // 朝外的门补成墙，其余一样
           a.on === '二层' &&
           a.f.join() === 'lv1,lv2' &&
           un[0] === false &&

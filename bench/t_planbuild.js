@@ -37739,8 +37739,17 @@ async function runPBTest() {
         const cur = DOC.level,
           lvs = LV.sortedLevels(DOC),
           low = LV.levelContentOf(DOC, lvs[0].id);
+        /* 朝外的门（下墙 y=20 上那扇）在新的一层补成墙，门去掉；其余照抄 */
+        const outer = (e) => Math.abs(e.geom.y1 - 20) < 0.1 && Math.abs(e.geom.y2 - 20) < 0.1,
+          sealed =
+            low.doors.length === 1 &&
+            low.walls.some((w) => w.kind === 'opening') &&
+            DOC.doors.length === 0 &&
+            DOC.walls.length === low.walls.length &&
+            DOC.walls.filter(outer).every((w) => w.kind === 'wall'),
+          furnOff = !document.querySelector('#lvDupFurn').defaultChecked;
         const sum = (v) =>
-            [v.walls, v.windows, v.doors]
+            [v.walls.filter((w) => !outer(w)), v.windows]
               .map((a) =>
                 a
                   .map((e) => [e.geom.x1, e.geom.y1, e.geom.x2, e.geom.y2, e.kind || e.style].join())
@@ -37764,6 +37773,8 @@ async function runPBTest() {
         T(
           's30p-dup-level',
           same &&
+            sealed &&
+            furnOff &&
             uniq &&
             refs &&
             !bad.length &&
@@ -37778,6 +37789,10 @@ async function runPBTest() {
           nm +
             ' · 内容一样 ' +
             same +
+            ' · 朝外的门补成墙 ' +
+            sealed +
+            ' · 缺省不带家具 ' +
+            furnOff +
             ' · id 不撞 ' +
             uniq +
             ' · 点位宿主在 ' +
@@ -37808,7 +37823,7 @@ async function runPBTest() {
             gap[0] > 8,
           L3.map((l) => l.name + '@' + l.elev.toFixed(1)).join(' / ') + ' · 家具 ' + state.items.length
         );
-        document.querySelector('#lvDupFurn').checked = true;
+        document.querySelector('#lvDupFurn').checked = false;
         switchPlan(BUILTIN_PLAN_ID);
         if (backId !== PLAN_ID) switchPlan(backId);
         await tick();
