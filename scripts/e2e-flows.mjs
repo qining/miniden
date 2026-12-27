@@ -8454,7 +8454,17 @@ export const FLOWS = [
         big.white < 0.1 && big.med < 230 && bigR.white < 0.1,
         JSON.stringify([big, bigR])
       );
-      t.assert('s30-night-normal-lamps-unchanged', one.exp === 1.25 && many.exp === 1.25, JSON.stringify([one, many]));
+      // 一盏普通灯：曝光不动；筒灯 + 两盏落地灯（按官网流明发光，合计 4000 多 lm）：可以收一点，但不发白、也不收到发暗
+      t.assert(
+        's30-night-normal-lamps-ok',
+        one.exp === 1.25 &&
+          many.exp >= 0.8 &&
+          many.exp <= 1.25 &&
+          many.white < 0.05 &&
+          many.med >= one.med &&
+          many.med < 230,
+        JSON.stringify([one, many])
+      );
     },
   },
   {
