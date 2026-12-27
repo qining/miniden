@@ -230,7 +230,7 @@ open('/tmp/planner_check.js','w').write(m.group(1))
 #     + 重新生成 12 个 bench HTML（4 脚本 × source/dist/公开入口，work/ 下 gitignore）
 #     改完 app.html / bench/*.js 之后必跑（dist 与根 planner.html 都是构建产物，不同步就是过期副本）
 
-# 3) 交互测试台（t_walledit 261 / t_3d 408 / t_planbuild 1048 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
+# 3) 交互测试台（t_walledit 261 / t_3d 408 / t_planbuild 1059 / t_pt 58 条断言，见 §3；dist 变体同断言，见 §5.7；
 #    推荐直接 node scripts/run-bench.mjs）
 # 4) 校准回归（§1.1）
 # 5) 视觉验证（截图 + 放大目检，见 §4）
@@ -1645,7 +1645,8 @@ Avenlur 爬爬架的 8 个功能件，都是从这类图里读出来的。
 ```js
 {id:'xxx-0', cat:'沙发 / 单椅', name:'名称 · 配色', w:139.7, d:69.9, h:53.8,
  price:275.57, priceCA:274.97, color:'#主色', color2:'#辅色', seatH:23.9,
- model:'xxx', kind:'playCouch', wood:'pine', url:'...', note:'...'}
+ model:'xxx', kind:'playCouch', wood:'pine', url:'...', note:'...',
+ brand:'...', store:'...'}   // 可选：链接是品牌官网时两个都不写（src/catalog/brand.ts 按域名推；新域名加进那张表）；在平台上买的写 brand
 ```
 
 | 字段 | 说明 |
@@ -2187,6 +2188,12 @@ print(html.unescape(m.group(1)) if m else 'NO RESULT')"
   （原代码每次 `sync3D` 都 `m.map.dispose()`，把缓存的木纹/织物贴图释放掉，导致反复重传 GPU）。
   S28e 起几何的判据反过来（以前只放 mergedOwned / owned，单成员分桶、透明件、建模函数自己建的几何全都漏）：
   **被多件共用的缓存几何必须打 `geometry.userData.shared = true`**（现在只有 `rboxGeo` 的缓存），新加几何缓存时照做，否则丢弃一件就把别的件的几何释放了（three 会在下一帧重传，不崩，但白传一遍）
+
+### S31 目录管理：筛选 / 排序 / 收藏放在哪
+
+- 筛选条件只有一份状态 `catF`（价位 / 店 / 排序 / 可转 90° / 收藏 / 最近）+ 原来的 `catSize`；放不放进列表只问 `catPass(c)`。加新条件要同时进 `catPass`、`catConds`（零结果说原因）、`catRelax`（点掉）和 `catFilterUI` 的标签。
+- 收藏 `md_cat_fav_v1`、最近用过 `md_cat_recent_v1` 是浏览器偏好：不进户型文档、完整备份、撤销；`revOff()`（校准 / `#ui:`）不读不写。改之前先在 localStorage 现在那份上合并（另一个标签页），写不进去就以内存为准。
+- 点心形只改那颗心形，不重建列表；目录重建多了品牌行和心形之后的数字（1700 × 900 无头、15 次中位、JS + 排版）：搜 sofa 0.8 → 1.3 ms，328 件全展开 7.9 → 11.8 ms，到下一帧画完两边都是 33–36 ms。
 
 ### 性能测量在本环境的陷阱（很重要）
 

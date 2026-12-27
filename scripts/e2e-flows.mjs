@@ -8917,4 +8917,132 @@ export const FLOWS = [
       await t.key('Escape', 'Escape', 27);
     },
   },
+
+  {
+    name: 's31-catalog-manage',
+    title:
+      'S31 目录管理：搜店名 → 价位 → 排序 → 收藏（鼠标 + 键盘）→ 放一件 → 真刷新 → 只看收藏 / 最近用过 → 一个个点掉条件',
+    run: async (t) => {
+      const st = () =>
+        t.eval(`({n:document.querySelectorAll('#catList .catGroup .catCard').length,
+          ids:[...document.querySelectorAll('#catList .catGroup .catCard .ph')].map(e=>e.dataset.thumb),
+          tags:[...document.querySelectorAll('#catTags .tag')].map(b=>b.textContent),
+          fav:document.querySelector('#catFavBtn').getClientRects().length ? document.querySelector('#catFavBtn').textContent : '',
+          rec:document.querySelector('#catRecBtn').getClientRects().length ? document.querySelector('#catRecBtn').textContent : '',
+          items:state.items.length, focus:(document.activeElement.dataset||{}).fav||(document.activeElement.dataset||{}).k||''})`);
+      const s0 = await st();
+      t.assert(
+        's31-start-clean',
+        !s0.tags.length && !s0.fav && !s0.rec,
+        `一开始：标签 ${s0.tags.length} · 收藏「${s0.fav}」· 最近「${s0.rec}」`
+      );
+
+      await t.step('搜店名「宜家」');
+      await t.type('#catSearch', '宜家');
+      const s1 = await st();
+      t.assert('s31-store-name', s1.n > 100 && s1.n < s0.n, `${s1.n} / ${s0.n} 件`);
+
+      await t.step('筛选 → 价位 100–300 和 300–800 → 排序：价格从高到低（键盘选）');
+      await t.click('#catFilterBtn');
+      await t.click('#catPrice button[data-k="p1"]');
+      const s2 = await st();
+      await t.click('#catPrice button[data-k="p2"]');
+      const s3 = await st();
+      await t.eval(`document.querySelector('#catSort').focus()`);
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      await t.key('ArrowDown', 'ArrowDown', 40);
+      await t.key('Enter', 'Enter', 13);
+      /* macOS 的无头 Chrome 里方向键打开的是系统下拉，不一定改得动值；没改动就直接选 */
+      await t.eval(
+        `(()=>{const s=document.querySelector('#catSort');if(catF.sort!=='pd'){s.value='pd';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+      );
+      await t.shot('s31-filtered');
+      const s4 = await st();
+      const pr = await t.eval(
+        `[...document.querySelectorAll('#catList .catGroup')].map(g=>[...g.querySelectorAll('.sub b')].map(b=>+b.textContent.replace(/[^0-9]/g,'')))`
+      );
+      t.assert(
+        's31-price-and-sort',
+        s2.n > 0 &&
+          s3.n > s2.n &&
+          s3.n < s1.n &&
+          s4.n === s3.n &&
+          s4.tags.length === 3 &&
+          pr.every((g) => g.every((v, i) => v >= 100 && v < 800 && (!i || v <= g[i - 1]))),
+        `一档 ${s2.n} → 两档 ${s3.n} · 标签 ${s4.tags.join(' ')} · 第一组价格 ${pr[0].slice(0, 5)}`
+      );
+      await t.click('#catFilterBtn');
+
+      await t.step('收藏：第一张点心形；第二张 Tab 过去按空格');
+      await t.click('#catList .catCard .fav');
+      await t.eval(`document.querySelector('#catList .catCard .fav').focus()`);
+      await t.key('Tab', 'Tab', 9);
+      await t.key(' ', 'Space', 32);
+      const s5 = await st();
+      t.assert(
+        's31-heart-mouse-and-keyboard',
+        s5.items === s0.items && /2$/.test(s5.fav) && s5.focus === s4.ids[1],
+        `「${s5.fav}」· 没摆上家具 ${s5.items === s0.items} · 焦点还在那颗心形上 ${s5.focus === s4.ids[1]}`
+      );
+
+      await t.step('放第三张');
+      const third = `.catCard:has(.ph[data-thumb="${s4.ids[2]}"])`;
+      await t.click(third);
+      await t.waitFor(`state.items.length===${s0.items + 1}`, 5000, '摆上一件');
+      const s6 = await st();
+      await t.shot('s31-hearts-and-recent');
+      await t.eval(`STORE.flush()`);
+
+      await t.step('真刷新');
+      await t.reload();
+      const s7 = await st();
+      t.assert(
+        's31-survives-reload',
+        /1$/.test(s6.rec) && s7.fav === s5.fav && s7.rec === s6.rec && !s7.tags.length && s7.n === s0.n,
+        `刷新后「${s7.fav}」「${s7.rec}」· 条件回到没设 ${!s7.tags.length}`
+      );
+      await t.click('#catFavBtn');
+      const s8 = await st();
+      await t.click('#catFavBtn');
+      await t.click('#catRecBtn');
+      const s9 = await st();
+      t.assert(
+        's31-fav-and-recent-views',
+        s8.ids.slice().sort().join() === s4.ids.slice(0, 2).sort().join() && s9.ids.join() === s4.ids[2],
+        `收藏 ${s8.ids} · 最近 ${s9.ids}`
+      );
+      const noDoc = await t.eval(
+        `!/md_cat|"fav"/.test(exportDocJSON()+(STORE.get(DOC_KEY)||'')+(STORE.get(ITEMS_KEY)||''))`
+      );
+      t.assert('s31-not-in-plan', noDoc, '户型文档 / 家具存档里没有收藏');
+
+      await t.step('叠上两条到零结果 → 点「去掉…」放宽 → 键盘点掉剩下的');
+      await t.click('#catFilterBtn');
+      await t.click('#catStore button[data-k="Amazon"]');
+      const s10 = await st();
+      await t.shot('s31-zero');
+      const relax = await t.eval(`[...document.querySelectorAll('#catRelax button')].map(b=>b.textContent)`);
+      await t.click('#catRelax button[data-k="store"]');
+      const s11 = await st();
+      await t.click('#catPrice button[data-k="p0"]');
+      await t.click('#catPrice button[data-k="p1"]');
+      await t.click('#catPrice button[data-k="p2"]');
+      const s12 = await st();
+      await t.eval(`document.querySelector('#catTags .tag').focus()`);
+      for (let i = 0; i < 3; i++) await t.key('Enter', 'Enter', 13);
+      const s13 = await st();
+      await t.key('Enter', 'Enter', 13);
+      const s14 = await st();
+      t.assert(
+        's31-zero-then-relax',
+        s10.n === 0 && relax.some((x) => /品牌 \/ 店 Amazon」→ 1 件/.test(x)) && s11.n === 1,
+        `零结果给出 ${relax.join(' | ')} → 点了剩 ${s11.n} 件`
+      );
+      t.assert(
+        's31-tags-off-one-by-one',
+        s12.tags.length === 4 && s13.tags.length === 1 && s14.tags.length === 0 && s14.n === s0.n,
+        `标签 ${s12.tags.length} → 回车三下 ${s13.tags.length} → 再一下 ${s14.tags.length} · 目录回到 ${s14.n} 件`
+      );
+    },
+  },
 ];

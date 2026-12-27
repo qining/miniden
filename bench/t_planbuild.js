@@ -38190,6 +38190,395 @@ async function runPBTest() {
           '吸上的墙皮 / 方向数 ' + out.map((o) => o.join('/')).join(' · ')
         );
       });
+      /* ===== S31：目录管理（品牌 / 价位 / 排序 / 可转 90° / 标签 / 收藏 / 最近用过） ===== */
+      const cat31 = () =>
+        [...document.querySelectorAll('#catList .catGroup .catCard .ph')].map((e) => specIndex().get(e.dataset.thumb));
+      const type31 = (q) => {
+        Q('#catSearch').value = q;
+        Q('#catSearch').dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const reset31 = () => {
+        if (catSwap) swapEnd();
+        catClearAll();
+        Q('#catSearch').value = '';
+        if (curNow() !== 'usd') setCurrency('usd');
+        catFav = [];
+        catRecent = [];
+        STORE.remove(CAT_FAV_KEY);
+        STORE.remove(CAT_REC_KEY);
+        buildCatalog();
+      };
+      const chip31 = (box, k) => [...Q(box).querySelectorAll('button')].find((b) => b.dataset.k === k);
+      const tags31 = () => [...document.querySelectorAll('#catTags .tag')].map((b) => b.dataset.k).join();
+      const brand31 = (c) => CATPACK.brandLabels(c);
+      const ids31 = (a) => a.map((c) => c.id).join();
+      await sec('s31-default-unchanged', async () => {
+        /* 没设条件：每组里的次序 = 目录原序，标签行 / 两个入口都不占地方 */
+        reset31();
+        const by = {};
+        for (const c of cat31()) (by[c.cat] = by[c.cat] || []).push(c.id);
+        const same = Object.keys(by).every(
+          (k) =>
+            by[k].join() ===
+            catalogAll()
+              .filter((c) => c.cat === k)
+              .map((c) => c.id)
+              .join()
+        );
+        T(
+          's31-default-unchanged',
+          same &&
+            cat31().length === catalogAll().length &&
+            Q('#catTags').offsetHeight === 0 &&
+            Q('#catMine').offsetHeight === 0 &&
+            Q('#catFilterBtn').textContent === '筛选 ▾' &&
+            document.querySelectorAll('#catList .catGroup.open').length < Object.keys(by).length,
+          `组内次序不变 ${same} · 标签行高 ${Q('#catTags').offsetHeight} · 入口行高 ${Q('#catMine').offsetHeight}`
+        );
+      });
+      await sec('s31-brand-search-and-card', async () => {
+        reset31();
+        type31('宜家');
+        const cn = ids31(cat31()).split(',').sort().join();
+        const allIkea = cat31().every((c) => /ikea\.com/.test(c.url || '') || c.brand === 'IKEA');
+        type31('ikea');
+        const en = ids31(cat31()).split(',').sort().join();
+        type31('宜家沙发');
+        const sofa = cat31();
+        type31('好市多');
+        const costco = cat31();
+        const line = Q('#catList .catCard .br').textContent;
+        type31('strider amazon');
+        const both = cat31().length;
+        reset31();
+        const noBr = [...document.querySelectorAll('.catCard')].find(
+          (c) => c.querySelector('.ph').dataset.thumb === 'dl-4'
+        );
+        T(
+          's31-brand-search-and-card',
+          cn === en &&
+            cn.split(',').length === 159 &&
+            allIkea &&
+            sofa.length > 0 &&
+            sofa.every((c) => brand31(c).includes('IKEA')) &&
+            costco.length === 5 &&
+            / · Costco$/.test(line) &&
+            both === 8 &&
+            !noBr.querySelector('.br'),
+          `宜家 = ikea ${cn === en}（${cn.split(',').length}）· 宜家沙发 ${sofa.length} · 好市多 ${costco.length}「${line}」· strider amazon ${both}`
+        );
+      });
+      await sec('s31-price-tier-follows-currency', async () => {
+        reset31();
+        chip31('#catPrice', 'p1').click();
+        const usd = cat31();
+        const shown = (c) => Math.round(priceOf(c).v);
+        const okUsd = usd.length > 0 && usd.every((c) => shown(c) >= 100 && shown(c) < 300);
+        const want = catalogAll().filter((c) => priceOf(c) && shown(c) >= 100 && shown(c) < 300).length;
+        const n0 = usd.length;
+        setCurrency('cad');
+        const cad = cat31();
+        const okCad = cad.length > 0 && cad.every((c) => shown(c) >= 100 && shown(c) < 300);
+        const lab = Q('#catTags .tag').textContent;
+        chip31('#catPrice', 'p1').click();
+        chip31('#catPrice', 'na').click();
+        const na = cat31();
+        const okNa = na.length > 0 && na.every((c) => !priceOf(c) && !isBuiltIn(c));
+        reset31();
+        T(
+          's31-price-tier-follows-currency',
+          okUsd && n0 === want && okCad && ids31(usd) !== ids31(cad) && /^CA\$100–300/.test(lab) && okNa,
+          `US$ ${n0}（应 ${want}）· CA$ ${cad.length} · 标签「${lab}」· 未标价（加元）${na.length}`
+        );
+      });
+      await sec('s31-sort', async () => {
+        reset31();
+        const run = (k) => {
+          Q('#catSort').value = k;
+          Q('#catSort').dispatchEvent(new Event('change', { bubbles: true }));
+          const by = {};
+          for (const c of cat31())
+            (by[c.cat] = by[c.cat] || []).push(k[0] === 'p' ? (priceOf(c) || { v: null }).v : c.w);
+          return Object.values(by).every((a) =>
+            a.every((v, i) => {
+              if (!i) return true;
+              const p = a[i - 1];
+              if (v === null) return true;
+              return p !== null && (k[1] === 'a' ? p <= v : p >= v);
+            })
+          );
+        };
+        const r = ['pa', 'pd', 'wa', 'wd'].map(run);
+        const n = cat31().length;
+        run('');
+        const back = cat31()
+          .filter((c) => c.cat === '沙发 / 单椅')
+          .map((c) => c.id)
+          .join();
+        const raw = ids31(catalogAll().filter((c) => c.cat === '沙发 / 单椅'));
+        reset31();
+        T(
+          's31-sort',
+          r.every(Boolean) && n === catalogAll().length && back === raw,
+          `价升 / 价降 / 宽升 / 宽降 ${r} · 选回缺省 = 原序 ${back === raw}`
+        );
+      });
+      await sec('s31-turn-90', async () => {
+        reset31();
+        Q('#catW').value = '90';
+        Q('#catD').value = '200';
+        Q('#catW').dispatchEvent(new Event('input', { bubbles: true }));
+        const a = cat31();
+        Q('#catTurn').click();
+        const b = cat31();
+        const want = catalogAll().filter((c) => (c.w <= 90 && c.d <= 200) || (c.d <= 90 && c.w <= 200)).length;
+        const t = tags31();
+        chip31('#catTags', 'turn').click();
+        const c = cat31().length;
+        reset31();
+        T(
+          's31-turn-90',
+          b.length > a.length && b.length === want && t === 'w,d,turn' && c === a.length,
+          `90 × 200：不转 ${a.length} · 可转 ${b.length}（应 ${want}）· 标签 ${t} · 点掉后 ${c}`
+        );
+      });
+      await sec('s31-stack-and-tags', async () => {
+        reset31();
+        type31('沙发');
+        Q('#catFilterBtn').click();
+        chip31('#catStore', 'IKEA').click();
+        Q('#catStoreMore').click();
+        chip31('#catStore', 'Costco').click();
+        chip31('#catPrice', 'p2').click();
+        chip31('#catPrice', 'p3').click();
+        Q('#catSort').value = 'pd';
+        Q('#catSort').dispatchEvent(new Event('change', { bubbles: true }));
+        const got = cat31();
+        const ok =
+          got.length > 1 &&
+          got.every((c) => {
+            const v = Math.round(priceOf(c).v);
+            return v >= 300 && v < 2000 && brand31(c).some((l) => l === 'IKEA' || l === 'Costco');
+          });
+        const t0 = tags31();
+        const btn = Q('#catFilterBtn').textContent;
+        const n0 = Q('#catTagN').textContent;
+        const seq = [];
+        while (Q('#catTags .tag')) {
+          Q('#catTags .tag').click();
+          seq.push(cat31().length);
+          if (seq.length > 9) break;
+        }
+        const left = Q('#catSearch').value;
+        chip31('#catPrice', 'p0').click();
+        chip31('#catStore', 'IKEA').click();
+        Q('#catClearAll').click();
+        const cleared = tags31() === '' && Q('#catTags').offsetHeight === 0;
+        Q('#catStoreMore').click();
+        Q('#catFilterBtn').click();
+        reset31();
+        T(
+          's31-stack-and-tags',
+          ok &&
+            t0 === 'sort,price:p2,price:p3,store:IKEA,store:Costco' &&
+            /· 5/.test(btn) &&
+            n0 === got.length + ' 件' &&
+            seq.length === 5 &&
+            left === '沙发' &&
+            cleared,
+          `搜索 + 两店 + 两档 + 排序 ${got.length} 件 · 标签 ${t0} · 「${btn}」· 逐个点掉 ${seq.join('→')} · 全部清除 ${cleared}`
+        );
+      });
+      await sec('s31-zero-says-why', async () => {
+        reset31();
+        type31('沙发');
+        catF.store.add('Costco');
+        catF.price.add('p0');
+        buildCatalog();
+        const tx = Q('#catEmpty').textContent;
+        const b = Q('#catRelax button');
+        const want = +/→ (\d+) 件/.exec(b.textContent)[1];
+        const k = b.dataset.k;
+        b.click();
+        const after = cat31().length;
+        /* 有「都带」的只是被条件挡住：不许退到「任一词」冒充结果 */
+        reset31();
+        type31('ikea 沙发');
+        catF.price.add('p0');
+        catF.store.add('Costco');
+        buildCatalog();
+        const any = !!Q('#catAnyWord');
+        const dead = /单独去掉哪一条都还是没有/.test(Q('#catEmpty').textContent);
+        const all = [...document.querySelectorAll('#catRelax button')].pop();
+        const wantAll = +/→ (\d+) 件/.exec(all.textContent)[1];
+        all.click();
+        const got = cat31().length;
+        reset31();
+        T(
+          's31-zero-says-why',
+          /搜索「沙发」/.test(tx) &&
+            /不到 US\$100/.test(tx) &&
+            /Costco/.test(tx) &&
+            k === 'price' &&
+            want === after &&
+            after > 0 &&
+            !any &&
+            dead &&
+            got === wantAll &&
+            got > 0,
+          `去掉「${k}」写 ${want} 件、点了 ${after} 件 · 两词被挡住时不退到任一词 ${!any} · 全部清除写 ${wantAll} = ${got}`
+        );
+      });
+      await sec('s31-fav-and-recent', async () => {
+        reset31();
+        const doc0 = exportDocJSON(),
+          u0 = undoRing.length,
+          n0 = state.items.length;
+        const hearts = document.querySelectorAll('#catList .fav');
+        const a = hearts[0].dataset.fav,
+          b = hearts[3].dataset.fav,
+          node = hearts[0];
+        hearts[0].click();
+        hearts[3].click();
+        const noAdd = state.items.length === n0 && undoRing.length === u0 && exportDocJSON() === doc0;
+        const kept = document.contains(node) && node.getAttribute('aria-pressed') === 'true';
+        const saved = JSON.parse(STORE.lsGet(CAT_FAV_KEY)).join();
+        Q('#catFavBtn').click();
+        const only = ids31(cat31());
+        Q('#catList .fav').click();
+        const stays = cat31().length;
+        buildCatalog();
+        const then = cat31().length;
+        Q('#catFavBtn').click();
+        const list = catalogAll()
+          .slice(0, 14)
+          .map((c) => c.id);
+        for (const id of list) addItem(id);
+        addItem(list[10]);
+        const rec = catRecent.slice();
+        for (let i = 0; i < 15; i++) undoStep();
+        Q('#catRecBtn').click();
+        const recCards = cat31().length;
+        reset31();
+        T(
+          's31-fav-and-recent',
+          noAdd &&
+            kept &&
+            saved === [b, a].join() &&
+            only === [a, b].join() &&
+            stays === 2 &&
+            then === 1 &&
+            rec.length === 12 &&
+            rec[0] === list[10] &&
+            rec[1] === list[13] &&
+            new Set(rec).size === 12 &&
+            recCards === 12,
+          `点心形不摆家具、不动文档 ${noAdd} · 不重建 ${kept} · 只看收藏 ${only} · 取消的那张先留着 ${stays}→${then} · 最近 ${rec.length} 款、最新在前`
+        );
+      });
+      await sec('s31-pref-failures', async () => {
+        /* 坏 JSON 当没有；写不进去这一次照样能用；另一个标签页刚收藏的不被抹掉 */
+        reset31();
+        const set0 = STORE.set,
+          ls0 = STORE.lsGet;
+        const [x, y, z] = catalogAll();
+        let bad = null,
+          mem = null,
+          thrown = '';
+        try {
+          STORE.set(CAT_FAV_KEY, '{oops');
+          bad = catPrefRead(CAT_FAV_KEY);
+          STORE.set = () => {
+            throw new Error('quota');
+          };
+          catFavToggle(x.id);
+          catFavToggle(y.id);
+          addItem(x.id);
+          mem = catFav.join() + '|' + catRecent.join();
+        } catch (e) {
+          thrown = e.message;
+        } finally {
+          STORE.set = set0;
+          STORE.lsGet = ls0;
+        }
+        undoStep();
+        catFavToggle(z.id);
+        const back = JSON.parse(STORE.lsGet(CAT_FAV_KEY)).join();
+        STORE.lsSet(CAT_FAV_KEY, JSON.stringify([y.id, x.id, 'dl-6'])); // 另一页刚收藏了 dl-6
+        catFavToggle(x.id);
+        const merged = catFav.join();
+        reset31();
+        T(
+          's31-pref-failures',
+          bad === null &&
+            !thrown &&
+            mem === [y.id, x.id].join() + '|' + x.id &&
+            back === [z.id, y.id, x.id].join() &&
+            merged === y.id + ',dl-6',
+          `写入抛错时内存里 ${mem}${thrown && ' · 抛出 ' + thrown} · 恢复后补写 ${back} · 与另一页合并 ${merged}`
+        );
+      });
+      await sec('s31-narrow-200', async () => {
+        /* 200 px、加元、英制、条件全开：没有元素伸出目录栏 */
+        reset31();
+        const el = Q('#catalog'),
+          st = el.getAttribute('style') || '';
+        el.style.minWidth = '0';
+        el.style.width = '200px';
+        const u0 = state.unit;
+        state.unit = 'ft';
+        setCurrency('cad');
+        Q('#catFilterBtn').click();
+        for (const k of ['p1', 'p2', 'p3', 'na']) catF.price.add(k);
+        for (const k of ['IKEA', 'Costco', 'Bayside Furnishings']) catF.store.add(k);
+        catF.sort = 'pd';
+        catFav = ['colin-0'];
+        const over = () => {
+          const R = el.getBoundingClientRect();
+          return [...el.querySelectorAll('*')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.width && r.height && (r.right > R.right + 0.5 || r.left < R.left - 0.5);
+          }).length;
+        };
+        buildCatalog();
+        const n = cat31().length,
+          o1 = over();
+        catClearAll();
+        catF.store.add('Costco');
+        catF.price.add('p0');
+        type31('沙发');
+        const o2 = over(),
+          zero = !!Q('#catEmpty');
+        const w = Math.round(el.getBoundingClientRect().width);
+        el.setAttribute('style', st);
+        Q('#catFilterBtn').click();
+        state.unit = u0;
+        reset31();
+        T(
+          's31-narrow-200',
+          w === 200 && n > 10 && zero && o1 === 0 && o2 === 0,
+          `宽 ${w}px · ${n} 件时伸出 ${o1} · 零结果（${zero}）时伸出 ${o2}`
+        );
+      });
+      await sec('s31-new-item-not-hidden', async () => {
+        /* 条件挡住了刚自己造的那件 → 条件清掉、排序留着 */
+        reset31();
+        catF.store.add('IKEA');
+        catF.sort = 'pa';
+        buildCatalog();
+        Q('#cfName').value = 'S31 自制';
+        Q('#cfW').value = '50';
+        Q('#cfD').value = '40';
+        Q('#cfH').value = '60';
+        Q('#cfAdd').click();
+        const c = state.customCat[state.customCat.length - 1];
+        const seen = cat31().includes(c),
+          t = tags31();
+        undoStep();
+        state.customCat = state.customCat.filter((x) => x !== c);
+        reset31();
+        T('s31-new-item-not-hidden', c.name === 'S31 自制' && seen && t === 'sort', `看得见 ${seen} · 剩下的标签 ${t}`);
+      });
       /* s30n-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
