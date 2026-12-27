@@ -39147,6 +39147,45 @@ async function runPBTest() {
         );
       });
 
+      /* 拖墙时量「会不会漏开」的那张编号图：与逐格泛洪逐块相同（编号次序、面积、碰不碰边） */
+      await run91('s32-grid-same-as-flood', async () => {
+        const inp = roomRegionInput(),
+          g = GEO_PTS.buildGrid({ ...inp, maxCells: 800000 }),
+          seen = new Uint8Array(g.w * g.h),
+          want = [];
+        for (let s = 0; s < seen.length; s++) {
+          if (g.block[s] || seen[s]) continue;
+          const st = [s];
+          seen[s] = 1;
+          let n = 0,
+            edge = false;
+          while (st.length) {
+            const k = st.pop(),
+              x = k % g.w,
+              y = (k - x) / g.w;
+            n++;
+            if (!x || !y || x === g.w - 1 || y === g.h - 1) edge = true;
+            for (const j of [x ? k - 1 : -1, x < g.w - 1 ? k + 1 : -1, y ? k - g.w : -1, y < g.h - 1 ? k + g.w : -1])
+              if (j >= 0 && !g.block[j] && !seen[j]) {
+                seen[j] = 1;
+                st.push(j);
+              }
+          }
+          want.push(edge ? -1 : n * g.cell * g.cell);
+        }
+        const got = wnetGrid({ plan: new Map() }, null),
+          i = got.area.findIndex((a) => a > 0),
+          pts = got.pts(i);
+        T(
+          's32-grid-same-as-flood',
+          want.length > 2 &&
+            JSON.stringify(got.area) === JSON.stringify(want) &&
+            pts.length === 500 &&
+            pts.every((p) => got.at(p) === i + 1),
+          `${want.length} 块 · ${got.area.map((a) => a.toFixed(2))}`
+        );
+      });
+
       /* 拆墙合并：大间窄、小间宽，上面那道墙变长以后中点落在小间那半截 —— 大间给这面墙单独刷的颜色要留着 */
       await run91('s32-merge-keeps-face', async () => {
         plan91([
@@ -39349,6 +39388,62 @@ async function runPBTest() {
           's32-len-untouched',
           box === '396' && Math.abs(g.x2 - g.x1 - 13) < 1e-9 && undoRing.length === u0,
           `框 ${box} · 墙 ${(g.x2 - g.x1).toFixed(4)}ft · 撤销 +${undoRing.length - u0}`
+        );
+      });
+
+      /* 清单里的装修用量只跟文档走：拖家具每一帧不许重算；改了墙色要跟着变；拖墙途中沿用、松手更新 */
+      await run91('s32-usage-not-per-frame', async () => {
+        plan91([
+          [0, 0, 20, 0],
+          [20, 0, 20, 15],
+          [20, 15, 0, 15],
+          [0, 15, 0, 0],
+        ]);
+        effRooms()[0].wallColor = '#c9d4bd';
+        geoChanged();
+        setWallEdit(false);
+        addItem(CATALOG[0].id);
+        const it = state.items[state.items.length - 1],
+          txt = () => [...document.querySelectorAll('#plRows .decoUse .plPrice')].map((e) => e.textContent).join();
+        drawFurniture();
+        let n = 0;
+        const real = roomPaintRuns;
+        roomPaintRuns = function (...a) {
+          n++;
+          return real.apply(this, a);
+        };
+        let idle, paint, mid, after, t0, t1, tm, t2;
+        try {
+          t0 = txt();
+          for (let k = 0; k < 8; k++) {
+            it.x += 0.2;
+            drawFurniture();
+          }
+          idle = n;
+          effRooms()[0].wains = { st: WAINS_STYLES_UI[1][0], c: '#ffffff', h: 100 };
+          drawFurniture();
+          paint = n - idle;
+          t1 = txt();
+          setWallEdit(true, 'build');
+          n = 0;
+          drag = { mode: 'wMove', moved: true };
+          DOC.walls[1].geom.x1 = DOC.walls[1].geom.x2 = 30;
+          DOC.walls[0].geom.x2 = DOC.walls[2].geom.x1 = 30;
+          drawFurniture();
+          mid = n;
+          tm = txt();
+          drag = null;
+          geoChanged();
+          after = n;
+          t2 = txt();
+        } finally {
+          roomPaintRuns = real;
+          drag = null;
+        }
+        T(
+          's32-usage-not-per-frame',
+          t0 && idle === 0 && paint > 0 && t1 !== t0 && mid === 0 && tm === t1 && after > 0 && t2 !== t1,
+          `拖 8 帧重算 ${idle} 次 · 加墙裙 ${paint} 次「${t0}」→「${t1}」· 拖墙途中 ${mid} 次 · 松手 ${after} 次「${t2}」`
         );
       });
 

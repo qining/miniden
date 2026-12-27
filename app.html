@@ -5335,7 +5335,9 @@ const UIHSHOT = /^#ui:/.test(location.hash);   // 黄金截图态：目录缩略
 const CAL = () => planOf('calib') || {img:null, w:0, h:0}; // 干净图纸叠底（随文档走；generic 无 → 不画）
 /* S28-51：材质预览时平面图藏着（在 3D 里）就不重画，只记一笔；回到平面图（setView('2d')）或别的路径整张重画时还清 */
 var _2dStale=false;
-function build2D(){
+/* 画一张平面图的途中墙不会变：wallPolys 只算一次（O(墙数²)；以前每个柜体模块、点位认墙各算一遍，113 段墙的户型拖墙每帧 20 毫秒） */
+function build2D(){ const k=_wallPolysMemo; _wallPolysMemo=null; try{ _wallPolysMemo=wallPolys(); build2DNow(); } finally{ _wallPolysMemo=k; } }
+function build2DNow(){
   _2dStale=false; baseChipUI();
   _faceRunCache=null;   // S26b：墙段几何可能变了
   svg.innerHTML='';
@@ -5401,7 +5403,7 @@ function build2D(){
   // 内部示意墙
   for(const s of INNER()) el('line',{x1:s.x1*S,y1:s.y1*S,x2:s.x2*S,y2:s.y2*S,stroke:'#2c3037','stroke-width':3},root);
   // 墙：实心矩形 + 端头封口（触到其他墙/结构块的端头延长进对方体内，消除 T 口豁缝与转角台阶）
-  for(const q of wallPolys()){
+  for(const q of wallPolysNow()){
     el('polygon',{points:q.map(p=>(p[0]*S)+','+(p[1]*S)).join(' '), class:'wallp', fill:'#0c0d0f',   /* class 只给出图页认（S28f-2），不改画面 */
       'fill-opacity':showUnderlay?0.72:1},root);
   }
@@ -5991,7 +5993,7 @@ function placementObstacles(){
   let key='';
   try{ key=JSON.stringify([DOC.walls, DOC.windows, DOC.solids, DOC.hidden, DOC.level||'']); }catch(e){ return {polys:[], faces:[]}; }
   if(_obs && key===_obsKey) return _obs;
-  const polys=wallPolys().slice();
+  const polys=wallPolysNow().slice();
   for(const s of effWalls()){
     if(s.t!=='i' && s.t!=='g') continue;
     const dx=s.x2-s.x1, dy=s.y2-s.y1, L=Math.hypot(dx,dy); if(L<0.05) continue;
@@ -8246,7 +8248,7 @@ const _roomGrids=new Map();   // 键 → 栅格（最近 6 份）
 function roomRegionInput(){
   /* 窗 / 门洞按它那截墙的真实厚度围（窗台下、窗头上、门头上都和两边的墙齐平）：以前按窗框自己的厚度围，窗比墙薄时轮廓在窗口凹进墙里，
      漆就埋在墙里看不见；墙再斜一两度，凹口和墙皮几乎平行，整条边被认成窗那条线，整面墙都刷不上 */
-  const segs=effWalls().map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:segWallHalf(s), id:s._id}));
+  const W=effWalls(), segs=W.map(s=>({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:segWallHalf(s, W), id:s._id}));
   for(const s of INNER()) segs.push({x1:s.x1, y1:s.y1, x2:s.x2, y2:s.y2, half:0.06});
   if(!CALIB) for(const z of effDividers()){ const g=z.geom; if(g && g.t==='seg') segs.push({x1:g.x1, y1:g.y1, x2:g.x2, y2:g.y2, half:0.06, id:z.id}); }   // S28-03：分区线只在这里当边界
   const polys=effFixed().filter(f=>f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u').map(f=>f.poly).filter(p=>p&&p.length>=3);
@@ -8683,7 +8685,7 @@ function roomPaintRuns(r, cut){
   const P=r.poly, segs=effWalls();
   const cols=effFixed().filter(f=>(f.fill==='#0c0d0f'||f.fill==='#15171a'||f._src==='u') && f.poly && f.poly.length>=3).map(f=>f.poly);
   const polys=wallPolysNow(), top=CEIL_H-0.005;  // 刷到墙顶下 1.5mm（墙顶都在 CEIL_H；刷低 1cm 在室内视角里天花下会露一道白线）
-  const halves=segs.map(segWallHalf), halfOf=s=>halves[segs.indexOf(s)];
+  const halves=(_wallPolysMemo===polys && polys.halves) || segs.map(s=>segWallHalf(s, segs)), halfOf=s=>halves[segs.indexOf(s)]; if(_wallPolysMemo===polys) polys.halves=halves;   // 同一层的每间房共用一份
   const inRect=(q, s)=>{ const dx=s.x2-s.x1, dy=s.y2-s.y1, L2=dx*dx+dy*dy; if(L2<1e-9) return false;
     const t=((q[0]-s.x1)*dx+(q[1]-s.y1)*dy)/L2; if(t<-0.005 || t>1.005) return false;
     return Math.abs((q[0]-s.x1)*dy-(q[1]-s.y1)*dx)/Math.sqrt(L2) <= halfOf(s)+0.02; };
@@ -8841,18 +8843,18 @@ function cutBodySpan(s, polys, A, ux, uy, nx, ny, lo, hi){
 /* 窗台下 / 窗头上那截墙的厚度（ft）= 同一道直墙的厚度：沿着相邻的窗 / 门洞一路找到这道直墙的实墙段（三联窗中间那扇两头都是窗）。
    以前固定 0.32ft，墙厚一点窗口上下就凹进去一条台阶，墙漆也跟着断开。找不到实墙 = 0.32（墙比它薄时跟着墙薄：以前窗那截凸出一线，房间轮廓跟着偏） */
 /* 一段墙 / 窗 / 门在墙里占的半厚（ft）：窗与门洞 = 它那截墙的，不是窗框 / 门扇自己的 */
-function segWallHalf(s){ return s.t==='g' ? winWallTh(s)/2 : ((s.wd!=null ? s.wd : s.t==='d' ? lintelWdOf(s) : 6.5)/S)/2; }
-function winWallTh(s){
+function segWallHalf(s, all){ return s.t==='g' ? winWallTh(s, all)/2 : ((s.wd!=null ? s.wd : s.t==='d' ? lintelWdOf(s, all) : 6.5)/S)/2; }   // all = 这一层的 effWalls()（逐段问的时候传进来，不必每段重新投影一遍）
+function winWallTh(s, segs){
   const L=Math.hypot(s.x2-s.x1,s.y2-s.y1); if(L<1e-6) return 0.32;
-  const ux=(s.x2-s.x1)/L, uy=(s.y2-s.y1)/L, all=effWalls().filter(o=>o.x1!=null && Math.abs((o.x2-o.x1)*uy-(o.y2-o.y1)*ux)<0.09*Math.hypot(o.x2-o.x1,o.y2-o.y1)+1e-9);   // 5° 以内算同一道（描出来的墙一段一段会差一两度）
+  const ux=(s.x2-s.x1)/L, uy=(s.y2-s.y1)/L, all=(segs||effWalls()).filter(o=>o.x1!=null && Math.abs((o.x2-o.x1)*uy-(o.y2-o.y1)*ux)<0.09*Math.hypot(o.x2-o.x1,o.y2-o.y1)+1e-9);   // 5° 以内算同一道（描出来的墙一段一段会差一两度）
   const seen=new Set(), q=[[s.x1,s.y1],[s.x2,s.y2]]; let best=0;
   while(q.length){ const p=q.shift();
     for(const o of all){ if(seen.has(o)) continue; const a=Math.hypot(p[0]-o.x1,p[1]-o.y1)<0.06, b=Math.hypot(p[0]-o.x2,p[1]-o.y2)<0.06; if(!a && !b) continue; seen.add(o);
       if(o.t==='w') best=Math.max(best, (o.wd||6.5)/S); else if(o.t==='g' || o.t==='d') q.push(a ? [o.x2,o.y2] : [o.x1,o.y1]); } }
   return best || 0.32;
 }
-function lintelWdOf(s){
-  for(const o of effWalls()){
+function lintelWdOf(s, segs){
+  for(const o of segs||effWalls()){
     if(o.t!=='w') continue;
     for(const p of [[s.x1,s.y1],[s.x2,s.y2]]) for(const q of [[o.x1,o.y1],[o.x2,o.y2]])
       if(Math.hypot(p[0]-q[0],p[1]-q[1])<0.06) return o.wd||6.5;
@@ -9043,10 +9045,10 @@ function canAddLevels(){ return docImported() && !planHardParts().length; }
 /* 临时切到某一层执行 fn（3D 逐层建场景用）；try/finally 保证切回来 */
 function withLevel(id, fn){
   if(!hasLevelsNow() || id===DOC.level) return fn();
-  const cur=DOC.level, ceil0=CEIL_H;
-  LV.activateLevel(DOC, id); CEIL_H = DOC.ceilingH || ceil0;
+  const cur=DOC.level, ceil0=CEIL_H, wp=_wallPolysMemo;
+  LV.activateLevel(DOC, id); CEIL_H = DOC.ceilingH || ceil0; _wallPolysMemo=null;   // 记着的是原来那一层的墙
   try{ return fn(); }
-  finally{ LV.activateLevel(DOC, cur); CEIL_H = ceil0; }
+  finally{ LV.activateLevel(DOC, cur); CEIL_H = ceil0; _wallPolysMemo=wp; }
 }
 /* 外壳 = 一侧在房屋外轮廓里、另一侧在外面的墙 / 窗 / 门洞（新加一层时复制它们：上一层通常是同一个外框）。
    窗照搬（楼上楼下常是同一列窗）；门洞补成实墙（厚度取相邻那段外墙）—— 只复制墙的话，窗和门洞的位置是一道缺口；
@@ -10627,14 +10629,22 @@ function wnetGrid(net, d, round){
   const inp=roomRegionInput(), at=new Map(); if(d) { const lax=net.lax; net.lax=!!round || lax; for(const [id,p] of net.plan){ const A=wnetPos(net,p,0,d,round), B=wnetPos(net,p,1,d,round); if(!A || !B){ net.lax=lax; return null; } at.set(id,[A,B]); } net.lax=lax; }
   for(const q of inp.segs){ const z=q.id && at.get(q.id); if(z){ q.x1=z[0][0]; q.y1=z[0][1]; q.x2=z[1][0]; q.y2=z[1][1]; } }
   const g=GEO_PTS.buildGrid({...inp, maxCells:800000}); if(!g) return null;
-  const {w, h, block, cell}=g, lab=new Int32Array(w*h), st=new Int32Array(w*h), area=[];
-  for(let s=0;s<lab.length;s++){ if(block[s] || lab[s]) continue; const id=area.length+1; let n=0, top=0, edge=false; st[top++]=s; lab[s]=id;
-    const go=(k)=>{ if(!block[k] && !lab[k]){ lab[k]=id; st[top++]=k; } };
-    while(top){ const k=st[--top], x=k%w, y=(k-x)/w; n++; if(x===0 || y===0 || x===w-1 || y===h-1) edge=true; if(x>0) go(k-1); if(x<w-1) go(k+1); if(y>0) go(k-w); if(y<h-1) go(k+w); }
-    area.push(edge ? -1 : n*cell*cell); }
+  /* 按行取空段、和上一行挨着的并成一块（编号 = 扫到的先后、面积和逐格泛洪逐块相同，快约 6 倍）：大户型一张 80 万格，拖墙每一步量一张，动手 / 方向键那一下量十几张 */
+  const {w, h, block, cell}=g, lab=new Int32Array(w*h), area=[], A=[], B=[], up=[]; let nb=-1, p0=0, p1=0;
+  const root=(i)=>{ while(up[i]!==i) i=up[i]=up[up[i]]; return i; };
+  for(let y=0;y<h;y++){ const y1=(y+1)*w, q0=A.length; let i=y*w, j=p0;
+    while(i<y1){ if(block[i]){ i++; continue; } if(nb<i){ nb=block.indexOf(1, i); if(nb<0) nb=w*h; }
+      const e=Math.min(nb, y1), r=A.length; A.push(i); B.push(e); up.push(r);
+      while(j<p1 && B[j]<=i-w) j++;
+      for(let k=j; k<p1 && A[k]<e-w; k++){ const a=root(k), b=root(r); if(a<b) up[b]=a; else up[a]=b; }
+      i=e; }
+    p0=q0; p1=A.length; }
+  const id=new Int32Array(A.length); { const n=[], edge=[];
+    for(let r=0;r<A.length;r++){ const q=root(r); if(q===r){ n.push(0); edge.push(false); id[r]=n.length; } const k=id[r]=id[q], a=A[r], b=B[r], x=a%w; n[k-1]+=b-a; if(x===0 || x+b-a===w || a<w || a>=w*(h-1)) edge[k-1]=true; lab.fill(k, a, b); }
+    for(let k=0;k<n.length;k++) area.push(edge[k] ? -1 : n[k]*cell*cell); }
   return {area, at:([x,y])=>{ const i=Math.floor((x-g.x0)/cell), j=Math.floor((y-g.y0)/cell); if(i<0 || j<0 || i>=w || j>=h) return -1; const k=lab[j*w+i]; return k && area[k-1]<0 ? -1 : k; },
-    pts:(k)=>{ const all=[], out=[]; for(let q=0;q<lab.length;q++) if(lab[q]===k+1) all.push(q); const n=Math.min(500, all.length);   /* 黄金分割取点：不和行列对齐，5 厘米宽的窄条也落得进几个 */
-      for(let i=0;i<n;i++){ const q=all[Math.floor((i*0.6180339887%1)*all.length)]; out.push([g.x0+(q%w+0.5)*cell, g.y0+(Math.floor(q/w)+0.5)*cell]); } return out; }};
+    pts:(k)=>{ const R=[], C=[], out=[]; let tot=0; for(let r=0;r<A.length;r++) if(id[r]===k+1){ R.push(A[r]); C.push(tot); tot+=B[r]-A[r]; } const cell_=(m)=>{ let l=0, u=R.length-1; while(l<u){ const c=(l+u+1)>>1; if(C[c]<=m) l=c; else u=c-1; } return R[l]+m-C[l]; }, n=Math.min(500, tot);   /* 黄金分割取点：不和行列对齐，5 厘米宽的窄条也落得进几个 */
+      for(let i=0;i<n;i++){ const q=cell_(Math.floor((i*0.6180339887%1)*tot)); out.push([g.x0+(q%w+0.5)*cell, g.y0+(Math.floor(q/w)+0.5)*cell]); } return out; }};
 }
 /* 挪 d 会不会让房间漏开 / 压没。刚动 1 厘米就少一间的 = 本来只是两面墙碰巧挨着，不管 */
 function wnetLeaks(net, d){
@@ -14847,7 +14857,7 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
       const sh=new THREE.Shape(), P=[[s.x1+f.nx*h,s.y1+f.ny*h],[s.x2+f.nx*h,s.y2+f.ny*h],[s.x2-f.nx*h,s.y2-f.ny*h],[s.x1-f.nx*h,s.y1-f.ny*h]]; sh.moveTo(P[0][0],P[0][1]); for(let i=1;i<4;i++) sh.lineTo(P[i][0],P[i][1]);
       const g3=new THREE.ShapeGeometry(sh), id=floorEffId(r.floor); setFloorUV(g3, id, r.floor.angle||0); const m=new THREE.Mesh(g3, strip(id)); m.rotation.x=Math.PI/2; m.position.y=0.011; m.receiveShadow=true; m.userData.doorFloor=r.id; scene.add(m); }
     /* 两段墙之间的敞口（没有画门洞 / 通道）：两间房的轮廓隔着一个墙厚面对面，中间那条同样没人铺 */
-    const blocked=(x,y)=>wallPolysNow().some(P=>ptInPoly([x,y],P));
+    const wallBB=wallPolysNow().map(P=>[P, polyBB(P)]), blocked=(x,y)=>wallBB.some(([P,b])=>x>=b[0] && x<=b[2] && y>=b[1] && y<=b[3] && ptInPoly([x,y],P));   // 先比外框：大户型首次进 3D 省约 60 毫秒
     for(const r of rs) for(let i=0;i<r.poly.length;i++){ const A=r.poly[i], B=r.poly[(i+1)%r.poly.length], dx=B[0]-A[0], dy=B[1]-A[1], L=Math.hypot(dx,dy); if(L<1) continue;
       let nx=-dy/L, ny=dx/L; if(ptInPoly([(A[0]+B[0])/2+nx*0.05,(A[1]+B[1])/2+ny*0.05], r.poly)){ nx=-nx; ny=-ny; }
       const N=Math.ceil(L/0.25), gap=j=>{ const t=(j+0.5)/N, x=A[0]+dx*t, y=A[1]+dy*t; if(blocked(x+nx*0.1,y+ny*0.1)) return 0;
@@ -28514,6 +28524,16 @@ function itemRoomsMap(items){
   else for(const [lv, list] of byLv){ if(lv===DOC.level) one(list); else withLevel(lv, ()=>one(list)); }
   return out;
 }
+/* 清单里的地板 / 装修用量：只由户型文档决定，家具怎么动都不变。大户型（113 段墙、两层）算一遍 80 多毫秒，以前拖家具每一帧都算一遍 —— 按文档内容记一份。
+   键不含描图底图（几 MB 的图）；拖墙 / 门窗的途中直接沿用上一份：那时墙在走、房间范围还没跟上（松手那一下才重算），算出来的也是错的，松手照常更新 */
+var _usageC=null;
+const GEO_DRAGS=['wEnd','pVert','wMove','pMove','dMove','dEnd','nMove','nEnd','fxMove','runMove','runModMove','olMove','stMove'];
+function usageKey(){ const slim=o=>{ const {baseImage, views, ...q}=o; return q; }, d=slim(DOC); if(d.levels) d.levels=d.levels.map(l=>l ? slim(l) : l); return PLAN_ID+'|'+state.unit+'|'+CEIL_H+'|'+JSON.stringify(d); }
+function usageNow(){
+  const live=_usageC && drag && GEO_DRAGS.includes(drag.mode) && drag.moved!==false && _usageC.at===PLAN_ID+'|'+state.unit+'|'+(DOC.level||''); if(live) return _usageC;
+  const k=usageKey(); if(_usageC && _usageC.k===k) return _usageC;
+  return _usageC={k, at:PLAN_ID+'|'+state.unit+'|'+(DOC.level||''), fu:floorUsage(), du:decoUsage()};
+}
 function updatePlacedList(){
   const el2 = $('#plRows'); el2.innerHTML='';
   /* S28-11：分三段 —— 要买（进合计）/ 候选（单独算「如果都买」）/ 已有（不计价）；每行带房间标签，要买的按房间小计 */
@@ -28598,7 +28618,7 @@ function updatePlacedList(){
   if(previewLive()){ const n=document.createElement('div'); n.className='plPrevNote'; n.textContent='正在试的材质还没算进清单（复制 / 导出也不含）—— 选定之后才算'; el2.appendChild(n); }
   docSansPreview(()=>{
     /* S16：地板用量（按预设汇总面积；不算损耗——砖的切割排版是施工域） */
-    const fu=floorUsage();
+    const U=usageNow(), fu=U.fu;
     if(fu.size){
       const h=document.createElement('div'); h.className='plFixedHead'; h.textContent='地板用量（按房间面积，不含损耗）';
       if(fu.missing){ const sm=document.createElement('small'); sm.textContent=' · 有 '+fu.missing+' 个房间还没识别范围，没算进去'; h.appendChild(sm); }
@@ -28609,7 +28629,7 @@ function updatePlacedList(){
         el2.appendChild(row);
       }
     }
-    const du=decoUsageUI(el2);   // S27d：装修用量（估算，不计价）
+    const du=decoUsageUI(el2, U.du);   // S27d：装修用量（估算，不计价）
     missUsageUI(el2, fu, du);     // S28-03：设了材质却没有范围的房间
     { const prevU=_plUsageN; _plUsageN = fu.size + (du ? du.length : 0); if(_plUsageN!==prevU) updateTotals(); }   // S28-59：用量行数变了 → 芯片 / 角标跟着重写
   });
@@ -32455,7 +32475,7 @@ const PAINT_M2_PER_L = 10, PAINT_FT2_PER_GAL = PAINT_M2_PER_L * 3.78541 / 0.0929
 function decoUsage(){
   const acc=new Map(), missing=[], multi=hasLevelsNow();   // key → {cat, name, sw, v(ft² | ft), rooms:Set, first:{room, a, b}, level, lvId, lvOrder}
   const lvs = multi ? LV.sortedLevels(DOC) : [null];
-  lvs.forEach((lv, li)=>{ const one=()=>decoUsageLevel(acc, missing, lv, li, multi);
+  lvs.forEach((lv, li)=>{ const one=()=>{ const k=_wallPolysMemo; _wallPolysMemo=wallPolys(); try{ decoUsageLevel(acc, missing, lv, li, multi); } finally{ _wallPolysMemo=k; } };   // 这一层的墙只算一次
     if(lv && lv.id!==DOC.level) withLevel(lv.id, one); else one(); });
   const order=['厨房构件','涂料','墙纸','墙砖','护墙板','踢脚线'], m2=state.unit==='cm', out=[];
   for(const e of acc.values()){
@@ -32544,8 +32564,8 @@ function decoUsageLevel(acc, missing, lv, li, multi){
   }
 }
 /* 清单页签里的那一节（家具 / 房子自带 / 地板用量之后）；点一行 = 在图上选中用到它的第一面墙 */
-function decoUsageUI(host){
-  const rows=decoUsage(); if(!rows.length) return rows;
+function decoUsageUI(host, rows){
+  rows=rows||decoUsage(); if(!rows.length) return rows;
   const h=document.createElement('div'); h.className='plFixedHead'; h.id='decoUsageHead'; h.innerHTML='装修用量<small> · 按面积估算 · 不含损耗 · 不计价</small>'; host.appendChild(h);
   const multi=hasLevelsNow(); let lastLv;   // S28-01：多层 = 按层分组（一层 / 二层 小标题）
   for(const u of rows){
