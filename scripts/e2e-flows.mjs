@@ -6510,7 +6510,14 @@ export const FLOWS = [
         `引导卡给出 ${rows.length} 条路：${rows.join(' / ')}`
       );
       await t.click('#frBlank');
-      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID && wallEdit.on`, 10000, '空白户型 + 自动进入画墙模式');
+      // F5 起不再自动进改户型：画布中间出空状态卡，点「画外墙」才进画墙（同 first-run）
+      await t.waitFor(
+        `PLAN_ID!==BUILTIN_PLAN_ID && getComputedStyle(document.querySelector('#emptyCard')).display!=='none'`,
+        10000,
+        '空白户型 + 空状态卡'
+      );
+      await t.click('#ecDraw');
+      await t.waitFor(`wallEdit.on && wallEdit.tool==='wall'`, 6000, '点「画外墙」进入画墙');
       const z = await counts();
       t.assert(
         'demo-zero-state',
@@ -6567,12 +6574,11 @@ export const FLOWS = [
       }
       t.assert('demo-doors-count', (await counts()).doors === 4, '门 4 扇（入户 / 卫生间 / 门厅↔客厅 / 卧室）');
       await t.shot('doors');
-      await t.step('换款式：门厅↔客厅那扇改成推拉门（平开 → 双开 → 推拉；双开的左扇会扫到沙发 —— S18 会标红）');
+      await t.step('换款式：门厅↔客厅那扇改成推拉门（平开的话门扇会扫到沙发 —— S18 会标红）');
       await t.click(await t.planPoint(9.2, 9));
       await t.waitFor(`wallEdit.sel && wallEdit.sel.kind==='door'`, 6000, '选中那扇门');
       const kindBefore = await t.eval(`entById(wallEdit.sel.id).kind`);
-      await t.click('#dKind');
-      await t.click('#dKind');
+      await t.click('#dKindSeg button:nth-child(3)'); // 分段按钮：平开 / 双开 / 推拉 / 折叠
       const kindAfter = await t.eval(`entById(wallEdit.sel.id).kind`);
       t.assert('demo-door-kind', kindBefore === 'swing' && kindAfter === 'slide', `款式 ${kindBefore} → ${kindAfter}`);
       await t.step('拖门端点改门宽（直接操纵，不是填数字）');
@@ -6705,8 +6711,9 @@ export const FLOWS = [
         `(()=>state.items.filter(i=>{const s=itemSpec(i);return s&&isBuiltIn(s);}).map(i=>i.ref))()`
       );
       t.assert('demo-lights-count', lights.length === 6, `固定灯具 ${lights.length} 件：${lights.join(' / ')}`);
-      const totals1 = await t.eval(`document.querySelector('#totals').textContent.replace(/\\s+/g,' ')`);
-      t.assert('demo-totals-builtin', /房子自带的灯不计价/.test(totals1), '#totals = ' + totals1);
+      // 不计价的说明在合计芯片的悬停提示里（芯片本身只写件数和合计）
+      const totals1 = await t.eval(`document.querySelector('#totals').title`);
+      t.assert('demo-totals-builtin', /房子自带的灯不计价/.test(totals1), '#totals 悬停 = ' + totals1);
       await t.shot('lights');
 
       /* ===== ⑥ 摆家具：逐件搜索 → 点卡片 → 拖到位 ===== */
@@ -6811,8 +6818,8 @@ export const FLOWS = [
       await t.step('室内视角（第一人称漫游）');
       await t.click('#btnFP');
       await t.waitFor(`state.view==='fp'`, 15000, '进入室内视角');
-      await t.waitFor(`three && three.cam`, 15000, '相机就绪');
-      await sleep(600);
+      // 俯瞰 → 室内是一段落下来的镜头动画：等它落定再量眼高
+      await t.waitFor(`three && three.cam && Math.abs(three.cam.position.y-EYE_H)<0.25`, 20000, '镜头落到眼高');
       const eye = await t.eval(`+three.cam.position.y.toFixed(2)`);
       const eyeH = await t.eval('EYE_H');
       t.assert('demo-fp-eye', Math.abs(eye - eyeH) < 0.25, `眼高 ${eye}ft（EYE_H=${eyeH}）`);

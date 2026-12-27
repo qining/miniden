@@ -3280,6 +3280,136 @@ async function run3DTest() {
         ['皮沙发', 'sven88'],
       ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
       T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
+      /* S31-4 开始 */
+      /* S31 第 4 批：同一套口径（下限放到 1000：脚凳就是一只软包方块） */
+      const S31D_M = ['primrose', 'maxinebar', 'loungeott', 'slope', 'aeron', 'hudsoncrib', 'kiwi', 'mlbunk', 'andes'],
+        S31D = CATALOG.filter((c) => S31D_M.includes(c.model)),
+        s31d = [];
+      for (const sp of S31D) {
+        const r = fitOf(sp),
+          off = [sp.w, sp.d, sp.h].map((v, i) => (r.f[i] - 1) * v),
+          tri = triCount(furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp)),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (!off.every((v) => Math.abs(v) <= 1)) e.push('差 ' + off.map((v) => v.toFixed(1)).join('/') + ' cm');
+        if (!(Math.abs(r.ct.x) < 0.03 && Math.abs(r.ct.z) < 0.03)) e.push('重心偏');
+        if (!(r.minY > -0.02)) e.push('沉地板 ' + r.minY);
+        if (!(tri > 1000 && tri <= (sp.kind === 'sofaL' ? 20000 : 12000))) e.push('三角形 ' + tri);
+        if (!(sp.price > 0) && sp.noPrice !== true) e.push('没写价格');
+        if (!CATPACK.brandOf(sp)) e.push('没有品牌');
+        if (e.length) s31d.push(sp.id + ':' + e.join('/'));
+      }
+      T(
+        's31-batch4-fit',
+        new Set(S31D.map((c) => c.model)).size === S31D_M.length && !s31d.length,
+        S31D.length + ' 条 · ' + (s31d.join(' | ') || '都合格')
+      );
+      const s31q4 = [
+        ['落地镜', 'primrose'],
+        ['全身镜', 'primrose'],
+        ['floor mirror', 'primrose'],
+        ['酒柜', 'maxinebar'],
+        ['bar cabinet', 'maxinebar'],
+        ['脚凳', 'loungeott'],
+        ['ottoman', 'loungeott'],
+        ['crate & barrel', 'maxinebar'],
+        ['吧凳', 'slope'],
+        ['counter stool', 'slope'],
+        ['dining chair', 'slope'],
+        ['aeron', 'aeron'],
+        ['ergonomic chair', 'aeron'],
+        ['herman miller', 'aeron'],
+        ['婴儿床', 'hudsoncrib'],
+        ['crib', 'hudsoncrib'],
+        ['哺乳椅', 'kiwi'],
+        ['glider', 'kiwi'],
+        ['nursing chair', 'kiwi'],
+        ['上下铺', 'mlbunk'],
+        ['双层床', 'mlbunk'],
+        ['bunk bed', 'mlbunk'],
+        ['max & lily', 'mlbunk'],
+        ['转角沙发', 'andes'],
+        ['sectional', 'andes'],
+      ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
+      T('s31-batch4-search', !s31q4.length, s31q4.map((x) => x[0]).join() || '都找得到');
+      /* 落地镜：镜面走反射烘焙（不是照出窗外的全景），两面镜子各有自己的材质；反射从 mesh 原点那里烘，原点要在镜子中间（在地上就会照出窗外） */
+      const prMir = [0, 1].map(() => {
+        const sp = CATALOG.find((c) => c.model === 'primrose');
+        let m = null;
+        const g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp);
+        g.updateMatrixWorld(true);
+        g.traverse((o) => {
+          if (o.isMesh && o.userData.mirrorFurn) m = o;
+        });
+        return m;
+      });
+      T(
+        's31-primrose-mirror',
+        prMir.every(
+          (m) =>
+            m &&
+            Math.abs(m.getWorldPosition(new THREE.Vector3()).y / cm2ft(213.4) - 0.5) < 0.15 &&
+            m.material.metalness === 1 &&
+            m.material.roughness <= 0.05
+        ) && prMir[0].material !== prMir[1].material,
+        prMir
+          .map((m) =>
+            m
+              ? 'metal ' +
+                m.material.metalness +
+                ' rough ' +
+                m.material.roughness +
+                ' 原点高 ' +
+                (m.getWorldPosition(new THREE.Vector3()).y * 30.48).toFixed(0) +
+                ' cm'
+              : '没有镜面'
+          )
+          .join(' / ')
+      );
+      /* 婴儿床栏杆净距 ≤ 6 cm（美国 16 CFR 1219 上限 2⅜″）：前面一排栏杆的中心距减直径 */
+      const cribGap = (() => {
+        const sp = CATALOG.find((c) => c.model === 'hudsoncrib'),
+          g = furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp),
+          rc = new THREE.Raycaster();
+        g.updateMatrixWorld(true);
+        rc.far = cm2ft(6);
+        let run = 0,
+          max = 0,
+          bars = 0,
+          was = false;
+        for (let x = -60; x <= 60; x += 0.25) {
+          rc.set(new THREE.Vector3(cm2ft(x), cm2ft(62), cm2ft(sp.d / 2 + 1)), new THREE.Vector3(0, 0, -1));
+          const hit = rc.intersectObject(g, true).length > 0;
+          if (hit && !was) bars++;
+          run = hit ? 0 : run + 0.25;
+          max = Math.max(max, run);
+          was = hit;
+        }
+        disposeOwned(g);
+        return { max, bars };
+      })();
+      T(
+        's31-crib-slat-gap',
+        cribGap.bars >= 14 && cribGap.max > 4 && cribGap.max <= 6.05,
+        '正面 ' + cribGap.bars + ' 根栏杆，最大净距 ' + cribGap.max + ' cm'
+      );
+      /* Andes 拐角空位能放茶几，翻转换边 */
+      const andes = CATALOG.find((c) => c.model === 'andes');
+      const andGot = [false, true].map((f) =>
+        [-60, 60]
+          .map(
+            (x) =>
+              +obbOverlap(
+                Object.assign({ x: 0, y: 0, rot: 0 }, f ? { flip: true } : {}),
+                andes,
+                { x: cm2ft(x), y: cm2ft(60), rot: 0 },
+                { w: 60, d: 50, h: 40, kind: 'coffeeTable' }
+              )
+          )
+          .join('')
+      );
+      T('s31-andes-flip', andGot.join() === '01,10', andGot.join(' / '));
+      /* S31-4 结束 */
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);

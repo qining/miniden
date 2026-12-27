@@ -48,6 +48,7 @@ export const BRAND_HOSTS: Readonly<Record<string, string>> = {
   'cb2.com': 'CB2',
   'burrow.com': 'Burrow',
   'babyletto.com': 'Babyletto',
+  'maxandlily.com': 'Max & Lily',
   'castlery.com': 'Castlery',
   'branchfurniture.com': 'Branch',
   'ashleyfurniture.com': 'Ashley',
