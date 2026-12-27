@@ -28,6 +28,10 @@ describe('S31 品牌 / 店', () => {
     ]);
     expect(brandOf({ url: 'https://www.bestbuy.com/x' })).toBe(''); // 平台：不知道品牌
     expect(storeOf({ url: 'https://www.bestbuy.com/x' })).toBe('Best Buy');
+    // 通用尺寸、不计价：链接只是尺寸参考 → 不挂店名；有价的（真型号）照挂
+    const tv = { url: 'https://www.bestbuy.com/x', name: '电视 55″（通用尺寸 · 壁挂）' };
+    expect(brandLabels({ ...tv, noPrice: true })).toEqual([]);
+    expect(brandLabels(tv)).toEqual(['Best Buy']);
     for (const url of [undefined, null, 5, '', 'ikea.com', 'https://notikea.com/', 'https://ikea.com.evil.example/'])
       expect(brandLabels({ url })).toEqual([]);
   });

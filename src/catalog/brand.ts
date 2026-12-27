@@ -12,6 +12,8 @@ export interface BrandSource {
   brand?: unknown;
   store?: unknown;
   url?: unknown;
+  name?: unknown;
+  noPrice?: unknown;
 }
 
 /** 品牌自己的站：域名 = 品牌 = 店 */
@@ -104,9 +106,12 @@ function fromHost(url: unknown, table: Readonly<Record<string, string>>): string
   }
 }
 
-export const brandOf = (e: BrandSource): string => str(e.brand) || fromHost(e.url, BRAND_HOSTS);
+/** 「通用尺寸」又不计价的条目：链接只是尺寸参考的机型，不是卖的那一件 —— 不按链接推品牌 / 店（写明了的照写） */
+const refOnly = (e: BrandSource): boolean => e.noPrice === true && /通用尺寸/.test(str(e.name));
+
+export const brandOf = (e: BrandSource): string => str(e.brand) || (refOnly(e) ? '' : fromHost(e.url, BRAND_HOSTS));
 export const storeOf = (e: BrandSource): string =>
-  str(e.store) || fromHost(e.url, STORE_HOSTS) || fromHost(e.url, BRAND_HOSTS);
+  str(e.store) || (refOnly(e) ? '' : fromHost(e.url, STORE_HOSTS) || fromHost(e.url, BRAND_HOSTS));
 
 /** 这一条的品牌与店，去重（筛选按它数、按它比；都不知道 = 空数组） */
 export function brandLabels(e: BrandSource): string[] {
