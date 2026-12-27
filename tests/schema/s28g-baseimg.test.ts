@@ -70,11 +70,26 @@ describe('baseImage.opacity', () => {
     sanitizeDoc(d);
     expect(d.levels[1].baseImage.opacity).toBe(1);
   });
+  it('fade（描完图以后的透明度）：与 opacity 同一口径，坏值只修它自己', () => {
+    const ok = doc({ opacity: 0.5, fade: 0.2 });
+    expect(sanitizeDoc(ok)).toEqual([]);
+    expect(paths(ok)).toEqual([]);
+    const d = doc({ opacity: 0.5, fade: 9 });
+    expect(paths(d)).toEqual(['baseImage.fade']);
+    expect(sanitizeDoc(d).map((i) => i.path)).toEqual(['baseImage.fade']);
+    expect(d.baseImage).toMatchObject({ opacity: 0.5, fade: 1 });
+    const bad = doc({ fade: 'x' });
+    sanitizeDoc(bad);
+    expect('fade' in bad.baseImage).toBe(false);
+    expect(paths(bad)).toEqual([]);
+  });
   it('JSON Schema 收 0.05–1 的数', () => {
     const s = projectSchema() as Rec;
     const b = (s.properties && s.properties.baseImage) || (s.definitions && s.definitions.baseImage);
     expect(b).toBeTruthy();
     expect(b.properties.opacity).toEqual({ type: 'number', minimum: BASEIMG_OPACITY[0], maximum: BASEIMG_OPACITY[1] });
     expect(b.required).not.toContain('opacity');
+    expect(b.properties.fade).toEqual(b.properties.opacity);
+    expect(b.required).not.toContain('fade');
   });
 });

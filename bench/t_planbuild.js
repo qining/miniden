@@ -38058,6 +38058,62 @@ async function runPBTest() {
           `没选时安静 ${quiet} · 提示「${hint}」看得见 ${seen} · 可点的台面 ${tg} · 预览「${m1}」@${g1 && g1.at} → 落下 @${got && got.at} · 短台面「${why}」· 移开收起 ${off} · 再停「${again}」· 退出清掉 ${cleared}`
         );
       });
+      await sec('s30n-baseimg-fades-after-trace', async () => {
+        const op = () => +(pbSvg.querySelector('image') || { getAttribute: () => 'NaN' }).getAttribute('opacity');
+        const walls = DOC.walls;
+        DOC.baseImage = { data: px1, w: 1, h: 1, mPerPx: 8, ox: 0, oy: 0, rot: 0 };
+        geoChanged();
+        const old = op();
+        setWallEdit(true, 'build');
+        const oldB = op();
+        setWallEdit(false);
+        DOC.baseImage.fade = BASEIMG_FADE_NEW;
+        geoChanged();
+        const furn = op();
+        setWallEdit(true, 'build');
+        const build = op();
+        setWallEdit(true, 'deco');
+        const deco = op();
+        setWallEdit(false);
+        DOC.walls = [];
+        geoChanged();
+        const bare = op();
+        DOC.walls = walls;
+        geoChanged();
+        const chip = Q('#btnBaseChip'),
+          r = chip.getBoundingClientRect(),
+          vis = r.width > 20 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === chip;
+        chip.click();
+        const shown = (id) => Q(id).getBoundingClientRect().height > 0,
+          lite = shown('#btnBaseImg') && shown('#baseImgOp') && !shown('#btnImgDel') && !shown('#btnTrace');
+        const sl = Q('#baseImgOp'),
+          v0 = sl.value;
+        sl.value = '35';
+        sl.dispatchEvent(new Event('input', { bubbles: true }));
+        sl.dispatchEvent(new Event('change', { bubbles: true }));
+        const b = DOC.baseImage,
+          slid = op() === 0.35 && b.fade === 0.35 && b.opacity === undefined;
+        Q('#btnBaseImg').click();
+        const hid = !pbSvg.querySelector('image');
+        setBaseImgShown(true);
+        closeMenus();
+        setWallEdit(true, 'build');
+        const inBuild = getComputedStyle(chip).display === 'none';
+        setWallEdit(false);
+        delete DOC.baseImage;
+        geoChanged();
+        const gone = getComputedStyle(chip).display === 'none';
+        T(
+          's30n-baseimg-fades-after-trace',
+          old === 0.62 && oldB === 0.62 && furn === 0.2 && deco === 0.2 && build === 0.62 && bare === 0.62,
+          `旧文档 ${old}/${oldB}（不变）· 新底图：摆家具 ${furn} 装修 ${deco} 改户型 ${build} 还没墙 ${bare}`
+        );
+        T(
+          's30n-baseimg-chip-in-furnish',
+          vis && lite && v0 === '20' && slid && hid && inBuild && gone,
+          `按钮点得到 ${vis} · 只留显示 / 透明度 ${lite} · 滑块起点 ${v0} · 改的是 fade ${slid} · 隐藏 ${hid} · 改户型里收起 ${inBuild} · 没有底图不出 ${gone}`
+        );
+      });
       /* s30n-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');

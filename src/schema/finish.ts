@@ -414,26 +414,28 @@ const FLOORMAT_RULE: Rule = { key: 'floorMat', ok: matOk, msg: '整层地板预�
 /* S28g：底图透明度（baseImage.opacity，0.05–1）—— 写坏了只修这个字段：数就夹进范围，不是数就丢掉；别的 baseImage 字段归 validate（必填，坏了整份读不动是 S7 的口径）。
    fresh 不设：validate 自己报 opacity（project.ts），这里只负责洗 */
 export const BASEIMG_OPACITY = [0.05, 1] as const;
+const baseImgOpOk = (v: unknown) =>
+  v === undefined || (typeof v === 'number' && v >= BASEIMG_OPACITY[0] && v <= BASEIMG_OPACITY[1]);
 function fixBaseImage(v: unknown, at: string, drop: (p: string, m: string) => void): unknown {
   if (!isObj(v)) return v;
   const o: Rec = { ...v };
-  const op = o.opacity;
-  if (typeof op === 'number' && Number.isFinite(op)) {
-    const c = Math.min(BASEIMG_OPACITY[1], Math.max(BASEIMG_OPACITY[0], op));
-    drop(`${at}.opacity`, `底图透明度 ${op} 超出 ${BASEIMG_OPACITY[0]}–${BASEIMG_OPACITY[1]}，已按 ${c}`);
-    o.opacity = c;
-  } else {
-    drop(`${at}.opacity`, '底图透明度必须是数，已去掉（按缺省显示）');
-    delete o.opacity;
+  for (const k of ['opacity', 'fade'] as const) {
+    const op = o[k];
+    if (baseImgOpOk(op)) continue;
+    if (typeof op === 'number' && Number.isFinite(op)) {
+      const c = Math.min(BASEIMG_OPACITY[1], Math.max(BASEIMG_OPACITY[0], op));
+      drop(`${at}.${k}`, `底图透明度 ${op} 超出 ${BASEIMG_OPACITY[0]}–${BASEIMG_OPACITY[1]}，已按 ${c}`);
+      o[k] = c;
+    } else {
+      drop(`${at}.${k}`, '底图透明度必须是数，已去掉（按缺省显示）');
+      delete o[k];
+    }
   }
   return o;
 }
 const BASEIMG_RULE: Rule = {
   key: 'baseImage',
-  ok: (v) =>
-    !isObj(v) ||
-    v.opacity === undefined ||
-    (typeof v.opacity === 'number' && v.opacity >= BASEIMG_OPACITY[0] && v.opacity <= BASEIMG_OPACITY[1]),
+  ok: (v) => !isObj(v) || (baseImgOpOk(v.opacity) && baseImgOpOk(v.fade)),
   msg: '底图透明度必须是 0.05–1 的数',
   fix: fixBaseImage,
 };

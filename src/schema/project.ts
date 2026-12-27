@@ -537,6 +537,7 @@ export interface BaseImage {
   oy: number; // ft
   rot?: 0 | 90 | 180 | 270; // 默认 0
   opacity?: number; // S28g：显示时的不透明度 0.05–1（缺省 0.62；底图 ▾ 的透明度滑块）
+  fade?: number; // 描完图以后（有墙、不在改户型里）的不透明度 0.05–1；没有 = 一直按 opacity（旧文档）。新导入的底图写 0.2
 }
 
 /* S11b：户型专属构件 / 参考的快照（纯增量可选字段，不进 docToLegacy 投影）。
@@ -949,6 +950,8 @@ export function validate(doc: unknown): ValidationError[] {
         (!isNum(bi.opacity) || (bi.opacity as number) < 0.05 || (bi.opacity as number) > 1)
       )
         fail('baseImage.opacity', '必须是 0.05–1 的数（S28g 底图透明度）');
+      if (bi.fade !== undefined && (!isNum(bi.fade) || (bi.fade as number) < 0.05 || (bi.fade as number) > 1))
+        fail('baseImage.fade', '必须是 0.05–1 的数（描完图以后的底图透明度）');
     }
   }
 
@@ -1527,6 +1530,7 @@ export function projectSchema(): object {
           oy: { type: 'number' },
           rot: { enum: [0, 90, 180, 270] },
           opacity: { type: 'number', minimum: 0.05, maximum: 1 },
+          fade: { type: 'number', minimum: 0.05, maximum: 1 },
         },
       },
       hidden: {
