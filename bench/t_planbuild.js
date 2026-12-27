@@ -37959,6 +37959,105 @@ async function runPBTest() {
           '屏幕上 ' + live + ' · 预览缺省 ' + a + ' → 勾上 ' + b + ' → 去掉 ' + c + ' · 没有底图时不出这个选项 ' + gone
         );
       });
+      const mv = (x, y) => {
+        const m = pbSvg.getScreenCTM(),
+          q = new DOMPoint(x * S, y * S).matrixTransform(m);
+        const o = { clientX: q.x, clientY: q.y, bubbles: true, cancelable: true, pointerId: 7, button: 0 };
+        const e = document.elementFromPoint(q.x, q.y);
+        (e && pbSvg.contains(e) ? e : pbSvg).dispatchEvent(new PointerEvent('pointermove', o));
+        return (type) => {
+          const e2 = document.elementFromPoint(q.x, q.y);
+          (e2 && pbSvg.contains(e2) ? e2 : pbSvg).dispatchEvent(new PointerEvent(type, o));
+        };
+      };
+      await sec('s30n-module-hint-preview', async () => {
+        DOC.runs = [
+          {
+            id: 's30nA',
+            src: 'user',
+            path: [
+              [10, 0.25],
+              [20, 0.25],
+            ],
+            depth: 1.97,
+            topH: 2.95,
+            side: 1,
+          },
+          {
+            id: 's30nB',
+            src: 'user',
+            path: [
+              [25.75, 9],
+              [25.75, 10.5],
+            ],
+            depth: 1.97,
+            topH: 2.95,
+            side: 1,
+          },
+        ];
+        geoChanged();
+        setWallEdit(true, 'deco');
+        fit2DToContent();
+        wallEdit.sel = { kind: 'run', id: 's30nA' };
+        drawWallEdit();
+        updateWallBarFromSel();
+        const sel = Q('#runModule'),
+          mid = (r, t) => {
+            const [p, q] = r.path,
+              n = runNormal(q[0] - p[0], q[1] - p[1], p[0], p[1], r);
+            return [p[0] + (q[0] - p[0]) * t + n[0], p[1] + (q[1] - p[1]) * t + n[1]];
+          };
+        const A = () => DOC.runs[0],
+          B = () => DOC.runs[1],
+          pv = () => pbSvg.querySelector('.runModPreview');
+        const quiet = Q('#runModHint').style.display === 'none' && !pbSvg.querySelector('.runTarget');
+        sel.value = 'fridge';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const hint = Q('#runModHint').textContent,
+          msg = Q('#wMsg').textContent,
+          seen = Q('#runModHint').getBoundingClientRect().height > 10,
+          tg = pbSvg.querySelectorAll('.runTarget').length,
+          none = !pv();
+        mv(...mid(A(), 0.5));
+        const g1 = wallEdit.modPrev && { ...wallEdit.modPrev },
+          ok1 = !!pv() && !pv().classList.contains('bad'),
+          m1 = Q('#wMsg').textContent;
+        mv(...mid(B(), 0.5));
+        const bad = !!pv() && pv().classList.contains('bad'),
+          why = Q('#wMsg').textContent;
+        mv(18, 14);
+        const off = !pv();
+        const up = mv(...mid(A(), 0.5));
+        up('pointerdown');
+        up('pointerup');
+        await tick();
+        const got = (A().modules || [])[0];
+        mv(...mid(A(), 0.5));
+        const again = Q('#wMsg').textContent;
+        setWallEdit(false);
+        const cleared = Q('#runModule').value === '';
+        T(
+          's30n-module-hint-preview',
+          quiet &&
+            seen &&
+            /点台面.*冰箱/.test(hint) &&
+            msg === hint &&
+            tg === 2 &&
+            none &&
+            ok1 &&
+            /放在这里/.test(m1) &&
+            bad &&
+            /放不下/.test(why) &&
+            off &&
+            !!got &&
+            got.type === 'fridge' &&
+            got.at === g1.at &&
+            !(B().modules || []).length &&
+            /重叠/.test(again) &&
+            cleared,
+          `没选时安静 ${quiet} · 提示「${hint}」看得见 ${seen} · 可点的台面 ${tg} · 预览「${m1}」@${g1 && g1.at} → 落下 @${got && got.at} · 短台面「${why}」· 移开收起 ${off} · 再停「${again}」· 退出清掉 ${cleared}`
+        );
+      });
       /* s30n-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');

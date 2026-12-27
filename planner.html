@@ -751,6 +751,7 @@
   #printDlg{width:min(96vw, 1180px); max-height:94vh; display:flex; flex-direction:column; background:var(--dlg-bg); border:1px solid var(--dlg-line); border-radius:10px; font-size:13px; color:var(--dlg-text); box-shadow:0 14px 60px rgba(0,0,0,.55); overflow:hidden;}
   #printDlg .pvHead{display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--dlg-line); flex-wrap:wrap;}
   #printDlg .pvHead h3{margin:0; font-size:14px; color:var(--dlg-title); flex:1; white-space:nowrap;}
+  #runModHint{margin:2px 0 6px; padding:6px 9px; border:1px solid var(--accent-line); border-radius:6px; font-size:12px; line-height:1.5; color:var(--text);}
   .pvDims{border:1px solid var(--accent-line); border-radius:6px; padding:4px 8px; font-weight:600;}
   .pvOpt{display:inline-flex; align-items:center; gap:4px; white-space:nowrap; cursor:pointer;} .pvNote{color:var(--muted); font-size:12px;}
   #printPages{overflow:auto; padding:14px; display:flex; flex-direction:column; gap:14px; align-items:center; background:#2e2a26;}
@@ -4838,6 +4839,7 @@ function invalidateEditLayer(){
   wallEdit.typed=''; wallEdit.rectW=''; wallEdit.rectD=''; wallEdit.rectF='w'; wallEdit.hoverSel=null;   // S28g：键入的长度 / 画房间的尺寸、悬停描边随链一起作废
   wallEdit.olPreview=null; wallEdit.olPrevKey='';
   wallEdit.rmHover=null; wallEdit.winPreview=null;
+  wallEdit.modPrev=null; { const e=$('#runModule'); if(e) e.value=''; }   // 选好没放的模块不带到别的户型 / 下次进装修（下拉已经看不见了，点台面却会放一个上去）
   _lvDelArm='';      // 换户型 / 撤销 / 切层之后，上一份文档里点亮的「再点一次就删」不许带过来（下一份户型里可能也有 lv2）
   updateUndoUI();    // 复核第 1 轮 R1-02：进行中的链没了 → 顶栏撤销 / 重做只看撤销环
 }
@@ -8516,6 +8518,7 @@ svg.addEventListener('wheel', ev=>{
 let _gest = null;
 svg.addEventListener('gesturestart', ev=>{ ev.preventDefault(); _gest = ev.scale||1; });
 svg.addEventListener('gesturechange', ev=>{ ev.preventDefault(); if(_gest==null) _gest=1; const sc=ev.scale||1; zoom2DAt(_gest/sc, ev.clientX, ev.clientY); _gest=sc; });
+svg.addEventListener('pointerleave', ()=>{ if(wallEdit.modPrev && !drag){ wallEdit.modPrev=null; drawWallEdit(); if(runModArmed()) wMsg(runModArmTxt()); } });   // 鼠标离开画布：落点预览收起
 svg.addEventListener('gestureend', ev=>{ ev.preventDefault(); _gest=null; });
 /* S28-79：两指捏合（触屏 / 平板）：按两指距离之比缩放、按中点平移；捏合期间别的指针处理（拖家具 / 平移 / 框选）一概不接 */
 const _ptrs = new Map(); let _pinch = null;
@@ -9771,29 +9774,54 @@ function runModSlot(r, type, at, w, self){
 /* 放一个模块到选中的台面上。台面工具与「选择/调整」都要能用：
    #runCtl（含模块下拉）在「选中了台面」时就显示，可放置代码以前只写在台面工具分支里
    —— 于是「选择/调整」模式下面板摆着模块下拉、点台面却只起手拖动，零反馈（bug 猎 #35）。 */
+/* 落点只在这里算：悬停预览和真的放下去用同一个结果。返回 {ty, va, at, w} 或 {ty, why, at, w}（at / w = 预览画在哪） */
+function runModTry(mod, r, p0){
+  const [ty, va]=String(mod).split(':'), mw=RUN_MOD_W[ty]||1.8, at0=runDistAlong(r, p0[0], p0[1]), miss=why=>({ty, va, why, at:at0, w:Math.min(mw, runLength(r))});
+  if(RUN_TALL[ty] || ty==='hood' || (r.modules||[]).some(m=>RUN_TALL[m.type])){
+    const sl=runModSlot(r, ty, at0, mw); return sl.why ? miss(sl.why) : {ty, va, at:sl.at, w:sl.w}; }
+  const at=clampRunModuleAt(r, at0, mw);
+  return at===null ? miss(RUN_MOD_NAMES[ty]+'宽 '+fmtLen(mw,{precise:true})+'，这条台面只有 '+fmtLen(runLength(r),{precise:true})+' —— 放不下，先加长台面') : {ty, va, at:FT2(at), w:mw};
+}
 function tryPlaceRunModule(mod, r, p0){
   if(!mod || !r) return false;
-  const [ty, va]=String(mod).split(':');
-  const at0=runDistAlong(r, p0[0], p0[1]);
-  if(RUN_TALL[ty] || ty==='hood' || (r.modules||[]).some(m=>RUN_TALL[m.type])){
-    const sl=runModSlot(r, ty, at0, RUN_MOD_W[ty]||1.8);
-    if(sl.why){ wMsg(sl.why, true); return true; }
-    pushUndo('runMod:'+r.id, true);
-    const m={at:sl.at, type:ty, w:sl.w}; if(va) m[RUN_VAR_KEY[ty]]=va;
-    (r.modules=r.modules||[]).push(m); wallEdit.runMod=r.modules.length-1; wallEdit.runModOf=r.id;
-    geoChanged(); updateWallBarFromSel();
-    wMsg('已放 '+runModName(m)+'（宽 '+fmtLen(m.w,{precise:true})+(ty==='hood' ? '，对着灶台' : '')+'）｜ 右边能改款式 / 位置 / 宽，再点一下它可以直接拖');
-    return true;
-  }
-  mod=ty; const mw=RUN_MOD_W[mod]||1.8;
-  const at=clampRunModuleAt(r, at0, mw);
-  if(at===null){ wMsg(RUN_MOD_NAMES[mod]+'宽 '+fmtLen(mw,{precise:true})+'，这条台面只有 '+fmtLen(runLength(r),{precise:true})+' —— 放不下，先加长台面', true); return true; }
+  const q=runModTry(mod, r, p0), ty=q.ty; wallEdit.modPrev=null;
+  if(q.why){ wMsg(q.why, true); return true; }
   pushUndo('runMod:'+r.id, true);
-  r.modules = r.modules || [];
-  r.modules.push({ at:FT2(at), type:mod, w:mw }); wallEdit.runMod=r.modules.length-1; wallEdit.runModOf=r.id;
+  const m={at:q.at, type:ty, w:q.w}; if(q.va) m[RUN_VAR_KEY[ty]]=q.va;
+  (r.modules=r.modules||[]).push(m); wallEdit.runMod=r.modules.length-1; wallEdit.runModOf=r.id;
   geoChanged(); updateWallBarFromSel();
-  wMsg('已放 '+RUN_MOD_NAMES[mod]+'（沿台面 '+cmTxt(cmUI(at))+'）');
+  wMsg('已放 '+runModName(m)+(RUN_TALL[ty] || ty==='hood' ? '（宽 '+fmtLen(m.w,{precise:true})+(ty==='hood' ? '，对着灶台' : '')+'）' : '（沿台面 '+cmTxt(cmUI(m.at))+'）')+'｜ 再点台面 = 再放一个 · 右边「放模块」改回「不放」以后，点它能选中、拖动');
   return true;
+}
+/* 选好了模块、还没点下去：说清楚下一步点哪里（检视面板里紧挨着下拉的一行 + 画布左下角提示），鼠标到台面上先画出落点 */
+function runModArmed(){ const e=$('#runModule'); return (wallEdit.on && e && e.value) || ''; }
+function runModArmTxt(){
+  const v=runModArmed(); if(!v) return ''; const nm=runModName({type:v.split(':')[0], [RUN_VAR_KEY[v.split(':')[0]]||'_']:v.split(':')[1]});
+  return state.view!=='2d' ? '「'+nm+'」要在平面图里放：先切到「2D 平面」，再点台面上要放的位置'
+    : !effRuns().length ? '「'+nm+'」要放在台面上：先沿墙点起点、终点、回车画一段台面，再点它'
+    : '到平面图上点台面（黄色虚线框）要放「'+nm+'」的位置'; }
+function runModHintUI(){ const e=$('#runModHint'); if(!e) return; const t=runModArmTxt(); e.textContent=t; e.style.display=t ? '' : 'none'; }
+function runModHover(ev, p0){   // 返回 true = 鼠标在能放的台面上（别的悬停效果让位）
+  const v=runModArmed(), t=ev.target, hit=t && t.closest && t.closest('[data-run]');
+  const r = !v || drag || state.view!=='2d' || wallEdit.drawPts.length || !['run','select','deco'].includes(wallEdit.tool) ? null : (hit ? effRuns().find(x=>x.id===hit.dataset.run) : null) || (wallEdit.tool==='run' ? selRun() : null);
+  const was=wallEdit.modPrev; if(!r){ if(was){ wallEdit.modPrev=null; drawWallEdit(); if(v) wMsg(runModArmTxt()); } return false; }
+  const q=runModTry(v, r, p0), over=q.why ? null : (r.modules||[]).find(m=>(q.ty==='hood')===(m.type==='hood') && Math.abs(m.at-q.at)<(q.w+(m.w||RUN_MOD_W[m.type]||1.8))/2-0.02);
+  q.id=r.id; q.txt=q.why || '点一下 = 把'+RUN_MOD_NAMES[q.ty]+'放在这里'+(over ? ' ｜ 会和已放的'+RUN_MOD_NAMES[over.type]+'重叠，挪开一点再点' : ''); q.bad=!!(q.why || over);
+  if(!was || was.id!==q.id || was.at!==q.at || was.txt!==q.txt){ if(wallEdit.hoverSel) wallEdit.hoverSel=null; wallEdit.modPrev=q; drawWallEdit(); if(!was || was.txt!==q.txt) wMsg(q.txt, q.bad); }
+  return true;
+}
+function drawRunModPreview(g, k){
+  const v=runModArmed(); if(!v || state.view!=='2d') return;
+  const S1=P=>P.map(p=>(p[0]*S)+','+(p[1]*S)).join(' '), sel=wallEdit.sel;
+  if((sel && sel.kind==='run') || wallEdit.tool==='run') for(const r of effRuns()) for(let i=0;i<r.path.length-1;i++){   // 能点的地方
+    const a=r.path[i], b=r.path[i+1], dx=b[0]-a[0], dy=b[1]-a[1]; if(Math.hypot(dx,dy)<1e-6) continue; const n=runNormal(dx,dy,a[0],a[1],r), d=r.depth;
+    el('polygon',{points:S1([a,b,[b[0]+n[0]*d,b[1]+n[1]*d],[a[0]+n[0]*d,a[1]+n[1]*d]]), fill:'none', stroke:'#f5c542', 'stroke-width':2/k, 'stroke-dasharray':`${6/k} ${4/k}`, 'pointer-events':'none', class:'runTarget'}, g); }
+  const q=wallEdit.modPrev, r=q && effRuns().find(x=>x.id===q.id); if(!r || drag) return;
+  const m={type:q.ty, at:q.at, w:q.w}; if(q.va) m[RUN_VAR_KEY[q.ty]]=q.va; const F=runModPoly(r, m, q.ty==='hood' ? runHoodBox(r, m).d : r.depth); if(!F) return;
+  const c=q.bad ? '#e05656' : '#f5c542', gp=el('g',{class:'runModPreview'+(q.bad ? ' bad' : ''), 'pointer-events':'none'}, g);
+  el('polygon',{points:S1(F), fill:q.bad ? 'rgba(224,86,86,0.35)' : 'rgba(245,197,66,0.4)', stroke:c, 'stroke-width':2/k}, gp);
+  const x=(F[0][0]+F[2][0])/2*S, y=(F[0][1]+F[2][1])/2*S;
+  el('text',{x, y:y+4/k, 'text-anchor':'middle', 'font-size':12/k, fill:'#fff', stroke:'#0b0d10', 'stroke-width':3/k, 'paint-order':'stroke'}, gp).textContent=RUN_MOD_NAMES[q.ty]+(q.why ? ' · 放不下' : '');
 }
 /* ---------- S14 + S15：点位（电源 / 网络电视 / 水 / 燃气 / 风）——墙面 / 台面 / 台柜 / 地面 / 天花 ----------
    用户 2026-10-22：「添加墙上或者 fixture 上面的电源插座」→「同轴电缆和网线口」「洗衣机烘干机的上下水口，
@@ -11539,6 +11567,7 @@ function drawWallEdit(){
     if(isSel && selRunMod()){ const m=selRunMod(), F=runModPoly(r, m, m.type==='hood' ? runHoodBox(r, m).d : r.depth);
       if(F) el('polygon',{points:F.map(p=>(p[0]*S)+','+(p[1]*S)).join(' '), fill:'none', stroke:'#f5c542', 'stroke-width':2.4/k, 'pointer-events':'none', class:'runModSel'},g); }
   });
+  runModHintUI(); drawRunModPreview(gEdit, k);
   // 洁具命中区放在台面之后（最上层）：洁具比台面小、目标更精准，重叠时洁具赢；
   // 选中的件也要能再点中继续拖。（以前台面排在洁具后面 → 落在台面上的洁具永远点不中）
   DOC.fixtures.forEach(f=>{
@@ -11869,6 +11898,7 @@ function updateWallBarFromSel_(){
       $('#runDepth').value = cmUI(r.depth);
       $('#runTopH').value = cmUI(r.topH);
       if(state.view!=='2d' && wallEdit.area==='deco') wMsg(deco3DSelHint({kind:'run', id:s.id, upper:!!s.upper}));   // QA Q11 / 复核第 2 轮：3D 里不写 2D 的拖动说明（第 3 轮：点中的是吊柜照样写吊柜；第 4 轮：吊柜还在才写，deco3DSelHint 现判）
+      else if(runModArmed()) wMsg(runModArmTxt());
       else wMsg('台面 · 深 '+fmtLen(r.depth,{precise:true})+' · 台面高 '+fmtLen(r.topH,{precise:true})+
            ' · 拖=移动 · 输入框改尺寸 · 选模块后点台面放模块 · Delete=删除');
     }
@@ -13189,8 +13219,8 @@ function wallEditDown(ev){
     return;
   }
   if(wallEdit.tool==='run'){
-    if(tryPlaceRunModule($('#runModule').value, selRun(), p0)) return;   // 选中台面 + 选了模块 → 在点击处沿 path 放一个模块
     const rg = t.closest && t.closest('[data-run]');
+    if(!rg && tryPlaceRunModule($('#runModule').value, selRun(), p0)) return;   // 选中台面 + 选了模块 → 在点击处沿 path 放一个模块（点的是另一条台面就放那条，见下一行：与悬停预览同一条）
     if(rg){ wallEdit.sel={kind:'run', id:rg.dataset.run}; if(tryPlaceRunModule($('#runModule').value, selRun(), p0)) return; startRunDrag(ev, p0); return; }   // 还没选中这条台面、但下拉里选了模块：一下就放（撤销之后选择会掉，不该要人多点一次）
     const p=snapPt(p0,ev);
     const pts=wallEdit.drawPts;
@@ -13314,6 +13344,7 @@ function build2Dlight(){ // 拖动中节流重建
 function wallEditMove(ev){
  try{
   const p0=svgPoint(ev);
+  if(runModHover(ev, p0)) return;
   if(wallEdit.tool!=='select' && !drag){   // 拖拽中的手柄在任何工具模式下都要继续响应
     if(wallEdit.hoverSel){ wallEdit.hoverSel=null; drawWallEdit(); }   // S28g（S28-42 (c)）：换到非选择工具后残留的橙色描边在第一下移动时清掉
     if(wallEdit.drawPts.length){
@@ -31486,6 +31517,8 @@ $('#wDone').onclick=()=>{ $('#wDone').blur(); commitPendingDrawSay(); setWallEdi
   { const hl=$('#olH').closest('label'); if(hl){ if(hl.firstChild && hl.firstChild.nodeType===3) hl.firstChild.textContent=''; hl.classList.remove('wlbl'); hl.style.display='flex'; hl.style.alignItems='center'; hl.style.gap='6px'; wrap(hl, '离地'); } }
   wrap($('#rmFloor'), '地板'); wrap($('#rmAngle'), '铺贴方向');
   $('#runModule').options[0].textContent='不放';
+  { const n=document.createElement('div'); n.id='runModHint'; n.setAttribute('role','status'); n.style.display='none'; $('#runModule').closest('.irow').insertAdjacentElement('afterend', n);
+    $('#runModule').addEventListener('change', ()=>{ wallEdit.modPrev=null; drawWallEdit(); if(runModArmed()) wMsg(runModArmTxt()); else updateWallBarFromSel(); }); }
   // 房间：全屋地板放最上面
   const rc=$('#roomCtl'); rc.insertBefore($('#lvFloorL'), rc.firstChild);
   // 删除：检视面板底部，文案跟着对象变（X07 / facelift §10-3）
