@@ -3168,6 +3168,29 @@ async function run3DTest() {
         new Set(S31B.map((c) => c.model)).size === 10 && !s31b.length,
         S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
       );
+      /* S31 第 3 批：同一套口径 */
+      const S31C_M = ['rndend', 'thatcher', 'loring', 'serifsq'],
+        S31C = CATALOG.filter((c) => S31C_M.includes(c.model)),
+        s31c = [];
+      for (const sp of S31C) {
+        const r = fitOf(sp),
+          off = [sp.w, sp.d, sp.h].map((v, i) => (r.f[i] - 1) * v),
+          tri = triCount(furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp)),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (!off.every((v) => Math.abs(v) <= 1)) e.push('差 ' + off.map((v) => v.toFixed(1)).join('/') + ' cm');
+        if (!(Math.abs(r.ct.x) < 0.03 && Math.abs(r.ct.z) < 0.03)) e.push('重心偏');
+        if (!(r.minY > -0.02)) e.push('沉地板 ' + r.minY);
+        if (!(tri > 1500 && tri <= 12000)) e.push('三角形 ' + tri);
+        if (!(sp.price > 0) && sp.noPrice !== true) e.push('没写价格');
+        if (!CATPACK.brandOf(sp)) e.push('没有品牌');
+        if (e.length) s31c.push(sp.id + ':' + e.join('/'));
+      }
+      T(
+        's31-batch3-fit',
+        new Set(S31C.map((c) => c.model)).size === S31C_M.length && !s31c.length,
+        S31C.length + ' 条 · ' + (s31c.join(' | ') || '都合格')
+      );
       /* Hamilton：贵妃在 +x 那头，左右翻转换边；拐角空着的地方摆茶几不算撞 */
       const ham = CATALOG.find((c) => c.model === 'hamilton');
       const hamGot = [false, true].map((f) =>
@@ -3200,6 +3223,17 @@ async function run3DTest() {
         !s31q.length && !catSearchNote('餐边柜') && !!catSearchNote('壁灯'),
         s31q.map((x) => x[0]).join() || '都找得到'
       );
+      const s31q3 = [
+        ['玄关凳', 'thatcher'],
+        ['长凳', 'thatcher'],
+        ['bench', 'thatcher'],
+        ['梯形架', 'loring'],
+        ['ladder shelf', 'loring'],
+        ['bookshelf', 'loring'],
+        ['end table', 'rndend'],
+        ['coffee table', 'serifsq'],
+      ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
+      T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);
