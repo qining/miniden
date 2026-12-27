@@ -4122,6 +4122,8 @@ const CAT_CHIPS=[['全部',null],
   ['收纳',['收纳 / 搁架','入户 / 衣物'],['衣柜','床头柜','手推车']],
   ['灯具',['落地灯','台灯','固定灯具']],['地毯与装饰',['地毯 / 爬行垫','绿植 / 装饰']]];
 const CAT_KNOWN=new Set(CAT_CHIPS.flatMap(c=>c[1]||[]));
+/* 按分类归房间以外的单件：哺乳椅归「沙发 / 单椅」（要坐、要和单椅比），但它是婴儿房的东西，「儿童」里也要看得到 */
+function catRoomHas(c, room){ return catRoomCats(room).includes(c.cat) || (room==='儿童' && /哺乳椅/.test(c.name||'')); }
 function catRoomCats(room){ const r=CAT_CHIPS.find(c=>c[0]===room); return r && r[1] ? [...r[1], ...(r[2]||[])] : null; }
 const CAT_ORDER = ['床 / 婴儿床','床头柜','衣柜','沙发 / 单椅','儿童沙发','餐椅 / 吧凳','办公椅','餐桌','茶几 / 边几','电视 / 家电','壁炉','书桌','收纳 / 搁架','手推车','入户 / 衣物','绿植 / 装饰','落地灯','台灯','固定灯具','地毯 / 爬行垫','儿童游乐架','运动器材','骑乘玩具','儿童桌 / 活动','儿童玩具'];
 
@@ -29687,7 +29689,7 @@ function catTierOf(c){ if(isBuiltIn(c)) return ''; const p=priceOf(c); return CA
 /* skip = 当这一组条件不存在（零结果时算「去掉它还有几件」） */
 function catPass(c, skip){
   if(!catFits(c, skip==='w' ? null : catSize.w, skip==='d' ? null : catSize.d)) return false;
-  if(catF.room && !catSwap && skip!=='room' && CAT_KNOWN.has(c.cat) && !catRoomCats(catF.room).includes(c.cat)) return false;   // 「换一件」本来就只看同一类，房间不再叠上去
+  if(catF.room && !catSwap && skip!=='room' && CAT_KNOWN.has(c.cat) && !catRoomHas(c, catF.room)) return false;   // 「换一件」本来就只看同一类，房间不再叠上去
   if(catF.price.size && skip!=='price' && !catF.price.has(catTierOf(c))) return false;
   if(catF.store.size && skip!=='store' && !CATPACK.brandLabels(c).some(l=>catF.store.has(l))) return false;
   if(catF.fav && skip!=='fav' && !catFav.includes(c.id)) return false;

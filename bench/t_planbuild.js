@@ -38811,6 +38811,9 @@ async function runPBTest() {
           lit31b() + ':' + cat31().some((c) => c.cat === '床头柜') + cat31().some((c) => c.cat === '沙发 / 单椅');
         chip31b('卧室').click();
         const off = cat31().length;
+        chip31b('儿童').click();
+        const nurse = cat31().filter((c) => c.cat === '沙发 / 单椅'),
+          kidFirst = Q('#catList .catGroup h3').textContent;
         chip31b('书房').click();
         chip31b('全部').click();
         const off2 = cat31().length;
@@ -38822,6 +38825,9 @@ async function runPBTest() {
         T(
           's31b-room-filter',
           lit0 === '全部' &&
+            nurse.length > 0 &&
+            nurse.every((c) => /哺乳椅/.test(c.name)) &&
+            /^儿童沙发/.test(kidFirst) &&
             lit === '客厅' &&
             got.length === want &&
             got.length < all0 &&
