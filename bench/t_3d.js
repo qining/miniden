@@ -1506,6 +1506,7 @@ async function run3DTest() {
       const v = new THREE.Vector3();
       for (const c of CATALOG) {
         if (!SEAT.includes(c.kind)) continue;
+        if (c.id === 'brittany-x') continue; // 沙发床放平：没有立着的靠背，由 s31-futon-flat 单独看
         const g = furn3D({ uid: -1, ref: c.id, x: 0, y: 0, rot: 0 }, c);
         g.updateMatrixWorld(true);
         const bb = new THREE.Box3().setFromObject(g, true);
@@ -3169,7 +3170,18 @@ async function run3DTest() {
         S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
       );
       /* S31 第 3 批：同一套口径 */
-      const S31C_M = ['rndend', 'thatcher', 'loring', 'serifsq', 'benchround', 'wemcmini', 'brancherg'],
+      const S31C_M = [
+          'rndend',
+          'thatcher',
+          'loring',
+          'serifsq',
+          'benchround',
+          'wemcmini',
+          'brancherg',
+          'sven88',
+          'brittany',
+          'altari',
+        ],
         S31C = CATALOG.filter((c) => S31C_M.includes(c.model)),
         s31c = [];
       for (const sp of S31C) {
@@ -3223,6 +3235,28 @@ async function run3DTest() {
         !s31q.length && !catSearchNote('餐边柜') && !!catSearchNote('壁灯'),
         s31q.map((x) => x[0]).join() || '都找得到'
       );
+      /* 沙发床放平：靠背倒到扶手后面，与坐面齐平（顶面 ≈ 座高）；沙发态同一处是立着的靠背 */
+      const futon = ['brittany-0', 'brittany-x'].map((id) => {
+        const sp = CATALOG.find((c) => c.id === id),
+          g = furn3D({ uid: -1, ref: id, x: 0, y: 0, rot: 0 }, sp),
+          v = new THREE.Vector3();
+        let top = 0;
+        g.updateMatrixWorld(true);
+        g.traverse((o) => {
+          const p = o.isMesh && o.geometry.attributes.position;
+          for (let i = 0; p && i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+            if (v.z < cm2ft(-sp.d / 2 + 8)) top = Math.max(top, v.y);
+          }
+        });
+        disposeOwned(g);
+        return (top * 30.48) / sp.seatH;
+      });
+      T(
+        's31-futon-flat',
+        futon[0] > 1.7 && Math.abs(futon[1] - 1) < 0.06,
+        '最后面 8 cm 的顶高 / 座高：沙发 ' + futon[0].toFixed(2) + '、放平 ' + futon[1].toFixed(2)
+      );
       const s31q3 = [
         ['玄关凳', 'thatcher'],
         ['长凳', 'thatcher'],
@@ -3238,6 +3272,12 @@ async function run3DTest() {
         ['人体工学椅', 'brancherg'],
         ['ergonomic', 'brancherg'],
         ['writing desk', 'wemcmini'],
+        ['沙发床', 'brittany'],
+        ['futon', 'brittany'],
+        ['sofa bed', 'brittany'],
+        ['sleeper sofa', 'brittany'],
+        ['sleeper', 'friheten'],
+        ['皮沙发', 'sven88'],
       ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
       T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
