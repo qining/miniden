@@ -81,7 +81,8 @@ Length/reach 对应的**最大占地**，不是机身尺寸。如果录好的 sp
 ```js
 {id:'xxx-0', cat:'沙发 / 单椅', name:'名称 · 配色', w:139.7, d:69.9, h:53.8,
  price:275.57, priceCA:274.97, color:'#主色', color2:'#辅色', seatH:23.9,
- model:'xxx', kind:'playCouch', wood:'pine', url:'...', note:'...'}
+ model:'xxx', kind:'playCouch', wood:'pine', url:'...', note:'...',
+ brand:'...', store:'...'}   // 可选（≤40 字）：链接是品牌官网时不写，按域名推（src/catalog/brand.ts）；平台上买的写 brand
 ```
 
 - **同款不同色 = 每个配色一个独立条目**，共用同一个 `model`

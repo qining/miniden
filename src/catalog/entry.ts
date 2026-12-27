@@ -9,7 +9,8 @@
                                   normalizeRegistry, serializeRegistry,
                                   upsertPackMeta, removePackMeta, packMetaFor,
                                   KNOWN_KINDS, buildShoppingList, shoppingCSV,
-                                  shoppingText, shoppingTail, csvCell, … }
+                                  shoppingText, shoppingTail, csvCell,
+                                  brandOf, storeOf, brandLabels, brandHit, priceTier, … }
 
    主脚本消费方式（app.html）：
      · 目录 = [...CATALOG, ...packEntries, ...state.customCat]（catalogAll()）
@@ -26,6 +27,7 @@ import * as schema from './schema';
 import * as packs from './packs';
 import * as models from './models';
 import * as shopping from './shopping';
+import * as brand from './brand';
 
 const g = globalThis as Record<string, unknown>;
 
@@ -34,4 +36,5 @@ const g = globalThis as Record<string, unknown>;
   ...packs,
   ...models,
   ...shopping,
+  ...brand,
 };

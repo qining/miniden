@@ -25,6 +25,8 @@ export const ENTRY_SCHEMA = 1;
 export const ENTRY_MIN_CM = 1;
 export const ENTRY_MAX_CM = 1200;
 export const ENTRY_MAX_PRICE = 100000;
+/** 品牌 / 店名的字数上限（S31） */
+export const ENTRY_MAX_BRAND = 40;
 
 export type IssueLevel = 'error' | 'warning';
 
@@ -58,6 +60,10 @@ export interface CatalogEntry {
   dimmable?: boolean;
   url?: string;
   note?: string;
+  /** S31：品牌（谁家的，≤ 40 字）；没写时界面按链接域名推（brand.ts），推不出 = 不显示 */
+  brand?: string;
+  /** S31：在哪买（≤ 40 字），只在与品牌不同时写 */
+  store?: string;
   /** 扩展包来源标记（R8-5K-2）：内置条目没有这个字段 */
   sourcePack?: string;
   [extra: string]: unknown;
@@ -164,6 +170,8 @@ const KNOWN_FIELDS = new Set([
   'dimmable',
   'url',
   'note',
+  'brand',
+  'store',
   'cct',
   'lum',
   'glassShelf',
@@ -282,6 +290,17 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
   if (e.note !== undefined && (!isStr(e.note) || e.note.length > 400))
     push('error', 'note', 'note 必须是 ≤400 字符的文本');
 
+  // ---- 品牌 / 店（S31）：格式不对只去掉这个字段，不拒收整条（没有它照样能摆） ----
+  for (const k of ['brand', 'store'] as const) {
+    const v = e[k];
+    if (v === undefined) continue;
+    const t = isStr(v) ? v.trim() : '';
+    if (!t || t.length > ENTRY_MAX_BRAND) {
+      push('warning', k, `${k} 必须是 1–${ENTRY_MAX_BRAND} 字的文本，已忽略这个字段`);
+      delete e[k];
+    } else e[k] = t;
+  }
+
   // ---- 未知字段：warn 不 reject（schema 要向前兼容） ----
   for (const k of Object.keys(e)) {
     if (!KNOWN_FIELDS.has(k) && k !== 'sourcePack') push('warning', k, `未知字段 "${k}"（会被保留但不消费）`);
@@ -312,6 +331,8 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
     'dimmable',
     'url',
     'note',
+    'brand',
+    'store',
     'cct',
     'lum',
     'glassShelf',
