@@ -10431,6 +10431,8 @@ function refitRoomsTo(rooms){
     if(hit && closed && hit!==lab){ const ov=(R)=>polyCover(r.poly, R.poly); let m=hit, mv=2*ov(hit); for(const R of regs) if(!R.old && R!==hit && !sureHit.has(R) && polySharesEdge(r.poly, R.poly)){ const v=ov(R); if(v>mv){ m=R; mv=v; } } if(m!==hit){ edge.push(hit); hit=m; } }
     if(hit) W.push({r, A0, hit, opts:edge.filter(R=>R!==hit && !R.old)}); else lost.push({r, A0, closed});
   }
+  /* 碎缝（不到 0.5 m²）也「装得下」，先把整块认走了，真正的那间因为多出一条只有八九成、没认上：让给它。以前两间都停在旧轮廓上（面积停在旧值） */
+  { const min=0.5/0.092903; for(const w of W.filter(w=>!sure.has(w.r) && w.A0<min)) if(lost.some(o=>o.closed && o.A0>=min && polyCover(o.r.poly, w.hit.poly)>=0.5 && !polyNestedApart(o.r.poly, w.hit.poly))) W.splice(W.indexOf(w), 1); }
   /* 还没着落的（墙多了 / 少了一面，形状也变了；或以前就存错了的轮廓）：没人认的块里重叠最多的。之前真的围着 → 这一下新出来的块、压着较小一方过半；
      轮廓本来就对不上的 → 互相都要盖住七成（漏着的大房间不会去认里面的储藏间） */
   const pairs=[];
@@ -13039,7 +13041,8 @@ function roomHasAnyFinish(r){ return !!r && roomFinishKeys().some(k=>r[k]!=null)
 function wallSideRooms(g){
   const dx=g.x2-g.x1, dy=g.y2-g.y1, L=Math.hypot(dx,dy); if(L<0.1) return [];
   const nx=-dy/L, ny=dx/L, off=wnetHalf(g)+0.35, m=new Map();
-  for(const t of [0.1,0.3,0.5,0.7,0.9]) for(const sg of [1,-1]){ const p=[g.x1+dx*t+nx*off*sg, g.y1+dy*t+ny*off*sg], r=roomInnermost(p); if(r && !m.has(r.id)) m.set(r.id, {id:r.id, p}); }
+  const N=Math.max(5, Math.min(80, Math.ceil(L/0.75)));   // 每 23 cm 左右看一眼：以前整面墙只看 5 处，贴着长墙的窄壁柜漏掉，拆完还留着一间重复算面积
+  for(let i=0;i<N;i++) for(const sg of [1,-1]){ const t=(i+0.5)/N, p=[g.x1+dx*t+nx*off*sg, g.y1+dy*t+ny*off*sg], r=roomInnermost(p); if(r && !m.has(r.id)) m.set(r.id, {id:r.id, p}); }
   return m.size>1 ? [...m.values()] : [];
 }
 function mergeRoomsAcross(sides){
@@ -13051,7 +13054,7 @@ function mergeRoomsAcross(sides){
     rs.sort((a,b)=>GEO_PTS.polyArea(b.poly)-GEO_PTS.polyArea(a.poly));
     const big=rs[0], gone=rs.slice(1).filter(r=>!!r.void===!!big.void); if(!gone.length) continue;
     for(const r of gone){ if(r.src==='user') DOC.rooms=DOC.rooms.filter(x=>x!==r); else delete r.poly; }
-    big.poly=q.poly.map(p=>[FT4(p[0]), FT4(p[1])]);
+    const np=q.poly.map(p=>[FT4(p[0]), FT4(p[1])]); migrateFaces(big, np, 0.15); big.poly=np;   // 单面墙的设置跟着那面墙变长（以前新边的中点落在小间那半截上，颜色就没了）
     if(big.src==='user') big.pos=[FT4(q.label[0]), FT4(q.label[1])];
     say.push(gone.map(r=>'「'+roomFallbackName(r)+'」').join('、')+'并进了「'+roomFallbackName(big)+'」（'+fmtArea(roomArea(big))+(gone.some(roomHasAnyFinish) || roomHasAnyFinish(big) ? '，装修照「'+roomFallbackName(big)+'」' : '')+'）'); }
   if(say.length) geoChanged();

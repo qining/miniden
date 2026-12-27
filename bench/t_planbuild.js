@@ -39074,6 +39074,142 @@ async function runPBTest() {
       if (back90 !== PLAN_ID) switchPlan(back90);
       await tick();
     }
+    /* ===== S32 查漏补缺第一轮：碎缝不许顶掉正经房间 / 合并后的单面墙 / 复制楼层的里门 / 纸上一套尺寸 / 清单用量不逐帧算 ===== */
+    {
+      const back91 = PLAN_ID,
+        unit91 = state.unit,
+        items91 = state.items;
+      const M2 = 0.092903;
+      const plan91 = (W) => {
+        createBlankPlan();
+        setWallEdit(true, 'build');
+        for (const w of W) pushUserWall(...w, 'w', cmToWd(12));
+        geoChanged();
+        autoRoomsAfterDraw([]);
+        document.querySelector('#wtoolSeg button[data-t="select"]').click();
+      };
+      const run91 = async (name, fn) => {
+        try {
+          await fn();
+        } catch (e) {
+          T(name, false, 'EXC ' + e.message + ' ' + (e.stack || '').split('\n')[1]);
+        }
+        state.unit = unit91;
+        lenFieldsUI();
+      };
+
+      /* wall-fuzz trapezoid 种子 711：墙角一道 0.05 m² 的碎缝，隔墙挪过去把它并进大间 —— 大间要认领并完的那一块，不许停在旧面积 */
+      await run91('s32-sliver-gives-way', async () => {
+        plan91([
+          [9.48, 5.45, 21.38, 9.98],
+          [21.38, 9.98, 15.81, 11.13],
+          [15.81, 11.13, 13.51, 17.09],
+          [13.51, 17.09, 9.48, 5.45],
+          [10.91, 9.57, 20.7, 10.12],
+          [12, 10, 12, 15.14],
+        ]);
+        const sl = roomRegionsAll().find((q) => q.area * M2 < 0.5);
+        DOC.rooms.push({
+          id: SCHEMA.Project.nextId(DOC, 'room'),
+          label: '碎缝',
+          pos: [sl.label[0], sl.label[1]],
+          poly: sl.poly.map((p) => [FT4(p[0]), FT4(p[1])]),
+          src: 'user',
+        });
+        geoChanged();
+        await tick();
+        const id = DOC.walls[4].id,
+          u = wnetUnit(selSegLive(entById(id))),
+          n = [-u[1], u[0]],
+          had = roomRegionsHad(),
+          names = effRooms().map((r) => r.label);
+        const net = wnetPlan(id, 'translate', null, n, false);
+        wnetRange(net);
+        pushUndo('s32:sliver', true);
+        wnetApply(net, [FT2(n[0] * -1.13), FT2(n[1] * -1.13)]);
+        geoChanged();
+        autoRoomsAfterDraw(had, true);
+        await tick();
+        const regs = roomRegionsAll()
+            .map((q) => q.area)
+            .sort((a, b) => b - a),
+          own = effRooms()
+            .filter((r) => r.label !== '碎缝')
+            .map((r) => roomArea(r))
+            .sort((a, b) => b - a);
+        T(
+          's32-sliver-gives-way',
+          names.length === 3 &&
+            regs.length === 2 &&
+            own.length === 2 &&
+            regs.every((a, i) => Math.abs(a - own[i]) < 0.05 * a),
+          `区域 ${regs.map((a) => (a * M2).toFixed(2))} · 房间 ${own.map((a) => (a * M2).toFixed(2))} m²`
+        );
+      });
+
+      /* 拆墙合并：大间窄、小间宽，上面那道墙变长以后中点落在小间那半截 —— 大间给这面墙单独刷的颜色要留着 */
+      await run91('s32-merge-keeps-face', async () => {
+        plan91([
+          [4, 4, 17, 4],
+          [17, 4, 17, 10],
+          [17, 10, 9, 10],
+          [9, 10, 9, 22],
+          [9, 22, 4, 22],
+          [4, 22, 4, 4],
+          [9, 4, 9, 10],
+        ]);
+        await tick();
+        const r = effRooms().sort((a, b) => roomArea(b) - roomArea(a))[0],
+          topOf = (P) => {
+            const i = P.findIndex((p, k) => p[1] < 5 && P[(k + 1) % P.length][1] < 5);
+            return [P[i], P[(i + 1) % P.length]];
+          },
+          t0 = topOf(r.poly);
+        r.faces = [{ a: t0[0], b: t0[1], wall: { color: '#4f7a5b' } }];
+        geoChanged();
+        wallEdit.sel = { kind: 'w', id: DOC.walls[6].id };
+        deleteSel();
+        await tick();
+        const q = effRooms()[0],
+          t1 = topOf(q.poly),
+          fin = finishOf(q, t1[0], t1[1]);
+        T(
+          's32-merge-keeps-face',
+          effRooms().length === 1 && Math.abs(t1[1][0] - t1[0][0]) > 12 && !!fin.wall && fin.wall.color === '#4f7a5b',
+          `${effRooms().length} 间 · 上墙 ${Math.abs(t1[1][0] - t1[0][0]).toFixed(1)}ft · ${JSON.stringify(fin.wall)}`
+        );
+      });
+
+      /* 贴着长隔墙的窄壁柜（2.9 ft 宽）：拆掉这道墙，壁柜也要并进去，不许留一间重复算面积 */
+      await run91('s32-merge-narrow-closet', async () => {
+        plan91([
+          [0, 0, 24, 0],
+          [24, 0, 24, 18],
+          [24, 18, 0, 18],
+          [0, 18, 0, 0],
+          [0, 9, 24, 9],
+          [3, 9, 3, 12],
+          [5.9, 9, 5.9, 12],
+          [3, 12, 5.9, 12],
+        ]);
+        await tick();
+        const n0 = effRooms().length;
+        wallEdit.sel = { kind: 'w', id: DOC.walls[4].id };
+        deleteSel();
+        await tick();
+        T(
+          's32-merge-narrow-closet',
+          n0 === 3 && effRooms().length === 1,
+          `${n0} 间 → ${effRooms().map((r) => r.label + ' ' + (roomArea(r) * M2).toFixed(1))}`
+        );
+      });
+
+      state.items = items91;
+      setWallEdit(false);
+      switchPlan(BUILTIN_PLAN_ID);
+      if (back91 !== PLAN_ID) switchPlan(back91);
+      await tick();
+    }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */
