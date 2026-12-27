@@ -38585,6 +38585,134 @@ async function runPBTest() {
       });
       /* s30n-more */
     }
+    /* ===== 用户拍板的两件习惯改动（2026-12-26）：英尺下裸数字 / 拆墙合并 ===== */
+    {
+      const back90 = PLAN_ID,
+        unit90 = state.unit;
+      const Q = (q) => document.querySelector(q);
+      const box90 = () => {
+        createBlankPlan();
+        setWallEdit(true, 'build');
+        Q('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts = [
+          [0, 0],
+          [20, 0],
+          [20, 15],
+          [0, 15],
+          [0, 0],
+        ];
+        applyDrawWallChain();
+        wallEdit.drawPts = [
+          [12, 0],
+          [12, 15],
+        ];
+        applyDrawWallChain();
+        Q('#wtoolSeg button[data-t="select"]').click();
+      };
+      const mid90 = () => DOC.walls.find((w) => Math.abs(w.geom.x1 - 12) < 0.01 && Math.abs(w.geom.x2 - 12) < 0.01);
+      const typeIn = (el, t) => {
+        /* 像键盘那样改框里的字（不走脚本赋值那条路），再提交 */
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, t);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      try {
+        /* 拆隔墙：大的留、小的并进去，一步撤销；拆外墙不并 */
+        box90();
+        await tick();
+        const R = () => (DOC.rooms || []).filter((r) => r.poly);
+        const two = R().length,
+          big = R().sort((a, b) => roomArea(b) - roomArea(a))[0],
+          sum = R().reduce((a, r) => a + roomArea(r), 0);
+        big.label = '客厅';
+        const u0 = undoRing.length;
+        wallEdit.sel = { kind: 'w', id: mid90().id };
+        deleteSel();
+        await tick();
+        const one = R(),
+          msg = Q('#wMsg').textContent,
+          area = one.length === 1 ? roomArea(one[0]) : 0,
+          u1 = undoRing.length;
+        undoStep();
+        await tick();
+        const again = R().length === 2 && !!mid90();
+        T(
+          'ux2-merge-on-wall-delete',
+          two === 2 &&
+            one.length === 1 &&
+            one[0].label === '客厅' &&
+            area > sum &&
+            area < sum * 1.05 &&
+            u1 === u0 + 1 &&
+            again &&
+            /并进了「客厅」/.test(msg),
+          `${two} 间 → ${one.length} 间「${(one[0] || {}).label}」${area.toFixed(1)}（原来合计 ${sum.toFixed(1)}）· 撤销 +${u1 - u0} 回来=${again} · ${msg}`
+        );
+        const outW = DOC.walls.find((w) => Math.abs(w.geom.x1) < 0.01 && Math.abs(w.geom.x2) < 0.01);
+        wallEdit.sel = { kind: 'w', id: outW.id };
+        deleteSel();
+        await tick();
+        T('ux2-outer-wall-no-merge', R().length === 2, '拆外墙后还是 ' + R().length + ' 间');
+        undoStep();
+        await tick();
+
+        /* 英尺：墙长 / 键入的墙 / 层高 裸数字 = 英尺；窗宽仍是英寸 */
+        state.unit = 'ft';
+        lenFieldsUI();
+        levelBarUI();
+        wallEdit.sel = { kind: 'w', id: mid90().id };
+        updateWallBarFromSel();
+        const wl = Q('#wLen'),
+          shown = wl.lenText(),
+          same = Math.abs(+wl.value / 12 - 15) < 0.01;
+        const lab = Q('#wLenU').textContent;
+        const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        native.set.call(wl, '13');
+        const v13 = +wl.value;
+        native.set.call(wl, '13"');
+        const v13in = +wl.value;
+        updateWallBarFromSel();
+        wallEdit.typed = '12.5';
+        const typed = typedLenFt('12.5'),
+          echo = typedLenTxt('12.5');
+        wallEdit.typed = '';
+        T(
+          'ux1-wall-bare-feet',
+          shown === "15'" &&
+            same &&
+            lab === '' &&
+            v13 === 156 &&
+            v13in === 13 &&
+            typed === 12.5 &&
+            /英尺 = 12' 6"/.test(echo),
+          `框里「${shown}」单位「${lab}」· 13 → ${v13} 英寸 · 13" → ${v13in} · 画墙 ${echo}`
+        );
+        typeIn(Q('#lvCeil'), '9');
+        await tick();
+        const ceil = DOC.ceilingH || CEIL_H,
+          ceilTxt = Q('#lvCeil').lenText();
+        const wn = insertWindowAt([6, 0], {});
+        wallEdit.sel = { kind: 'w', id: wn.id };
+        updateWallBarFromSel();
+        native.set.call(wl, '36');
+        const vw = +wl.value,
+          labW = Q('#wLenU').textContent;
+        updateWallBarFromSel();
+        T(
+          'ux1-ceiling-feet-window-inches',
+          Math.abs(ceil - 9) < 1e-3 && ceilTxt === "9'" && vw === 36 && labW === 'in',
+          `层高键入 9 → ${ceil}ft「${ceilTxt}」· 窗宽键入 36 → ${vw} ${labW}`
+        );
+      } catch (e) {
+        T('ux1-ux2', false, 'EXC ' + e.message + ' ' + (e.stack || '').split('\n')[1]);
+      }
+      state.unit = unit90;
+      lenFieldsUI();
+      levelBarUI();
+      setWallEdit(false);
+      switchPlan(BUILTIN_PLAN_ID);
+      if (back90 !== PLAN_ID) switchPlan(back90);
+      await tick();
+    }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */

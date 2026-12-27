@@ -164,6 +164,7 @@
   #inspBuild #rmNameL{display:flex; gap:8px; align-items:center;}
   #inspBuild input[type=number]{width:76px; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px;}
   #inspBuild input[type=text], #inspBuild input:not([type]){width:100%; background:var(--field-bg); color:var(--fg); border:1px solid var(--field-line); border-radius:6px; padding:4px 6px;}
+  body.uFt #inspBuild input.lenFt{width:98px;}   /* 12' 11-1/4" 要写得下 */
   #inspBuild input.lenIn{width:76px;}   /* 长度框是文本框（认 19'6" 这类写法），宽度仍按数字框：占满整行的话，字体稍宽「离地」那行就折成两行 */
   #inspBuild select{max-width:100%;}
   #inspBuild .btn{align-self:flex-start;}
@@ -3636,13 +3637,13 @@ function drawStartNew(){ if(wallEdit.sel){ wallEdit.sel=null; updateWallBarFromS
 /* ---------- S28g（S28-33）：画墙时键入长度；画房间（矩形 = 四段墙 + 自动识别成房间） ----------
    画墙 / 画房间进行中（链上有点、2D 平面里）数字键归「键入长度」：光标旁和提示行同时显示「长度 400 cm ⏎」，回车沿光标方向
    （吸到 0° / 45° / 90°：键入长度要的是准数，斜墙用鼠标点）落下这么长的一段；Backspace 先改数字（数字空了才撤点）；Esc 先清数字。
-   单位跟「长」框一个口径（cm；英尺单位下按英寸）。画房间：宽 Tab 深 回车，填的是室内净尺寸（人量房间量的就是净宽净深）。
+   单位跟「长」框一个口径（cm；英尺单位下没写单位按英尺，见 lenBareFt）。画房间：宽 Tab 深 回车，填的是室内净尺寸（人量房间量的就是净宽净深）。
    顺带：画到一半按 1 / 2 / 3 不再切视图（以前「300」的「3」直接跳到室内，S28-33 的原报告） */
 function drawTypedReset(){ wallEdit.typed=''; wallEdit.rectW=''; wallEdit.rectD=''; wallEdit.rectF='w'; }
 function drawTypedActive(){ return !!(wallEdit.on && state.view==='2d' && wallEdit.drawPts && wallEdit.drawPts.length && (wallEdit.tool==='wall' || wallEdit.tool==='rect')); }
-function typedLenFt(str){ const m=lenParse(str); return m>0 ? m/0.3048 : null; }
-/* 键入的长度怎么显示：没写单位的补上当前单位，再写出读成了多长（26 英寸 = 2' 2"），一眼看得出单位对不对 */
-function typedLenTxt(str){ const t=String(str||''), L=typedLenFt(t), bare=/^[\d.\s]*$/.test(t); return t+(bare ? (state.unit==='ft' ? ' 英寸' : ' cm') : '')+(L && (state.unit==='ft' || !bare) ? ' = '+lenLabel(L) : ''); }
+function typedLenFt(str){ const m=lenParse(str, true); return m>0 ? m/0.3048 : null; }
+/* 键入的长度怎么显示：没写单位的补上当前单位，再写出读成了多长（12.5 英尺 = 12' 6"），一眼看得出单位对不对 */
+function typedLenTxt(str){ const t=String(str||''), L=typedLenFt(t), bare=/^[\d.\s]*$/.test(t); return t+(bare ? (state.unit==='ft' ? ' 英尺' : ' cm') : '')+(L && (state.unit==='ft' || !bare) ? ' = '+lenLabel(L) : ''); }
 function drawTypedKey(ev){
   if(!drawTypedActive() || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
   const k=ev.key, isRect=wallEdit.tool==='rect';
@@ -3668,7 +3669,7 @@ function drawTypedDir(){
 }
 var _typedClick=null, _drawEnd=null;   // 用鼠标落下键入长度的那一下 / 画完收尾的那一下：屏幕位置 + 时刻
 function wallCommitTyped(){
-  const pts=wallEdit.drawPts, L=typedLenFt(wallEdit.typed), U=(state.unit==='ft'?'英寸':'cm');
+  const pts=wallEdit.drawPts, L=typedLenFt(wallEdit.typed), U=(state.unit==='ft'?'英尺':'cm');
   if(L==null){ wMsgDraw('认不出「'+wallEdit.typed+'」：写法如 '+LEN_HOW+'；没写单位按'+U); return false; }
   if(L<0.05){ wMsgDraw('太短了：一段至少 '+lenLabel(0.05)); return false; }
   if(L>WALL_LEN_FT[1]){ wMsgDraw('一段墙最长 50 m'); return false; }
@@ -9107,7 +9108,7 @@ function setLevelCeilUI(cm){
   if(photoFrozen('改层高')){ levelBarUI(); return false; }   // 输入框回到当前层高
   const h=state.unit==='ft' ? lenKeep(cm/30.48) : cm/30.48;
   // 下限 213cm：门扇 207cm（6.8ft），再低门就戳出天花；按 cm 比（610/30.48 = 20.013ft，按 ft 比会把输入框允许的最大值拒掉）
-  if(!(cm>=213 && cm<=610)){ toast('层高要在 213–610cm 之间', 4000); return false; }
+  if(!(cm>=213 && cm<=610)){ toast('层高要在 '+(state.unit==='ft' ? '7\' – 20\'' : '213–610cm')+' 之间'+(state.unit==='ft' && cm>610 ? '（没写单位按英尺；填英寸请写 96"）' : ''), 4000); return false; }
   pushUndo('levelCeil', true);
   const elev0=curElev();
   if(hasLevelsNow()) LV.setLevelCeiling(DOC, DOC.level, h); else DOC.ceilingH=h;
@@ -9814,7 +9815,7 @@ function modKey(){ return /Mac|iPhone|iPad/.test(navigator.platform||'') ? '⌘'
    柱子不到 3 个点时按 Esc 本来就是取消）。点下新的一点、放回撤掉的点都写它：以前点了新点，提示行还停在「撤掉了上一个点 ｜ ⌘⇧Z 放回来」，
    照着按却被拒；分区线只有起点时放回那个点，提示写「回车 / Esc = 结束这条线」，按 Esc 实际是取消 */
 function drawHint(lead){
-  const t=wallEdit.tool, n=(wallEdit.drawPts||[]).length, back='Backspace 或 '+modKey()+'Z = 撤掉上一个点', U=(state.unit==='ft'?'英寸':'cm');
+  const t=wallEdit.tool, n=(wallEdit.drawPts||[]).length, back='Backspace 或 '+modKey()+'Z = 撤掉上一个点', U=(state.unit==='ft'?'英尺':'cm');
   let st, act;
   if(t==='wall' && wallEdit.typed){ st='画墙：长度 '+typedLenTxt(wallEdit.typed); act='回车 = 沿光标方向落下这一段（方向吸到 0° / 45° / 90°）· Backspace 改数字 · Esc = 清掉数字'; }   // S28g（S28-33）
   else if(t==='rect'){ const w=wallEdit.rectW, d=wallEdit.rectD, f=wallEdit.rectF==='d' ? '深' : '宽';
@@ -10061,7 +10062,7 @@ function updateWallBarFromSel_(){
   } else if(s && s.kind==='face'){ const F=selFace(); wMsg('墙面 · '+(F ? roomFallbackName(F.r)+' '+faceName(F.r,F.a,F.b) : '')+' ｜ 右边换墙面 / 墙砖 · Esc = 回到房间');   // UX M09
   } else if(s && s.kind==='kitchen'){ wMsg('厨房（户型自带） ｜ 右边换柜门颜色和台面 · Esc = 取消选中');
   } else if(wallEdit.drawPts && wallEdit.drawPts.length && ['wall','poly','run','rect'].includes(wallEdit.tool)) wMsgDraw();   // 复核 F3：画到一半时刷新工具条 = 进行中的提示
-  else wMsg(wallEdit.tool==='rect'?'画房间：点一个角、再点对角 = 四段墙围成一间房（自动识别成「房间 N」）；点下第一个角后也可以键入 宽，Tab，深，回车（室内净尺寸，没写单位按'+(state.unit==='ft'?'英寸，也可以写 12\'6"':'cm，也可以写 3.6m')+'）；贴着已有的墙画，那一边就用已有的墙、不出双墙':
+  else wMsg(wallEdit.tool==='rect'?'画房间：点一个角、再点对角 = 四段墙围成一间房（自动识别成「房间 N」）；点下第一个角后也可以键入 宽，Tab，深，回车（室内净尺寸，没写单位按'+(state.unit==='ft'?'英尺，也可以写 12\'6"':'cm，也可以写 3.6m')+'）；贴着已有的墙画，那一边就用已有的墙、不出双墙':
               wallEdit.tool==='wall'?'连续点击画墙（磁吸端点 / 墙线，放大后更精密；Shift = 锁 0° / 45° / 90°，Alt = 不吸附）；双击 / 回车 / Esc / 再点末点 = 结束；Backspace 或 '+modKey()+'Z = 撤掉上一个点':
               wallEdit.tool==='poly'?'连续点击放顶点；点回起点 / 双击 / 回车 / Esc = 闭合（不到 3 个点按 Esc = 取消）；Backspace 或 '+modKey()+'Z 撤一个点':wallEdit.tool==='run'?'画台面：沿墙点起点、再点各个转折点（柜体落在有地板的一侧）｜ 再点末点 / 回车 / Esc = 结束 · Backspace 或 '+modKey()+'Z = 撤一个点 · 选中台面后改尺寸、放模块':   /* 复核 F3：以前落到「选择」那句 */
               wallEdit.tool==='door'?'点门洞 / 开口放门；点在实墙上 = 先开一个 80cm 的门洞再放门（会让开接过来的墙）；点已有的门 = 选中（换平开 / 双开 / 推拉、铰链侧、开向）':'悬停会亮出墙体；点击选中（含门扇），拖空白平移，滚轮缩放');
@@ -10081,13 +10082,13 @@ function selSegLen(){
 function fillLenCtl(){
   const box=$('#wLen'), ap=$('#wLenApply'), cal=$('#calBtn'); if(!box) return;
   const L=selSegLen();
-  $('#wLenU').textContent=doorLenUnit();
+  $('#wLenU').textContent=lenBareFt('wLen') ? '' : doorLenUnit();
   /* S28g（S28-32）：固定哪头 + 整面墙 —— 只对选中的墙段（不是窗 / 门） */
   const s=wallEdit.sel, e0 = s && s.kind==='w' ? entById(s.id) : null, isWallSeg = !!(e0 && !isWinEnt(e0) && e0.geom && e0.geom.t==='seg');
   const fixSeg=$('#wLenFixSeg'), runL=$('#wRunL'), runAp=$('#wRunApply');
   if(fixSeg){ fixSeg.style.display = isWallSeg ? '' : 'none'; for(const b of fixSeg.querySelectorAll('button')) b.classList.toggle('on', isWallSeg && +b.dataset.fix===(wallEdit.lenFix||0)); }
   { const run = isWallSeg ? wallRunOf(e0.id) : null, multi = !!(run && run.segs.length>1);
-    if(runL){ runL.style.display = multi ? '' : 'none'; $('#wRunU').textContent=doorLenUnit(); if(multi) $('#wRunLen').value=doorLenToUI(run.L); }
+    if(runL){ runL.style.display = multi ? '' : 'none'; $('#wRunU').textContent=lenBareFt('wRunLen') ? '' : doorLenUnit(); if(multi) $('#wRunLen').value=doorLenToUI(run.L); }
     if(runAp){ runAp.style.display = multi ? '' : 'none'; runAp.title = multi ? '这一面墙由 '+run.segs.length+' 段首尾相连组成（含门洞 / 窗）：按「整面」里的数改它的总长（固定端由「固定起点 / 终点」决定）' : ''; } }
   if(L==null){ box.value=''; box.disabled=true; if(ap) ap.disabled=true; if(cal) cal.disabled=true; return; }
   box.value=doorLenToUI(L); box.disabled=false;   // 一律回填（S28-05：Esc = 放弃键入、框回到当前长度，靠的就是这一句）
@@ -10107,7 +10108,7 @@ function applyLenEdit(solo){
   const s=wallEdit.sel;
   if(!s){ wMsg('先选中一段墙、窗或门（悬停会亮出墙体，点击选中）', true); return; }
   const v=+$('#wLen').value;
-  if(!(v>0)){ wMsg('「长」里要输入一个正数（单位 '+$('#wLenU').textContent+'）', true); return; }
+  if(!(v>0)){ wMsg('「长」里要输入一个正数（没写单位按 '+(lenBareFt('wLen') ? '英尺' : doorLenUnit())+'）', true); return; }
   const L2=doorLenFromUI(v);
   if(s.kind==='door'){ setDoorWidth(L2); return; }
   // 下限与「画墙」一致（applyDrawWallChain 跳过 <0.05ft 的段）：否则数值路径能造出 1cm 的碎片墙
@@ -10209,7 +10210,7 @@ function applyRunLenEdit(solo){
   const e0=entById(s.id); if(!e0 || isWinEnt(e0)){ wMsg('整面墙的长度只对墙段（选中窗时改「长」）', true); return; }
   const run=wallRunOf(e0.id); if(!run){ wMsg('这个构件没有可改的长度', true); return; }
   const v=+$('#wRunLen').value;
-  if(!(v>0)){ wMsg('「整面」里要输入一个正数（单位 '+$('#wRunU').textContent+'）', true); return; }
+  if(!(v>0)){ wMsg('「整面」里要输入一个正数（没写单位按 '+(lenBareFt('wRunLen') ? '英尺' : doorLenUnit())+'）', true); return; }
   const L2=doorLenFromUI(v), L=run.L;
   if(Math.abs(L2-L)<0.005){ wMsg('整面墙的长度没变（'+lenLabel(L)+'）'); return; }
   if(L2<WALL_LEN_FT[0]-1e-9 || L2>WALL_LEN_FT[1]+1e-9){ wMsg('墙长要在 5 cm – 50 m 之间（填的是 '+lenLabel(L2)+'）', true); return; }
@@ -10956,6 +10957,30 @@ function dividerSnapOn(z, p, from){
 /* S28-41 (a)：房间上的装修字段（全部跟着房间 id 走）。删房间范围只清 poly、不碰它们；「清除这个房间的装修」一次清全 */
 function roomFinishKeys(){ return ['floor','wallColor','wallPaper','tile','faces','base','ceil','wains','hw']; }   /* 函数而不是顶层常量：启动早期就可能被调（TDZ，AGENTS §5.1） */
 function roomHasAnyFinish(r){ return !!r && roomFinishKeys().some(k=>r[k]!=null); }
+/* 拆掉两间房之间的墙 / 分区线 → 两间并成一间：留面积大的那间（名字、装修都照它），小的那间去掉，与拆墙同一步撤销。
+   以前两间的旧范围都留着，再点一次「房间范围」面积就重复算。判据：这面墙两侧原来各是一间，拆完两侧落进同一块围住的地方
+   （拆外墙 = 漏到室外、没有块；还有别的墙隔着 = 仍是两块 → 都不并）。挑空与有楼板的不并。户型自带的房间不整条删：名字留作标签、只去掉范围 */
+function wallSideRooms(g){
+  const dx=g.x2-g.x1, dy=g.y2-g.y1, L=Math.hypot(dx,dy); if(L<0.1) return [];
+  const nx=-dy/L, ny=dx/L, off=wnetHalf(g)+0.35, m=new Map();
+  for(const t of [0.1,0.3,0.5,0.7,0.9]) for(const sg of [1,-1]){ const p=[g.x1+dx*t+nx*off*sg, g.y1+dy*t+ny*off*sg], r=roomInnermost(p); if(r && !m.has(r.id)) m.set(r.id, {id:r.id, p}); }
+  return m.size>1 ? [...m.values()] : [];
+}
+function mergeRoomsAcross(sides){
+  if(!sides || sides.length<2 || CALIB || IMGONLY) return '';
+  const byReg=new Map();
+  for(const s of sides){ const r=effRooms().find(x=>x.id===s.id), q=r && r.poly && roomRegionsAll().find(z=>ptInPoly(s.p, z.poly)); if(q){ if(!byReg.has(q)) byReg.set(q, []); byReg.get(q).push(r); } }
+  const say=[];
+  for(const [q, rs] of byReg){ if(rs.length<2) continue;
+    rs.sort((a,b)=>GEO_PTS.polyArea(b.poly)-GEO_PTS.polyArea(a.poly));
+    const big=rs[0], gone=rs.slice(1).filter(r=>!!r.void===!!big.void); if(!gone.length) continue;
+    for(const r of gone){ if(r.src==='user') DOC.rooms=DOC.rooms.filter(x=>x!==r); else delete r.poly; }
+    big.poly=q.poly.map(p=>[FT4(p[0]), FT4(p[1])]);
+    if(big.src==='user') big.pos=[FT4(q.label[0]), FT4(q.label[1])];
+    say.push(gone.map(r=>'「'+roomFallbackName(r)+'」').join('、')+'并进了「'+roomFallbackName(big)+'」（'+fmtArea(roomArea(big))+(gone.some(roomHasAnyFinish) || roomHasAnyFinish(big) ? '，装修照「'+roomFallbackName(big)+'」' : '')+'）'); }
+  if(say.length) geoChanged();
+  return say.length ? '；'+say.join('；')+' ｜ '+modKey()+'Z 撤回；想隔开又不砌墙，用「分区线」' : '';
+}
 function deleteSel(){
   const s=wallEdit.sel; if(!s) return;
   if(s.kind==='face'){ wMsg('单面墙删不了：要去掉这面墙的单独设置，点右边「清除单独设置（回到跟房间）」', true); return; }   // S28-41：不进撤销环
@@ -10977,10 +11002,12 @@ function deleteSel(){
   }
   drag=null;   // 拖动中删除：先解除拖拽，避免后续 move 继续拉扯已删对象
   if(s.kind==='zone'){   // S28-03：删分区线 —— 两边房间已经认好的范围留着（同拆隔墙：不替用户猜要不要合回去）
+    const zd=effDividers().find(x=>x.id===s.id), zs=zd && zd.geom ? wallSideRooms(Object.assign({}, zd.geom, {wd:0})) : [];
     pushUndo('del:'+s.id, true);
     DOC.dividers=effDividers().filter(x=>x.id!==s.id); if(!DOC.dividers.length) delete DOC.dividers;
     wallEdit.sel=null; geoChanged(); updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI();
-    wMsg('已删除分区线（两边房间的范围留着；要合回一块：'+modKey()+'Z 撤回，或选中房间删范围）'); return;
+    const zm=mergeRoomsAcross(zs); if(zm){ updateWallBarFromSel(); if(typeof decoPanelUI==='function') decoPanelUI(); }
+    wMsg('已删除分区线'+(zm || '（两边房间的范围留着）')); return;
   }
   if(s.kind==='stair'){
     pushUndo('del:'+s.id, true);
@@ -11058,6 +11085,7 @@ function deleteSel(){
     wMsg(sealed ? '已删除门：门洞是加门时开的，墙一起封上了 ｜ '+modKey()+'Z 撤回'
          : (gap || own) ? '已删除门（门洞还在：要封上，选中这截门洞，把「类型」改成「墙」）' : '已删除门'); return;
   }
+  const sides = s.kind==='w' && e && e.geom && e.geom.t==='seg' ? wallSideRooms(effWalls().find(x=>x._id===s.id) || e.geom) : [];
   if(s.kind==='w'){
     if(e && e.src==='user'){
       if(e.kind) DOC.walls=DOC.walls.filter(x=>x.id!==s.id);   // 墙族
@@ -11071,7 +11099,7 @@ function deleteSel(){
     else if(e && !DOC.hidden.solids.includes(s.id)) DOC.hidden.solids.push(s.id);
   }
   if(s.kind==='w') dropOutletsOn(s.id);
-  wallEdit.sel=null; geoChanged(); updateWallBarFromSel(); wMsg('已删除'+(s.kind==='w'?olTail:''));
+  wallEdit.sel=null; geoChanged(); const mg=mergeRoomsAcross(sides); updateWallBarFromSel(); wMsg('已删除'+(s.kind==='w'?olTail:'')+mg);
 }
 function startWinDrag(ev, p0){
   const w=selWallSeg(); if(!w){ drawWallEdit(); updateWallBarFromSel(); return; }
@@ -29679,7 +29707,7 @@ $('#wThick').onchange=()=>{ const s=wallEdit.sel;
   const seg=selWallSeg(); if(seg){ pushUndo('thick:'+s.id, true); seg.wd=cmToWd(cm); geoChanged();
     if(cm!==v){ $('#wThick').value=state.unit==='ft' ? cm : Math.round(cm); wMsg('墙厚要在 '+WALL_THICK_CM[0]+'–'+WALL_THICK_CM[1]+' cm 之间，已按 '+(state.unit==='ft' ? cmTxt(cm) : Math.round(cm)+' cm'), true); } } };
 /* ---------- 长度框：一套写法、一个单位 ----------
-   所有长度框认同一套写法（src/geo parseDistance）：26'、19'6"、5ft 3in、12'-6"、2.4m、240cm、全角引号；没写单位 = 框旁边标的那个单位。
+   所有长度框认同一套写法（src/geo parseDistance）：26'、19'6"、5ft 3in、12'-6"、2.4m、240cm、全角引号；没写单位 = 框旁边标的那个单位；没标单位的三个框（墙长 / 整面 / 层高，英尺单位下）= 英尺。
    认不出就说写法、框回到原值（不悄悄丢字符）；夹到上下限时说为什么。
    做法：框是文本框，元素上的 value 换成「读 = 换算好的数，写 = 按当前单位显示」—— 原来的读写代码一行不用改：
      cm 口径的框（code 'cm'）读到的永远是 cm；跟单位走的框（code 'ui'，门宽 / 墙长 / 家具尺寸…）读到的是当前单位的数。 */
@@ -29687,7 +29715,11 @@ var LEN_HOW='26\'、19\'6"、5ft 3in、2.4m、240cm';
 var LEN_FIELDS={waW:['cm','窗宽',1], waSill:['cm','窗台',1], waH:['cm','窗高',1], wWinSill:['cm','窗台'], wWinH:['cm','窗高'], olH:['cm','离地'], stW:['cm','梯宽'],
   runDepth:['cm','台面深'], runTopH:['cm','台面高'], runModAt:['cm','离端头'], runModW:['cm','模块宽'], wThick:['cm','墙厚'], lvCeil:['cm','层高'], mirZ:['cm','离地'],
   cfW:['cm','宽'], cfD:['cm','深'], cfH:['cm','高'], dWidth:['ui','门宽'], wLen:['ui','长度'], wRunLen:['ui','整面'], pW:['ui','宽'], pD:['ui','深'], pH:['ui','高'], pZ:['ui','离地'], catW:['ui','宽'], catD:['ui','深']};
-function lenParse(str){ const g=window.MINIDEN_GEO; return g.parseDistance(String(str==null ? '' : str), state.unit==='ft' ? 'in' : 'cm', true); }   // → 米；认不出 = null
+/* 英尺单位下没写单位的数：房子的大尺寸（画墙 / 画房间键入的、墙长、整面、层高）按英尺读（13 = 13'，没人画 13 英寸的墙），框里也写成 12' 11-1/4"；
+   门窗、墙厚、家具、台面、离地仍按英寸（门就叫 32、36，商品页也按英寸标）。选中的是窗 / 门洞 / 通道时「长」框填的是它的宽，按英寸 */
+function lenBareFt(id){ if(state.unit!=='ft') return false; if(id==='lvCeil' || id==='wRunLen') return true; if(id!=='wLen') return false;
+  const e=wallEdit.sel && wallEdit.sel.kind==='w' ? entById(wallEdit.sel.id) : null; return !!e && !isWinEnt(e) && !['opening','passage'].includes(e.kind); }
+function lenParse(str, bareFt){ const g=window.MINIDEN_GEO; return g.parseDistance(String(str==null ? '' : str), state.unit==='ft' ? (bareFt ? 'ftin' : 'in') : 'cm', true); }   // → 米；认不出 = null
 function cmTxt(cm){ return state.unit==='ft' ? inNum(cm/2.54)+'″' : Math.round(cm*10)/10+'cm'; }
 /* 提示里写死的「60 cm」「2–60 cm」「窗台 90cm」：选了英尺就换成英寸（一处换，不用每句话写两遍） */
 function unitTxt(t){ if(state.unit!=='ft' || !/\d ?cm/.test(t) || t.includes(LEN_HOW) || /\d ?px/.test(t)) return t;
@@ -29723,18 +29755,18 @@ function lenSay(t){ if(wallEdit.on) wMsg(t, true); toast(t, 5000); }
 function lenField(el){
   if(!el || el._len) return; const [code, name, own]=LEN_FIELDS[el.id];
   const nat={get:()=>_inpVal.get.call(el), set:v=>_inpVal.set.call(el, v)}, r1=v=>Math.round(v*10)/10;
-  const v0=nat.get(); el.type='text'; el.classList.add('lenIn'); el.inputMode='text'; el.autocomplete='off'; el.spellcheck=false;
+  const v0=nat.get(); el.type='text'; el.classList.add('lenIn'); if(['wLen','wRunLen','lvCeil'].includes(el.id)) el.classList.add('lenFt'); el.inputMode='text'; el.autocomplete='off'; el.spellcheck=false;
   const L=el._len={name, code, raw:'', shown:'', good:'', lo:el.min==='' ? null : +el.min, hi:el.max==='' ? null : +el.max};
   const toCode=m=>String(+((code==='cm' || state.unit==='cm') ? m*100 : m/0.0254).toFixed(4));
   Object.defineProperty(el, 'value', {configurable:true, enumerable:true,
-    get(){ const t=nat.get(); if(t===L.shown) return L.raw; if(!t.trim()) return ''; const m=lenParse(t); return m==null ? '' : toCode(m); },
-    set(v){ const n=v==null ? '' : String(v); L.raw=n; L.shown = n!=='' && isFinite(+n) && code==='cm' && state.unit==='ft' ? String(inNum(+n/2.54)) : code==='cm' && /\.\d{3}/.test(n) ? String(r1(+n)) : n; nat.set(L.shown); if(n!=='' && !isFinite(+n)){ L.raw=''; L.shown=''; } else if(n!=='') L.good=n; }});
+    get(){ const t=nat.get(); if(t===L.shown) return L.raw; if(!t.trim()) return ''; const m=lenParse(t, lenBareFt(el.id)); return m==null ? '' : toCode(m); },
+    set(v){ const n=v==null ? '' : String(v); L.raw=n; L.shown = n!=='' && isFinite(+n) && lenBareFt(el.id) ? lenLabel((code==='cm' ? +n/2.54 : +n)/12) : n!=='' && isFinite(+n) && code==='cm' && state.unit==='ft' ? String(inNum(+n/2.54)) : code==='cm' && /\.\d{3}/.test(n) ? String(r1(+n)) : n; nat.set(L.shown); if(n!=='' && !isFinite(+n)){ L.raw=''; L.shown=''; } else if(n!=='') L.good=n; }});
   el.lenText=()=>nat.get();
-  L.sync=()=>{ if(document.activeElement!==el && code==='cm' && L.raw!=='') el.value=L.raw; if(L.u) L.u.textContent=state.unit==='ft' ? 'in' : 'cm'; if(L.ph) el.placeholder=L.ph+(state.unit==='ft' ? ' in' : ' cm'); };
+  L.sync=()=>{ if(document.activeElement!==el && code==='cm' && L.raw!=='') el.value=L.raw; if(L.u) L.u.textContent=lenBareFt(el.id) ? '' : state.unit==='ft' ? 'in' : 'cm'; if(L.ph) el.placeholder=L.ph+(state.unit==='ft' ? ' in' : ' cm'); };
   /* 提交之前先看一眼：认不出 → 说写法、回到原值、不往下传；本来没人夹的框（own）自己夹 */
   const check=ev=>{ const t=nat.get(); if(t===L.shown || !t.trim()) return true;
-    const m=lenParse(t);
-    if(m==null){ el.value=L.good; ev.stopImmediatePropagation(); ev.preventDefault(); lenSay(name+'：认不出「'+t.trim()+'」，没改。写法如 '+LEN_HOW+'；没写单位按 '+(state.unit==='ft' ? '英寸' : 'cm')); return false; }
+    const bf=lenBareFt(el.id), m=lenParse(t, bf);
+    if(m==null){ el.value=L.good; ev.stopImmediatePropagation(); ev.preventDefault(); lenSay(name+'：认不出「'+t.trim()+'」，没改。写法如 '+LEN_HOW+'；没写单位按 '+(bf ? '英尺' : state.unit==='ft' ? '英寸' : 'cm')); return false; }
     if(ev.type!=='change') return true;   // 回车那一下只验写法：这时改框里的字，浏览器就不再发 change 了
     if(own){ const cm=m*100, c=Math.min(L.hi, Math.max(L.lo, cm)); if(Math.abs(c-cm)>0.05){ el.value=c; lenSay(name+'要在 '+cmTxt(L.lo)+' 到 '+cmTxt(L.hi)+' 之间，你填的「'+t.trim()+'」= '+cmTxt(cm)+'，已按 '+cmTxt(c)); return true; } }
     el.value=toCode(m);   // 写成当前单位的数（6in → 6），后面的处理照常读
@@ -29743,7 +29775,7 @@ function lenField(el){
   el.addEventListener('keydown', ev=>{
     if(ev.key==='Enter') check(ev);
     else if((ev.key==='ArrowUp' || ev.key==='ArrowDown') && !ev.metaKey && !ev.ctrlKey && !ev.altKey && el.value!==''){ ev.preventDefault();
-      const cm=code==='cm' && state.unit==='ft' ? +el.value/2.54 : +el.value; nat.set(String(Math.max(0, r1(cm+(ev.key==='ArrowUp' ? 1 : -1)*(ev.shiftKey ? 10 : 1))))); el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); } }, true);
+      const cm=code==='cm' && state.unit==='ft' ? +el.value/2.54 : +el.value; const nv=Math.max(0, r1(cm+(ev.key==='ArrowUp' ? 1 : -1)*(ev.shiftKey ? 10 : 1))); nat.set(lenBareFt(el.id) ? lenLabel(nv/12) : String(nv)); el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); } }, true);
   /* 框后面写死的「cm」换成跟着单位走的一小块 */
   const nx=el.nextSibling; if(nx && nx.nodeType===3 && /^\s*cm/.test(nx.nodeValue)){ nx.nodeValue=nx.nodeValue.replace(/^\s*cm/, ''); L.u=document.createElement('span'); L.u.className='lenU'; el.after(' ', L.u); }
   else if(el.nextElementSibling && /^cm/.test(el.nextElementSibling.textContent) && el.nextElementSibling.className==='setNote'){ const e=el.nextElementSibling; L.u=document.createElement('span'); L.u.className='lenU'; const rest=e.textContent.slice(2); e.textContent=''; e.append(L.u, rest); }
@@ -29756,7 +29788,7 @@ function lenFieldsUI(){
   if(!LEN_FIELDS) return;   // 开机早段（注册表先画一遍户型列表）：等脚本走到长度框那一段再接
   for(const id of Object.keys(LEN_FIELDS)){ const el=document.getElementById(id); if(!el) continue; if(!el._len) lenField(el); else el._len.sync(); }
   unitWalkUI();
-  const u=state.unit==='ft', q=v=>Math.round(v/2.54);
+  const u=state.unit==='ft', q=v=>Math.round(v/2.54); document.body.classList.toggle('uFt', u);
   for(const o of $('#waPreset').options){ if(!o.value) continue; if(!o.dataset.t) o.dataset.t=o.textContent; const [w,sl,h]=o.value.split(','), nm=o.dataset.t.replace(/ ?\d+(×\d+)? · .*$/, '').replace(/ 36″.*| 72″.*/, '');
     o.textContent = !u ? o.dataset.t : nm+' '+q(w)+'″'+(h==='full' ? ' · 到天花' : '×'+q(h)+'″ · 窗台 '+q(sl)+'″'); }
 }
@@ -29826,7 +29858,7 @@ for(const b of document.querySelectorAll('#wLenFixSeg button')) b.onclick=()=>{ 
 $('#wLen').oninput=()=>{ if(!wallEdit.sel) return;
   /* S28c 复核第 2 轮 S28c-R2-02：用和框的标签同一个词（选中窗时标签是「宽」） */
   const isW = /^\s*宽/.test((($('#wLen').closest('label')||{}).firstChild||{}).textContent||'');
-  wMsg((isW ? '宽' : '长度')+'改成 '+($('#wLen').value||'—')+' '+$('#wLenU').textContent+'：回车或点「改这段」= 只改这'+(isW ? '扇窗' : '一段')+(docImported() ? ' ｜ 或「⋯ → 按选中这段的真实长度缩放整张图」= 整张图按它缩放' : '')); };
+  wMsg((isW ? '宽' : '长度')+'改成 '+(+$('#wLen').value>0 ? lenLabel(doorLenFromUI(+$('#wLen').value)) : '—')+'：回车或点「改这段」= 只改这'+(isW ? '扇窗' : '一段')+(docImported() ? ' ｜ 或「⋯ → 按选中这段的真实长度缩放整张图」= 整张图按它缩放' : '')); };
 $('#wLen').onkeydown=(ev)=>{ if(ev.key==='Enter'){ ev.preventDefault(); applyLenEdit(!!(ev.metaKey||ev.ctrlKey)); } };
 $('#calBtn').onclick=()=>{ armRescale(); $('#calBtn').blur(); };
 $('#dEndBtn').onclick=()=>{ $('#dEndBtn').blur();

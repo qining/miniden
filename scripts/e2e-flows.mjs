@@ -8232,7 +8232,12 @@ export const FLOWS = [
       await t.click('#btnWallEdit');
       await t.click('#wtoolSeg button[data-t="select"]');
       await t.click(await t.planPoint(R.x1 - 1.5, cy));
-      for (const v of ['170', '176.5', '175.25']) await same('#wLen', v);
+      // 墙长 / 层高：英尺单位下没写单位 = 英尺，框里写成 14' 8-1/2"（2026-12-26 用户拍板）
+      for (const v of [`14' 2"`, `14' 8-1/2"`, `14' 7-1/4"`]) await same('#wLen', v);
+      {
+        const got = await fill('#wLen', '14.5');
+        if (got !== `14' 6"`) bad.push(`#wLen 裸数字 14.5→${got}`);
+      }
       for (let i = 0; i < 3; i++) await t.key('z', 'KeyZ', 90, mod);
       await t.click('#wtoolSeg button[data-t="outlet"]');
       await t.click(await t.planPoint(R.x0 + 9, R.y0 + 0.1));
@@ -8251,7 +8256,7 @@ export const FLOWS = [
       await t.shot('s30-stair-inches');
       await t.eval(`openMenu('crumbLevel')`);
       await wait(100);
-      for (const v of ['96', '100.5']) await same('#lvCeil', v);
+      for (const v of [`8'`, `8' 4-1/2"`, `9'`]) await same('#lvCeil', v);
       await t.eval(`closeMenus()`);
       await t.click('#modeFurn');
       await t.eval(`addItem(CATALOG.find(c=>+c.z>0 && c.w>80 && c.d<20 && !isLight(c)).id)`);
