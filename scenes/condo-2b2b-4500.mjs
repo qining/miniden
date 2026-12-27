@@ -252,8 +252,9 @@ p.fx('mirror', 563, 1523, 643, 1526, 'S', { shape: 'round', msize: 'd80', mz: 12
 // 岛台与电器
 p.it('bergmund_bar', 819, 1262, 270);
 p.it('bergmund_bar', 819, 1332, 270);
-p.it('washer-27', 341, 1075, 270);
-p.it('dryer-27', 341, 1075, 270, { z: 3.26 });
+// 月租房的洗衣机 / 烘干机是房东配的 = 已有，不进采购预算
+p.it('washer-27', 341, 1075, 270, { st: 'own' });
+p.it('dryer-27', 341, 1075, 270, { z: 3.26, st: 'own' });
 // 主卧
 p.it('songesand_qm', 1281, 785, 90);
 p.it('nordli_ns', 1360, 681, 90);
