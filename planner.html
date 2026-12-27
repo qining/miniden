@@ -4084,6 +4084,12 @@ const CATALOG = [
  {id:'brittany-x', cat:'沙发 / 单椅', name:'Brittany 沙发床（放平当床）· 浅灰', w:207, d:110.5, h:63.5, noPrice:true, color:'#c9c7c2', kind:'sofa', model:'brittany', seatH:40.6, brand:'Novogratz', store:'Walmart', url:'https://www.walmart.com/ip/Novogratz-Brittany-Futon-Cool-Gray-Linen/55779901', note:'同一张沙发床靠背放平：睡面 70½×43½×16″（179×110 cm，睡一个人），放平时背后要留约 23 cm；不计价（2026-12-26）'},
  {id:'altari-0', cat:'沙发 / 单椅', name:'Altari 三人沙发 · 合金灰 Alloy', w:215.9, d:96.5, h:94, noPrice:true, color:'#a09a92', color2:'#a9bcc4', kind:'sofa', model:'altari', seatH:50.8, url:'https://www.ashleyfurniture.com/p/altari_sofa/8721338.html', note:'官方尺寸图 85×38×37″，座高 20″、扶手高 26″；官网现价没核实到（摘要里的 $649.99 是六年多以前的页面，经销商 $450–$780 不等），不计价（2026-12-26）；含两只抱枕'},
  {id:'altari-1', cat:'沙发 / 单椅', name:'Altari 三人沙发 · 板岩蓝黑 Slate', w:215.9, d:96.5, h:94, noPrice:true, color:'#43454b', color2:'#c9ccd0', kind:'sofa', model:'altari', seatH:50.8, url:'https://www.ashleyfurniture.com/p/altari_sofa/8721338.html', note:'官方尺寸图 85×38×37″，座高 20″、扶手高 26″；官网现价没核实到（摘要里的 $649.99 是六年多以前的页面，经销商 $450–$780 不等），不计价（2026-12-26）；含两只抱枕'},
+ {id:'primrose-0', cat:'绿植 / 装饰', name:'Gleaming Primrose 7′ 雕花落地镜 · 金色 Gold', w:163.2, d:5.7, h:213.4, price:1598, color:'#d0ab66', kind:'mirror', model:'primrose', url:'https://www.anthropologie.com/shop/gleaming-primrose-7-floor-mirror', note:'官网 64¼×2¼×84″，重 200 lb；这里贴墙直立画，斜靠时官网要求底边离墙 5″（占地约深 18 cm），附防倾倒件；$1,598 为原价（搜索摘要，2026-12-27 查），结账常有 7 折码'},
+ {id:'primrose-1', cat:'绿植 / 装饰', name:'Gleaming Primrose 7′ 雕花落地镜 · 做旧黑 Antique Black', w:163.2, d:5.7, h:213.4, price:1598, color:'#2c2927', kind:'mirror', model:'primrose', url:'https://www.anthropologie.com/shop/gleaming-primrose-7-floor-mirror', note:'官网 64¼×2¼×84″，重 200 lb；这里贴墙直立画，斜靠时官网要求底边离墙 5″（占地约深 18 cm），附防倾倒件；$1,598 为原价（搜索摘要，2026-12-27 查），结账常有 7 折码'},
+ {id:'maxinebar-0', cat:'收纳 / 搁架', name:'Maxine 酒柜 Bar Cabinet · 胡桃木', w:91.4, d:50.8, h:106.7, price:2199, priceCA:3299, color:'#73563f', kind:'accentConsole', model:'maxinebar', url:'https://www.crateandbarrel.com/maxine-bar-cabinet/s318685', note:'官方尺寸图 36×20×42″，占地按关门算；柜门和台面往两边全打开宽 72″（183 cm）；内有 16 瓶酒格、杯架、一只抽屉；$2,199（搜索摘要，2026-12-27 查）'},
+ {id:'loungeott-0', cat:'沙发 / 单椅', name:'Lounge 43″ 储物脚凳 Storage Ottoman · 灰色', w:109.2, d:68.6, h:43.2, price:799, color:'#96958e', kind:'bench', model:'loungeott', seatH:43.2, url:'https://www.crateandbarrel.com/lounge-43-storage-ottoman/f59044', note:'43×27×17″，掀盖储物（内 40½×23½×7¼″）、底下有轮；$799 为基础布料价（搜索摘要，2026-12-27 查），换布料另计'},
+ {id:'loungeott-1', cat:'沙发 / 单椅', name:'Lounge 43″ 储物脚凳 Storage Ottoman · 燕麦色', w:109.2, d:68.6, h:43.2, price:799, color:'#cdc4b2', kind:'bench', model:'loungeott', seatH:43.2, url:'https://www.crateandbarrel.com/lounge-43-storage-ottoman/f59044', note:'43×27×17″，掀盖储物（内 40½×23½×7¼″）、底下有轮；$799 为基础布料价（搜索摘要，2026-12-27 查），换布料另计'},
+ {id:'loungeott-2', cat:'沙发 / 单椅', name:'Lounge 43″ 储物脚凳 Storage Ottoman · 炭灰', w:109.2, d:68.6, h:43.2, price:799, color:'#55575b', kind:'bench', model:'loungeott', seatH:43.2, url:'https://www.crateandbarrel.com/lounge-43-storage-ottoman/f59044', note:'43×27×17″，掀盖储物（内 40½×23½×7¼″）、底下有轮；$799 为基础布料价（搜索摘要，2026-12-27 查），换布料另计'},
 ];
 /* 目录侧栏分类的显示顺序（未列出的分类，如用户自定义，按出现顺序附后） */
 /* S31-2：目录顶部的房间按钮 = 筛选，只看这个房间会用的分类（以前是跳转）。[名字, 主分类, 也会用到的分类]：
@@ -7845,6 +7851,8 @@ function furnShape0(it, spec){
     if(kind!=='stool') R(-wf/2+.05,-df/2+.05, wf-.1, df*.25, 2, dk);
   } else if(kind==='tvBench'){
     R(-Math.min(wf-.3,4.8)/2, -df/2-.12, Math.min(wf-.3,4.8), .14, 0, '#111');  // 电视(壁挂示意在柜后)
+  } else if(spec.model==='maxinebar'){   // 酒柜：台面对折的中缝 + 前沿两只铜拉手
+    R(-wf/2+.12,-df/2+.12,wf-.24,df-.24,1,'rgba(255,255,255,.08)',{stroke:'rgba(0,0,0,.28)','stroke-width':.8}); el('line',{x1:0,y1:-dp/2,x2:0,y2:dp/2,stroke:'rgba(0,0,0,.45)','stroke-width':1},body); for(const x of [-.18,.18]) R(x-.09, df/2-.1, .18, .07, 1, '#c9a75c');
   } else if(kind==='accentConsole' && spec.model!=='colin' && spec.model){   // 餐边柜 / 玄关桌：台面框线 + 前沿三格的分缝和拉手
     R(-wf/2+.08,-df/2+.08,wf-.16,df-.16,1,'rgba(255,255,255,.08)',{stroke:'rgba(0,0,0,.28)','stroke-width':.8});
     for(const x of [-wf/6, wf/6]) R(x-.015, df/2-.3, .03, .22, 0, 'rgba(0,0,0,.45)');
@@ -28192,6 +28200,45 @@ MODELS['altari'] = (C) => { const cm=C.cm, W=C.spec.w, D=C.spec.d, H=C.spec.h, f
   B(iw+1, 22, D-6, 1.4, 0, y0, 1.6); b3Prof(C, [[-F+.7,y0],[-F+.7,62],[-F+2.4,66],[-F+22,87],[-F+27,88],[-F+34,62],[-F+34,y0]], -X+A-4, X-A+4, f, .8);
   centerXZ(C); };
 
+/* ---------- S31 第 4 批（数据见 research/19 §1.6） ---------- */
+/* Anthropologie Gleaming Primrose 7′ 落地镜：圆肩微拱的细框 + 一圈小珠，顶上棕榈叶 + 花，两只涡卷脚托着叶串往上收（到 80 cm 高）。镜面走反射烘焙 */
+MODELS['primrose'] = (C) => { const cm=C.cm, T=C.THREE, H=C.spec.h, W=C.spec.w, dk=C.col.getHSL({}).l<.3, au=C.M(b3Own(C), {metal:dk ? .3 : .5, rough:dk ? .48 : .34, envI:1.15}), q=(a,b,c,n)=>Array.from({length:n},(_,i)=>{ const t=i/n, s=1-t; return [0,1].map(k=>s*s*a[k]+2*s*t*b[k]+t*t*c[k]); });
+  const xe=65.6, yt=H-14.6, half=[...Array.from({length:12},(_,i)=>[-xe,3+i*(yt-41)/12]), ...q([-xe,yt-38],[-xe,yt-9],[-37,yt-4],9), ...q([-37,yt-4],[-14,yt],[0,yt],5)], P=[...half,[0,yt],...half.slice().reverse().map(p=>[-p[0],p[1]])];
+  const nr=(i)=>{ const a=P[Math.max(0,i-1)], b=P[Math.min(P.length-1,i+1)], l=Math.hypot(b[0]-a[0],b[1]-a[1]); return [-(b[1]-a[1])/l, (b[0]-a[0])/l]; }, at=(i,o,z)=>{ const n=nr(i); return [P[i][0]+n[0]*o, P[i][1]+n[1]*o, z]; };
+  b3Loft(C, P.map((p,i)=>[[3.4,-2.8],[3.4,.2],[2.3,1.5],[.8,1.4],[-.6,.8],[-3,.1],[-3.4,-.8],[-3.4,-2.8]].map(s=>at(i,...s))), au);
+  const pt=[]; for(let i=0;i<P.length-1;i++) pt.push(new T.Vector3(...at(i,-1.9,.95))); const cv=new T.CatmullRomCurve3(pt), L=cv.getLength(), sp=(x,y,z,r,sx,sy,sz,rz)=>{ const m=C.sph(cm(r),au,cm(x),cm(y),cm(z),r<1.1 ? 5 : 8); m.scale.set(sx||1,sy||1,sz||1); m.rotation.z=rz||0; return m; };
+  for(let i=1,n=Math.round(L/4.3);i<n;i++){ const p=cv.getPointAt(i/n); sp(p.x,p.y,p.z,.95); }
+  b3Prof(C, [[-2.8,0],[1.8,0],[2.2,1.2],[1.5,2.4],[1.9,3.6],[1.1,5],[-2.8,5]], -xe-3, xe+3, au);
+  const leaf=(x,y,l,w,a,z)=>sp(x+Math.sin(a)*l/2, y+Math.cos(a)*l/2, z==null ? .5 : z, l/2, w/l, 1, 3/l, -a), curl=(x,y,r,s,r0,a0,n)=>{ const Q=[]; for(let i=0;i<=22;i++){ const t=i/22, a=a0+s*t*n, R=r*(1-.86*t); Q.push(new T.Vector3(cm(x+Math.sin(a)*R),cm(y+Math.cos(a)*R),cm(.3+.4*t))); } const m=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(Q),20,cm(r0),6),au); m.castShadow=true; C.g.add(m); sp(x,y,.5,r*.3,1,1,.8); };
+  const X=W/2, bk=(p,s,t)=>C.ext(p.map(q=>[cm(s*q[0]),cm(q[1])]), cm(t), au, 0, 0, cm(-2.8), 'xy', cm(.4)); for(const s of [-1,1]){ C.rb(cm(20.6),cm(4.6),cm(5.2),cm(1.2),au,cm(s*(X-10.3)),0,cm(-.2),2); bk([[xe,4],[X-3,4],[X-2.6,12],[X-6,22],[xe+6,34],[xe+5,56],[xe+4.6,76],[xe,76]],s,2.4);
+    curl(s*(X-10),12,7.6,-s,1.7,s*2.2,8.6); for(const [x,y,l,w,a] of [[3.6,5,15,6,-.1],[5,13,15,6,-.3],[8.4,18,15,6,-.42],[12,20,14,5.4,-.5]]) leaf(s*(X-x),y,l,w,s*a,.2);
+    for(let i=0;i<6;i++){ const y=31+i*7, k=1-.05*i, x=s*(xe+3.6); for(const q of [-1,1]) leaf(x,y,10.4*k,4.6*k,s*(q*.42+.08),.5); leaf(x,y+.6,11*k,3.4*k,s*.06,1.1); if(i===0||i===3) sp(x,y,1,2.3,1,1,.75); } curl(s*(xe+4.4),75.5,3.6,s,1.1,-s*1.2,5.4); }
+  bk([[0,yt+9],[-9,yt+6],[-20,yt+2.6],[-30,yt-2.5],[0,yt-1],[30,yt-2.5],[20,yt+2.6],[9,yt+6]].map(p=>[p[0],p[1]]),1,2); for(let i=-3;i<=3;i++) leaf(i*1.2, yt-.5, 15.1-Math.abs(i)*1.7, 5.4, i*.36, 1-.2*Math.abs(i)); sp(0,yt+1,1,3,1,1,.6);
+  for(const s of [-1,1]){ for(const [x,y,r] of [[11,yt+4,3],[18.6,yt+1.6,2.5]]){ for(let k=0;k<7;k++) sp(s*x+Math.sin(k*1.257)*r, y+Math.cos(k*1.257)*r, .7, r*.72,1,1,.6); sp(s*x,y,1.4,r*.42); } leaf(s*13,yt+4.6,8,4,s*.7,.4); leaf(s*20,yt+.4,9,4,s*1.35,.4); leaf(s*25,yt-1.4,7.5,3.6,s*1.75,.4); leaf(s*13,yt-.4,9,3.8,s*1.65,1); }
+  const mk=(o)=>new T.Shape(P.map((p,i)=>{ const a=at(i,o,0); return new T.Vector2(cm(a[0]),cm(Math.max(4.6,a[1]))); })), mir=new T.MeshStandardMaterial({color:0xe9eef0, metalness:1, roughness:.03, envMapIntensity:1}); mir.userData.noTex=mir.userData.noNrm=true;
+  { const g=new T.ShapeGeometry(mk(-2.8)), m=new T.Mesh(g,mir); m.position.z=cm(-.4); m.userData.mirrorFurn=true; C.g.add(m); const b=new T.Mesh(new T.ExtrudeGeometry(mk(-2.6),{depth:cm(1.6),bevelEnabled:false}), C.M(b3Col('#4a4038'),{rough:.9})); b.position.z=cm(-2.8); b.castShadow=true; C.g.add(b); }
+  centerXZ(C); };
+
+/* Crate & Barrel Maxine 酒柜：两扇厚门（里面带搁架，侧面能看到门缝和铜合页），门面四块三角木皮拼成一个大 X；台面对折、中缝一只铜合页；落地踢脚座，没有腿 */
+MODELS['maxinebar'] = (C) => { const cm=C.cm, W=C.spec.w, D=C.spec.d, H=C.spec.h, X=W/2, F=D/2-.7, w=b3Wood(C, b3Own(C), 'beech', .45, {rough:.42, clear:.18, envI:.4}), w2=b3Wood(C, b3Own(C).multiplyScalar(.82), 'beech', .45, {rough:.45, clear:.18, envI:.4}), gv=C.M(b3Own(C).multiplyScalar(.3), {rough:.95}), br=C.M(b3Col('#d9b973'), {metal:.42, rough:.34, envI:1.1}), y0=11.6, y1=H-4.4, h=y1-y0, dz=F-15.5;
+  const B=(sx,sy,sz,x,y,z,m,r)=>C.rb(cm(sx),cm(sy),cm(sz),cm(r||.25),m||w,cm(x),cm(y),cm(z),1), V=(P,m,v)=>{ const g=C.ext(P.map(p=>[cm(p[0]),cm(p[1])]), cm(.5), m, 0, 0, cm(F-.5)); return v ? b3Vert(g) : g; };
+  B(W-.6,10.4,D-1.2,0,0,0); B(W,1.1,D,0,10.4,0); C.box(cm(W-2.6),cm(h),cm(D-3),gv,0,cm(y0),0);
+  B(W-.8,h,dz+F-.5,0,y0,(dz-F)/2); b3Vert(B(W-2,h-1,.6,0,y0+.5,-F+.1)); for(const s of [-1,1]){ const e=s*(X-.4), a=s*.2; B(X-.6,h-.3,15,s*X/2,y0+.1,F-8.1);
+    const E=5, x=e-s*E, yb=y0+E, yt=y1-E, ym=(y0+y1)/2; V([[a,y1-.2],[e,y1-.2],[x,yt],[a,yt]],w); V([[a,y0+.2],[e,y0+.2],[x,yb],[a,yb]],w); V([[e,y0+.2],[e,y1-.2],[x,yt],[x,yb]],w2,1);
+    V([[a,yt-.15],[x-s*.15,yt-.15],[a,ym+.1]],w); V([[a,yb+.15],[x-s*.15,yb+.15],[a,ym-.1]],w); V([[x,yt-.35],[x,yb+.35],[a+s*.1,ym]],w2,1);
+    B(5,3.4,1,s*4,y1-4.4,F+.1,br,.45); C.box(cm(4.8),cm(.5),cm(1.6),br,cm(s*4),cm(y1-1.2),cm(F-.1)); for(const y of [y0+9,ym,y1-9]) C.box(cm(.3),cm(8),cm(2.6),br,cm(s*(X-.35)),cm(y-4),cm(dz)); }
+  for(const s of [-1,1]) for(const [y,t] of [[H-4.3,2],[H-2.2,2.1]]) B(X-.15,t-.1,D-.4,s*(X/2+.05),y,0,w,.3); for(const s of [-1,1]){ B(.35,.12,D-9,s*(X-5),H-.2,0,w2,.04); for(const q of [-1,1]) B(X-5.6,.12,.35,s*(X/2-2.4),H-.2,q*(D/2-4.6),w2,.04); }
+  C.box(cm(11),cm(.2),cm(2.6),br,0,cm(H-.2),cm(D/2-3)); C.box(cm(9),cm(1.2),cm(.4),br,0,cm(H-2.6),cm(D/2-.35));
+  centerXZ(C); };
+
+/* Crate & Barrel Lounge 43″ 储物脚凳：下半方箱 + 上半一整块鼓顶的掀盖（盖腰一圈缝线），中间一道盖缝，底下四只小轮藏在里面 */
+MODELS['loungeott'] = (C) => { const cm=C.cm, W=C.spec.w, D=C.spec.d, H=C.spec.h, f=C.M(b3Own(C), {fabric:true, rough:.95, sheen:.08, envI:.15}), sm=C.M(b3Own(C).multiplyScalar(.5), {fabric:true}), yl=22.6, yb=32.6;
+  C.rb(cm(W-1.4),cm(yl-2.6),cm(D-1.4),cm(2),f,0,cm(2.2),0,3); C.box(cm(W-4),cm(1.4),cm(D-4),sm,0,cm(yl-.6),0);
+  const R=(x,z,r,y)=>{ const p=[]; for(const [i,j] of [[1,1],[-1,1],[-1,-1],[1,-1]]) for(let k=0;k<7;k++){ const a=(i>0 ? (j>0 ? 0 : 1.5) : (j>0 ? .5 : 1))*Math.PI+k*Math.PI/12; p.push([i*(x-r)+Math.cos(a)*r, y, j*(z-r)+Math.sin(a)*r]); } return p; }, X=W/2, Z=D/2;
+  b3Loft(C, [R(X-1.6,Z-1.6,3,yl),R(X-.4,Z-.4,3.6,yl+1.2),R(X,Z,4,yl+5),R(X-.2,Z-.2,4,yb),R(X-1.1,Z-1.1,4.6,yb+2.8),R(X-3.6,Z-3.4,6,yb+5.6),R(X-8,Z-7,8,yb+7.8),R(X-15,Z-12.5,9,yb+9.3),R(X-27,Z-20,8,yb+10.2),R(4,2,1,H)], f);
+  b3Band(C, W-.1, D-.1, .45, 4, sm, 0, yb, 0); for(const s of [-1,1]) for(const q of [-1,1]) C.cyl(cm(2.4),cm(2.4),cm(2),C.m.black,cm(s*(X-9)),cm(1.4),cm(q*(Z-9)),12).rotation.z=Math.PI/2;
+  centerXZ(C); };
+
 /* IKEA KNAPPER 立式穿衣镜（48×53×160，镜面宽 39，官方图 knapper-*）：
    白色圆管框（圆角矩形）围着镜面、镜板后倾约 5°；背后一副白色管架 —— 两根后立柱 + 顶部横杆（挂衣杆）+ 两侧连到镜框的横撑 +
    地面两根纵管；镜板背面一排 5 个小挂钩。镜面 = 高反射（与卫生间镜子同一套反射烘焙，userData.mirrorFurn）。 */
@@ -29292,6 +29339,7 @@ function furnThumb(spec){
     let g = null;
     try{
       g = furn3D({uid:-1, ref:spec.id, x:0, y:0, rot:0}, spec);
+      g.traverse(o=>{ if(o.isMesh && o.userData.mirrorFurn){ o.material.metalness=0; o.material.roughness=.25; o.material.color.set(0xaebcc4); } });   // 缩略图场景没有环境图，纯金属的镜面会渲成一块黑（镜面材质每件一份，改它不影响别处）
       g.position.set(0,0,0);
       g.rotation.y = -Math.PI*0.17;                       // 微微转个角度，看得出体块
       g.updateMatrixWorld(true);
@@ -29676,6 +29724,7 @@ function catTagOff(k){
 var SEARCH_SYN = {
   /* 中文 */
   '圆餐桌':{k:['tableRound']}, '圆形餐桌':{k:['tableRound']}, '圆桌':{k:['tableRound'], t:['圆桌']}, 'round dining table':{k:['tableRound']}, 'pedestal table':{k:['tableRound']}, '伸缩桌':{t:['伸缩']}, '伸缩餐桌':{t:['伸缩']}, '人体工学椅':{k:['officeChair']}, '人体工学':{k:['officeChair']}, '人体工程学椅':{k:['officeChair']}, 'ergonomic':{k:['officeChair']}, 'ergonomic chair':{k:['officeChair']}, 'small desk':{t:['小书桌']}, '小桌子':{t:['小书桌'], k:['sideTable']},
+  '酒柜':{t:['酒柜']}, '吧柜':{t:['酒柜']}, '酒水柜':{t:['酒柜']}, 'bar cabinet':{t:['酒柜']}, 'liquor cabinet':{t:['酒柜']}, 'wine cabinet':{t:['酒柜']}, 'home bar':{t:['酒柜']}, '落地镜':{k:['mirror']}, '全身镜':{k:['mirror']}, '穿衣镜':{k:['mirror']}, '脚凳':{t:['脚凳']}, '脚踏':{t:['脚凳']}, '搁脚凳':{t:['脚凳']}, 'ottoman':{t:['脚凳']}, 'storage ottoman':{t:['脚凳']}, 'footstool':{t:['脚凳']}, 'pouf':{t:['脚凳']},
   '玄关凳':{t:['玄关凳']}, '换鞋凳':{k:['bench']}, '板凳':{k:['bench']}, 'entryway bench':{k:['bench']}, 'ladder shelf':{t:['梯形架']}, 'ladder':{t:['梯形架']}, 'ladder bookshelf':{t:['梯形架']}, 'leaning shelf':{t:['梯形架']}, '梯架':{t:['梯形架']},
   '深沙发':{t:['加深']}, 'chaise':{t:['贵妃']}, 'deep sofa':{t:['加深']}, '桶椅':{k:['tubChair']}, '转椅':{k:['swivelChair','officeChair'], t:['旋转']}, 'barrel chair':{k:['tubChair']}, '餐边柜':{t:['餐边柜','边柜']}, '餐柜':{t:['餐边柜','边柜']}, '备餐柜':{t:['餐边柜','边柜']}, 'buffet':{t:['餐边柜','边柜']}, 'sideboard':{t:['餐边柜','边柜']}, 'credenza':{t:['餐边柜','边柜']}, '玄关桌':{t:['玄关桌']}, '条案':{t:['玄关桌']}, 'entry table':{t:['玄关桌']}, 'sofa table':{t:['玄关桌']}, '玻璃柜':{t:['玻璃门']}, '展示柜':{t:['玻璃门']}, 'glass cabinet':{t:['玻璃门']}, 'display cabinet':{t:['玻璃门']}, 'china cabinet':{t:['玻璃门']}, '边柜':{t:['边柜']}, '玄关':{k:['shoeCab','coatRack'], t:['玄关']}, 'entryway':{k:['shoeCab','coatRack'], t:['玄关']}, '玄关柜':{k:['shoeCab'], t:['玄关','边柜']},
   '高脚凳':{k:['stool']}, '高脚椅':{k:['stool']}, '吧台椅':{k:['stool']}, '吧台凳':{k:['stool']}, '岛台椅':{k:['stool']}, '模块沙发':{k:['sofaL']}, '贵妃沙发':{t:['贵妃']}, '波斯地毯':{k:['rug']},
@@ -29791,7 +29840,7 @@ function kindWords(kind){
   _kindWordsCache.set(kind, v); return v;
 }
 function catSearchTokens(q){
-  const w=foldText(String(q||'')).trim().split(/\s+/).filter(Boolean).flatMap(x=>Object.hasOwn(SEARCH_SYN, x) ? [x] : CATPACK.splitBrandToken(x)).flatMap(x=>Object.hasOwn(SEARCH_SYN, x) ? [x] : splitTintToken(x));   // S31：「宜家沙发」= 宜家 + 沙发
+  const w=foldText(String(q||'')).trim().split(/\s+/).filter((x,i,a)=>x && !(a.length>2 && (x==='&' || x==='and'))).flatMap(x=>Object.hasOwn(SEARCH_SYN, x) ? [x] : CATPACK.splitBrandToken(x)).flatMap(x=>Object.hasOwn(SEARCH_SYN, x) ? [x] : splitTintToken(x));   // S31：「宜家沙发」= 宜家 + 沙发
   if(w.length<2) return w;
   /* 复核第 4 轮 QA r4-01：相邻的词并成同义词表里有的词组（最长 3 个词，长的优先）——「floor lamp」是一个词，不再要求 floor 与 lamp 各自命中 */
   const out=[];

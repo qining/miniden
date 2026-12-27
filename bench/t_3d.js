@@ -3280,6 +3280,59 @@ async function run3DTest() {
         ['皮沙发', 'sven88'],
       ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
       T('s31-batch3-search', !s31q3.length, s31q3.map((x) => x[0]).join() || '都找得到');
+      /* S31-4 开始 */
+      /* S31 第 4 批：同一套口径（下限放到 1000：脚凳就是一只软包方块） */
+      const S31D_M = ['primrose', 'maxinebar', 'loungeott'],
+        S31D = CATALOG.filter((c) => S31D_M.includes(c.model)),
+        s31d = [];
+      for (const sp of S31D) {
+        const r = fitOf(sp),
+          off = [sp.w, sp.d, sp.h].map((v, i) => (r.f[i] - 1) * v),
+          tri = triCount(furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp)),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (!off.every((v) => Math.abs(v) <= 1)) e.push('差 ' + off.map((v) => v.toFixed(1)).join('/') + ' cm');
+        if (!(Math.abs(r.ct.x) < 0.03 && Math.abs(r.ct.z) < 0.03)) e.push('重心偏');
+        if (!(r.minY > -0.02)) e.push('沉地板 ' + r.minY);
+        if (!(tri > 1000 && tri <= (sp.kind === 'sofaL' ? 20000 : 12000))) e.push('三角形 ' + tri);
+        if (!(sp.price > 0) && sp.noPrice !== true) e.push('没写价格');
+        if (!CATPACK.brandOf(sp)) e.push('没有品牌');
+        if (e.length) s31d.push(sp.id + ':' + e.join('/'));
+      }
+      T(
+        's31-batch4-fit',
+        new Set(S31D.map((c) => c.model)).size === S31D_M.length && !s31d.length,
+        S31D.length + ' 条 · ' + (s31d.join(' | ') || '都合格')
+      );
+      const s31q4 = [
+        ['落地镜', 'primrose'],
+        ['全身镜', 'primrose'],
+        ['floor mirror', 'primrose'],
+        ['酒柜', 'maxinebar'],
+        ['bar cabinet', 'maxinebar'],
+        ['脚凳', 'loungeott'],
+        ['ottoman', 'loungeott'],
+        ['crate & barrel', 'maxinebar'],
+      ].filter(([q, m]) => !s31find(q).some((c) => c.model === m));
+      T('s31-batch4-search', !s31q4.length, s31q4.map((x) => x[0]).join() || '都找得到');
+      /* 落地镜：镜面走反射烘焙（不是照出窗外的全景），两面镜子各有自己的材质 */
+      const prMir = [0, 1].map(() => {
+        const sp = CATALOG.find((c) => c.model === 'primrose');
+        let m = null;
+        furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp).traverse((o) => {
+          if (o.isMesh && o.userData.mirrorFurn) m = o;
+        });
+        return m;
+      });
+      T(
+        's31-primrose-mirror',
+        prMir.every((m) => m && m.material.metalness === 1 && m.material.roughness <= 0.05) &&
+          prMir[0].material !== prMir[1].material,
+        prMir
+          .map((m) => (m ? 'metal ' + m.material.metalness + ' rough ' + m.material.roughness : '没有镜面'))
+          .join(' / ')
+      );
+      /* S31-4 结束 */
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);
