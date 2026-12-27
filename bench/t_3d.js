@@ -3142,6 +3142,44 @@ async function run3DTest() {
       );
       const tisEdge = [false, true].map((f) => [-60, 60].map((x) => +tisHit(f, x)).join(''));
       T('s31-tisdale-flip', tisEdge.join() === '01,10', tisEdge.join(' / '));
+      /* S31 第 2 批：同一套口径（包围盒差 ≤ 1 cm、专属模型、价格 / noPrice、品牌），外加「不许悄悄退回通用造型」的三角形上限 */
+      const S31B = CATALOG.filter((c) => /^(hamilton|loungedeep|harmony)$/.test(c.model));
+      const s31b = [];
+      for (const sp of S31B) {
+        const r = fitOf(sp),
+          off = [sp.w, sp.d, sp.h].map((v, i) => (r.f[i] - 1) * v),
+          tri = triCount(furn3D({ uid: -1, ref: sp.id, x: 0, y: 0, rot: 0 }, sp)),
+          e = [];
+        if (typeof MODELS[sp.model] !== 'function') e.push('没有专属模型');
+        if (!off.every((v) => Math.abs(v) <= 1)) e.push('差 ' + off.map((v) => v.toFixed(1)).join('/') + ' cm');
+        if (!(Math.abs(r.ct.x) < 0.03 && Math.abs(r.ct.z) < 0.03)) e.push('重心偏');
+        if (!(r.minY > -0.02)) e.push('沉地板 ' + r.minY);
+        if (!(tri > 1500 && tri <= (sp.kind === 'sofaL' ? 20000 : 12000))) e.push('三角形 ' + tri);
+        if (!(sp.price > 0) && sp.noPrice !== true) e.push('没写价格');
+        if (!CATPACK.brandOf(sp)) e.push('没有品牌');
+        if (e.length) s31b.push(sp.id + ':' + e.join('/'));
+      }
+      T(
+        's31-batch2-fit',
+        new Set(S31B.map((c) => c.model)).size === 3 && !s31b.length,
+        S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
+      );
+      /* Hamilton：贵妃在 +x 那头，左右翻转换边；拐角空着的地方摆茶几不算撞 */
+      const ham = CATALOG.find((c) => c.model === 'hamilton');
+      const hamGot = [false, true].map((f) =>
+        [-90, 90]
+          .map(
+            (x) =>
+              +obbOverlap(
+                Object.assign({ x: 0, y: 0, rot: 0 }, f ? { flip: true } : {}),
+                ham,
+                { x: cm2ft(x), y: cm2ft(55), rot: 0 },
+                { w: 60, d: 50, h: 40, kind: 'coffeeTable' }
+              )
+          )
+          .join('')
+      );
+      T('s31-hamilton-flip', hamGot.join() === '01,10', hamGot.join(' / '));
       // 叶片是随机生成的：同一件建两次必须一模一样（贴图先建、再 srand，种子不被贴图的 srand 冲掉）
       const det = ['ficus-lyrata-12', 'sansevieria-8'].map((id) => {
         const sp = CATALOG.find((c) => c.id === id);
