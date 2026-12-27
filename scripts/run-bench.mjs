@@ -10,7 +10,7 @@
  * 退出码：任一 bench 出现 FAIL / EXC / NO TEST OUTPUT → 1。
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, openSync, closeSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,6 +64,13 @@ function attempt(f, spec) {
   const [w, h] = spec.win.split(',');
   let r;
   const t0 = Date.now();
+  /* 输出写文件、不走管道：macOS 的 Chrome 偶尔会顺手拉起自己的更新程序，它继承了输出管道、比 Chrome 活得久，
+     spawnSync 就一直等到 15 分钟超时（测试其实早跑完了，2026-12-26 本机六轮里三轮这样）。写文件只等 Chrome 自己退出 */
+  mkdirSync(dirname(PROFILE_DIR), { recursive: true });
+  const outF = `${PROFILE_DIR}.out`,
+    errF = `${PROFILE_DIR}.err`;
+  const fdOut = openSync(outF, 'w'),
+    fdErr = openSync(errF, 'w');
   try {
     rmSync(PROFILE_DIR, { recursive: true, force: true });
   } catch (_e) {
@@ -84,10 +91,17 @@ function attempt(f, spec) {
         `--window-size=${w},${h}`,
         `file://${page}`,
       ],
-      { maxBuffer: 64 * 1024 * 1024, encoding: 'utf8', timeout: 15 * 60 * 1000 }
+      { stdio: ['ignore', fdOut, fdErr], timeout: 15 * 60 * 1000 }
     );
+    r.stdout = readFileSync(outF, 'utf8');
+    r.stderr = readFileSync(errF, 'utf8');
   } catch (e) {
     return { ok: false, head: `FAIL ${f} | chrome 失败: ${String(e.message).slice(0, 200)}`, bad: [] };
+  } finally {
+    closeSync(fdOut);
+    closeSync(fdErr);
+    rmSync(outF, { force: true });
+    rmSync(errF, { force: true });
   }
   if (r.error) return { ok: false, head: `FAIL ${f} | chrome 失败: ${String(r.error.message).slice(0, 200)}`, bad: [] };
   const dom = r.stdout || '';
