@@ -39453,6 +39453,142 @@ async function runPBTest() {
       if (back91 !== PLAN_ID) switchPlan(back91);
       await tick();
     }
+    /* ===== S32 收尾：内置户型拆墙合并后不留旧名字 / 装修里不删楼梯 / Mac 的 Ctrl+点击 = 右键 ===== */
+    {
+      const back91 = PLAN_ID;
+      const Q = (q) => document.querySelector(q);
+      try {
+        if (PLAN_ID !== BUILTIN_PLAN_ID) switchPlan(BUILTIN_PLAN_ID);
+        await tick();
+        const keep = JSON.stringify(DOC);
+        const labels = () => [...svg.querySelectorAll('.roomlabel')].map((t) => t.querySelector('tspan').textContent);
+        const l0 = labels().length;
+        setWallEdit(true, 'build');
+        for (const r of effRooms()) if (r.pos && !r.poly) pickRoomAt(r.pos[0], r.pos[1]);
+        let hit = null;
+        for (const w of effWalls().filter((q) => q.t === 'w' || q.t === 'i')) {
+          if (wallSideRooms(w).length < 2) continue;
+          const u0 = undoRing.length;
+          wallEdit.sel = { kind: 'w', id: w._id };
+          deleteSel();
+          const gone = effRooms().find((r) => r.merged === 'gone'),
+            big = effRooms().find((r) => r.merged === 'kept');
+          if (gone && big) {
+            const txt = [...svg.querySelectorAll('.roomlabel')].find(
+              (t) => t.querySelector('tspan').textContent === big.label
+            );
+            hit = {
+              gone: gone.label,
+              big: big.label,
+              left: labels().includes(gone.label) && effRooms().filter((r) => r.label === gone.label).length === 1,
+              sub: txt ? txt.lastChild.textContent : '',
+              area: fmtArea(roomArea(big)),
+              bad: SCHEMA.Project.validate(DOC).length,
+            };
+            enterArea('deco');
+            decoPanelUI();
+            hit.listed = !!Q('#dpRooms [data-room="' + gone.id + '"]');
+            enterArea('build');
+            undoStep();
+            hit.back = labels().includes(gone.label);
+            break;
+          }
+          while (undoRing.length > u0) undoStep();
+        }
+        DOC = JSON.parse(keep);
+        geoChanged();
+        T(
+          'ux2-builtin-merge-drops-label',
+          !!hit && !hit.left && !hit.listed && hit.sub === hit.area && hit.bad === 0 && hit.back,
+          JSON.stringify(hit) + ' · 原有名字 ' + l0
+        );
+
+        createBlankPlan();
+        await tick();
+        setWallEdit(true, 'build');
+        Q('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts = [
+          [0, 0],
+          [30, 0],
+          [30, 20],
+          [0, 20],
+          [0, 0],
+        ];
+        applyDrawWallChain();
+        const st = pushUserStair(
+          [
+            [4, 14],
+            [21, 14],
+          ],
+          3
+        );
+        geoChanged();
+        enterArea('deco');
+        wallEdit.sel = { kind: 'stair', id: st.id };
+        const n0 = effStairs().length,
+          ur = undoRing.length;
+        deleteSel();
+        const kept = effStairs().length === n0 && undoRing.length === ur,
+          why = Q('#wMsg').textContent;
+        enterArea('build');
+        wallEdit.sel = { kind: 'stair', id: st.id };
+        deleteSel();
+        T(
+          'ux-deco-no-stair-delete',
+          n0 === 1 && kept && /改户型/.test(why) && effStairs().length === 0,
+          '装修里还在=' + kept + ' · ' + why + ' · 改户型里删得掉=' + (effStairs().length === 0)
+        );
+        const plat = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform');
+        const as = (v, ev) => {
+          Object.defineProperty(navigator, 'platform', { configurable: true, value: v });
+          return isRightClick(ev);
+        };
+        const L = { button: 0, ctrlKey: true, metaKey: false };
+        const r = [
+          as('MacIntel', L),
+          as('Win32', L),
+          as('MacIntel', { button: 0, ctrlKey: false }),
+          as('Win32', { button: 2 }),
+        ];
+        /* 平面图空白处 Ctrl + 点一下 → 菜单；拖开了不弹 */
+        setWallEdit(false);
+        await tick();
+        Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });
+        const box = svg.getBoundingClientRect(),
+          at = [box.left + box.width / 2, box.top + box.height / 2];
+        const fire = (el, type, x, y) =>
+          el.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              button: 0,
+              buttons: 1,
+              ctrlKey: true,
+              pointerId: 7,
+              clientX: x,
+              clientY: y,
+            })
+          );
+        const shown = () => getComputedStyle(Q('#ctxMenu')).display !== 'none';
+        const tapAt = async (dx) => {
+          const tg = document.elementFromPoint(at[0], at[1]);
+          fire(tg, 'pointerdown', at[0], at[1]);
+          if (dx) fire(tg, 'pointermove', at[0] + dx, at[1]);
+          fire(tg, 'pointerup', at[0] + dx, at[1]);
+          await tick();
+          return shown();
+        };
+        r.push(await tapAt(40), await tapAt(0));
+        ctxClose();
+        delete navigator.platform;
+        T('ux-mac-ctrl-click-is-right', !!plat && r.join() === 'true,false,false,true,false,true', r.join());
+      } catch (e) {
+        T('s32-tail', false, 'EXC ' + e.message + ' ' + (e.stack || '').split('\n')[1]);
+      }
+      setWallEdit(false);
+      if (back91 !== PLAN_ID) switchPlan(back91);
+      await tick();
+    }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 
     /* ===== 收尾：页面不得有未捕获异常 ===== */

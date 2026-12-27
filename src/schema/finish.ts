@@ -280,6 +280,7 @@ export const ROOM_RULES: Rule[] = [
   POLY,
   { key: 'void', ok: (v) => typeof v === 'boolean', msg: '挑空必须是 true / false', fresh: true },
   RAIL,
+  { key: 'merged', ok: inList(['kept', 'gone']), msg: 'merged 必须是 kept / gone', fresh: true },
   { key: 'floor', ok: floorOk, msg: 'floor 必须是 {mat, angle?, lay?}', fix: fixFloor },
   { key: 'wallColor', ok: hexOk, msg: '墙色必须是 #rgb / #rrggbb' },
   { key: 'wallPaper', ok: paperOk, msg: '墙纸必须是 "paper:图案:色组"', fresh: true },
@@ -1183,6 +1184,7 @@ export function finishSchemaProps(): Record<string, Record<string, unknown>> {
     room: {
       void: { type: 'boolean' },
       rail: { enum: RAILS.slice() },
+      merged: { enum: ['kept', 'gone'] },
       floor: {
         type: 'object',
         required: ['mat'],

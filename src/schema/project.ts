@@ -169,6 +169,8 @@ export interface Room {
   ceil?: string;
   /** 挑空：这块没有楼板、下一层对应位置没有天花（只在二层及以上生效）；rail = 临空边的栏杆款式（缺省竖条） */
   void?: boolean;
+  /** 拆墙合并过的户型自带房间：gone = 并进了隔壁（没有范围时不画名字），kept = 留下的那间（写实际面积，不写原来的名义宽深）；缺省 = 没合并过 */
+  merged?: 'kept' | 'gone';
   rail?: 'bars' | 'glass' | 'none';
   /** S27b：墙裙（护墙板），与墙砖二选一 */
   wains?: Wainscot;
