@@ -3143,7 +3143,9 @@ async function run3DTest() {
       const tisEdge = [false, true].map((f) => [-60, 60].map((x) => +tisHit(f, x)).join(''));
       T('s31-tisdale-flip', tisEdge.join() === '01,10', tisEdge.join(' / '));
       /* S31 第 2 批：同一套口径（包围盒差 ≤ 1 cm、专属模型、价格 / noPrice、品牌），外加「不许悄悄退回通用造型」的三角形上限 */
-      const S31B = CATALOG.filter((c) => /^(hamilton|loungedeep|harmony)$/.test(c.model));
+      const S31B = CATALOG.filter((c) =>
+        /^(hamilton|loungedeep|harmony|wemcdresser|wemcmedia|vernon|cozyswivel)$/.test(c.model)
+      );
       const s31b = [];
       for (const sp of S31B) {
         const r = fitOf(sp),
@@ -3161,7 +3163,7 @@ async function run3DTest() {
       }
       T(
         's31-batch2-fit',
-        new Set(S31B.map((c) => c.model)).size === 3 && !s31b.length,
+        new Set(S31B.map((c) => c.model)).size === 7 && !s31b.length,
         S31B.length + ' 条 · ' + (s31b.join(' | ') || '都合格')
       );
       /* Hamilton：贵妃在 +x 那头，左右翻转换边；拐角空着的地方摆茶几不算撞 */
