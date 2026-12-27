@@ -599,7 +599,48 @@ async function runPT() {
       setLights(false);
       const dark = await stat();
       setLights(true);
+      /* S31-2：罩子四面封死的落地灯（UPPVIND 方布罩）—— 灯在罩里，阴影光线要到灯罩外面为止，不然整间屋收不到光 */
+      const aim = new THREE.Vector3(0, 0, 0);
+      three.cam.getWorldDirection(aim);
+      const boxLamp = (id, f, s) => ({
+        uid: uidSeq++,
+        ref: id,
+        x: three.cam.position.x + aim.x * f - aim.z * s,
+        y: three.cam.position.z + aim.z * f + aim.x * s,
+        rot: 0,
+      });
+      state.items = [boxLamp('uppvind-0', 6, 0)];
+      refresh();
+      await wait(600);
+      applyLightMode();
+      const lampOne = await stat();
+      state.items = [
+        boxLamp('uppvind-0', 6, 0),
+        boxLamp('lauters-0', 6, 3),
+        boxLamp('arstid-0', 6, -3),
+        boxLamp('nyfors-0', 3, 3),
+      ];
+      refresh();
+      await wait(600);
+      applyLightMode();
+      const lampFour = await stat();
+      state.items = [];
+      refresh();
       sky(wasNight);
+      T(
+        's31b-pt-closed-shade-lights-room',
+        !!lampOne && lampOne.mid > 120 && lampOne.mid < 235,
+        lampOne
+          ? '一盏封口布罩灯：中位亮度 ' + lampOne.mid + ' · 过曝 ' + (lampOne.blown * 100).toFixed(1) + '%'
+          : '没出图'
+      );
+      T(
+        's31b-pt-four-lamps-not-blown',
+        !!lampFour && lampFour.mid > 60 && lampFour.mid < 240 && lampFour.blown < 0.3,
+        lampFour
+          ? '四盏一起：中位亮度 ' + lampFour.mid + ' · 过曝 ' + (lampFour.blown * 100).toFixed(1) + '%'
+          : '没出图'
+      );
       T(
         'pt-day-without-lamps-readable',
         !!day && day.mid > 100 && day.mid < 225 && day.blown < 0.12 && day.d.ports > 0,

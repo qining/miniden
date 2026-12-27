@@ -3936,6 +3936,112 @@ async function run3DTest() {
               eOff
           );
         }
+        /* S31-2：落地灯 / 台灯按目录流明出光（以前 26 盏写死 0.25–0.5 cd ≈ 5 lm）。逐盏建模，把光源加起来换回流明，和目录对 */
+        {
+          const cam0 = three.cam.position.clone();
+          three.cam.position.copy(eye);
+          const lamps = CATALOG.filter((c) => c.cat === '落地灯' || c.cat === '台灯');
+          const put = (ids) => {
+            state.items = ids.map((id, i) => ({
+              uid: 9200 + i,
+              ref: id,
+              x: ctr[0] + [2.5, -2.5, 2.5, -2.5][i % 4],
+              y: ctr[1] + [2, 2, -2, -2][i % 4],
+              rot: 0,
+            }));
+            sync3D();
+            applyLightMode();
+          };
+          const flux = (uid) => {
+            let s = 0;
+            three.furnMap.get(uid).g.traverse((o) => {
+              if (o.isPointLight) s += o.userData.baseI * 4 * Math.PI;
+            });
+            return s;
+          };
+          const bad = [];
+          for (let i = 0; i < lamps.length; i += 4) {
+            const part = lamps.slice(i, i + 4);
+            put(part.map((c) => c.id));
+            part.forEach((c, k) => {
+              const f = flux(9200 + k);
+              if (!(c.lum > 0) || Math.abs(f / c.lum - 1) > 0.02)
+                bad.push(c.id + ' 目录 ' + c.lum + ' 实际 ' + Math.round(f));
+            });
+          }
+          T(
+            's31b-lamps-emit-catalog-lumens',
+            lamps.length > 20 && !bad.length,
+            lamps.length + ' 盏落地灯 / 台灯 · 对不上的 ' + (bad.slice(0, 4).join(' ‖ ') || '无')
+          );
+          /* 夜里：一盏照常，四盏加起来要收；灯罩跟着亮；关灯全灭；白天和以前一样几乎不出光；调亮度跟着变 */
+          const shade = () => {
+            let m = 0;
+            three.furnMap.get(9200).g.traverse((o) => {
+              if (o.isMesh && o.material.userData.emisNight) m = Math.max(m, o.material.emissiveIntensity);
+            });
+            return m;
+          };
+          const lampI = () => {
+            let m = 0;
+            three.furnMap.get(9200).g.traverse((o) => {
+              if (o.isPointLight) m = Math.max(m, o.intensity);
+            });
+            return m;
+          };
+          put(['lauters-0']);
+          const x1 = three.renderer.toneMappingExposure,
+            shN = shade(),
+            iN = lampI(),
+            pN = three.pool.pts.filter((l) => l.intensity > 0).length;
+          const L = ptLights().find((l) => Math.abs(l[7] - iN) < 0.01);
+          three.lightsOn = false;
+          applyLightMode();
+          const shOff = shade(),
+            iOff = lampI();
+          three.lightsOn = true;
+          three.night = false;
+          applyLightMode();
+          const shD = shade(),
+            iD = lampI();
+          three.night = true;
+          put(['lauters-0', 'arstid-0', 'vidja', 'nyfors-0']);
+          const x4 = three.renderer.toneMappingExposure;
+          put(['cl-flush-l', 'dl-6', 'ring-2t', 'cl-flush']);
+          const xc = three.renderer.toneMappingExposure;
+          state.items = [];
+          sync3D();
+          three.cam.position.copy(cam0);
+          T(
+            's31b-night-lamps-sum-stops-down',
+            x1 === 1.25 && x4 < x1 * 0.75 && x4 > 0.25 && xc === 1.25,
+            '一盏 ' + x1.toFixed(3) + ' · 四盏一起 ' + x4.toFixed(3) + ' · 只有固定灯具 ' + xc
+          );
+          T(
+            's31b-lamp-shade-and-switch',
+            shN > shD &&
+              shOff === 0 &&
+              iOff === 0 &&
+              iD < 1 &&
+              iN > 100 &&
+              pN === 1 &&
+              !!L &&
+              L[15] > 0.4 &&
+              L[14] < L[15],
+            '灯罩夜 ' +
+              shN +
+              ' / 白天 ' +
+              shD +
+              ' / 关 ' +
+              shOff +
+              ' · 光强夜 ' +
+              iN.toFixed(0) +
+              ' / 白天 ' +
+              iD.toFixed(2) +
+              ' · 光追里灯罩半径 ' +
+              (L ? L[15].toFixed(2) : '没有')
+          );
+        }
         three.night = false;
         three.lightsOn = false;
         applyLightMode();
