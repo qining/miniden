@@ -29894,7 +29894,7 @@ async function runPBTest() {
         }
 
         try {
-          /* 77.17 S28-10：导入户型的照片底图跟随「显示底图」开关（底图 ▾ → 显示底图）：2D 与出图页同一个判据 */
+          /* 77.17 S28-10：导入户型的照片底图：2D 跟「显示底图」开关；出图页缺省不带，只跟打印预览里的「带底图」（s30 新手走查：描完图打印，底图还在纸上） */
           const n0 = PLAN_REG.plans.length;
           const r1 = createBlankPlan();
           await tick();
@@ -29916,8 +29916,12 @@ async function runPBTest() {
           const live2 = svg.querySelectorAll('image').length;
           const s2 = sheetSvgFor(curLevelId());
           sheetRestore(selected, selGroup);
-          const img2 = s2.svg.querySelectorAll('image').length;
           const off2 = !btn.classList.contains('on');
+          setSheetBase(true);
+          const img2 = sheetSvgFor(curLevelId()).svg.querySelectorAll('image').length;
+          setSheetBase(false);
+          sheetRestore(selected, selGroup);
+          const img0 = s2.svg.querySelectorAll('image').length;
           btn.click();
           await tick();
           const live3 = svg.querySelectorAll('image').length;
@@ -29932,10 +29936,11 @@ async function runPBTest() {
             'pb-s28-10-baseimg-follows-toggle',
             made &&
               live1 === 1 &&
-              img1 === 1 &&
+              img1 === 0 &&
               en1 &&
               live2 === 0 &&
-              img2 === 0 &&
+              img0 === 0 &&
+              img2 === 1 &&
               off2 &&
               live3 === 1 &&
               PLAN_REG.plans.length === n0 &&
@@ -30246,6 +30251,7 @@ async function runPBTest() {
           if (!showBaseImg) setBaseImgShown(true);
           build2D();
           underlayMenuUI();
+          setSheetBase(true);
           await tick();
           const s1 = sheetSvgFor(curLevelId());
           sheetRestore(selected, selGroup);
@@ -30253,14 +30259,12 @@ async function runPBTest() {
           const fbFill = fb1 ? fb1.getAttribute('fill') : null;
           const img1 = s1.svg.querySelectorAll('image').length;
           const p1 = await sheetPix78(s1, [sheetPt78(s1, X + 7, Y + 5), sheetPt78(s1, X + 2, Y + 2)]);
-          setBaseImgShown(false);
+          setSheetBase(false);
           await tick();
           const s2 = sheetSvgFor(curLevelId());
           sheetRestore(selected, selGroup);
           const img2 = s2.svg.querySelectorAll('image').length;
           const p2 = await sheetPix78(s2, [sheetPt78(s2, X + 7, Y + 5)]);
-          setBaseImgShown(true);
-          await tick();
           await dropPlan78();
           const red = (p) => !!p && p[0] > 170 && p[1] < 110 && p[2] < 110;
           const white = (p) => !!p && p[0] >= 250 && p[1] >= 250 && p[2] >= 250;
@@ -31642,8 +31646,10 @@ async function runPBTest() {
           if (!showBaseImg) setBaseImgShown(true);
           build2D();
           await tick();
+          setSheetBase(true);
           s = sheetSvgFor(curLevelId());
           sheetRestore(selected, selGroup);
+          setSheetBase(false);
           const photo = {
             title: title(s),
             fb: s.svg.querySelectorAll('.floorBase').length,
@@ -37833,6 +37839,127 @@ async function runPBTest() {
       }
       back();
       /* s30p-more */
+    }
+    /* ===== s30 新手走查剩下的几项 ===== */
+    {
+      const lay0 = PLAN_ID,
+        unit0 = state.unit;
+      const px1 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+      /* 空白户型：26 × 19.5 ft 一圈 6 in 墙 + 左上角一间 8 × 8 的卫生间，两间房都识别出来 */
+      const mk = async () => {
+        if (wallEdit.on) setWallEdit(false);
+        createBlankPlan();
+        await tick();
+        const w = [
+          [0, 0, 26, 0],
+          [26, 0, 26, 19.5],
+          [26, 19.5, 0, 19.5],
+          [0, 19.5, 0, 0],
+          [8, 0, 8, 8],
+          [8, 8, 0, 8],
+        ];
+        for (const q of w) pushUserWall(q[0], q[1], q[2], q[3], 'w', 6);
+        geoChanged();
+        setWallEdit(true, 'deco');
+        pickRoomAt(4, 4);
+        pickRoomAt(18, 12);
+        DOC.rooms.forEach((r, i) => (r.label = '房间 ' + (i + 1)));
+        setWallEdit(false);
+        await tick();
+      };
+      const drop = async () => {
+        if (wallEdit.on) setWallEdit(false);
+        deleteCurrentPlan();
+        await tick();
+        deleteCurrentPlan();
+        await tick();
+        if (PLAN_ID !== lay0) switchPlan(lay0, true);
+        await tick();
+      };
+      const sec = async (name, fn) => {
+        try {
+          await mk();
+          await fn();
+        } catch (e) {
+          T(name, false, 'EXC ' + e.message + ' ' + (e.stack || '').split('\n')[1]);
+        }
+        state.unit = unit0;
+        try {
+          await drop();
+        } catch (_e) {
+          /* 收尾失败不影响结果 */
+        }
+      };
+      await sec('s30n-sheet-area-adds-up', async () => {
+        const out = [];
+        let ok = true;
+        for (const u of ['cm', 'ft']) {
+          state.unit = u;
+          const sv = sheetSvgFor(curLevelId()).svg;
+          sheetRestore(selected, selGroup);
+          const rooms = [...sv.querySelectorAll('text.roomlabel tspan.dim')].map(
+            (t) => +(t.textContent.match(/([\d.]+) (?:m²|sq ft)$/) || [])[1]
+          );
+          const ti = sv.querySelector('text.ts').textContent;
+          const net = +(ti.match(/净面积 ([\d.]+)/) || [])[1],
+            gross = +(ti.match(/外轮廓面积 ([\d.]+) \S+(?: ft)?（含墙）/) || [])[1];
+          const sum = rooms.reduce((a, b) => a + b, 0);
+          ok = ok && rooms.length === 2 && Math.abs(sum - net) < 0.001 && gross > net;
+          out.push(rooms.join(' + ') + ' = ' + net + ' · 外轮廓 ' + gross);
+        }
+        T('s30n-sheet-area-adds-up', ok, out.join(' ｜ '));
+      });
+      await sec('s30n-sheet-traced-outline', async () => {
+        /* 照着导入的图描的户型：标题写墙围出来的真实外轮廓（26.5 × 20 ft 减不掉也不外扩），不是包围盒外扩 0.8 ft */
+        state.unit = 'ft';
+        const origin = PLANS.planById(PLAN_REG, PLAN_ID),
+          o0 = origin.origin;
+        origin.origin = 'import';
+        const read = () => {
+          const sv = sheetSvgFor(curLevelId()).svg;
+          sheetRestore(selected, selGroup);
+          return sv.querySelector('text.ts').textContent;
+        };
+        const a = read(),
+          pad = GEO_PTS.polyArea(floorPts());
+        const h = effWalls()[0].wd / S,
+          want = (26 + h) * (19.5 + h);
+        DOC.walls.splice(3, 1);
+        geoChanged();
+        const b = read();
+        origin.origin = o0;
+        const got = +(a.match(/外轮廓面积 ([\d.]+)/) || [])[1];
+        T(
+          's30n-sheet-traced-outline',
+          Math.abs(got - want) < 8 && pad > want + 30 && /外框面积 .*没围合/.test(b),
+          `外轮廓 ${got}（独立量 ${want.toFixed(0)}；以前写的包围盒外扩 ${pad.toFixed(0)}）· 拆一面墙后「${b}」`
+        );
+      });
+      await sec('s30n-print-base-default-off', async () => {
+        DOC.baseImage = { data: px1, w: 1, h: 1, mPerPx: 8, ox: 0, oy: 0, rot: 0 };
+        geoChanged();
+        const n = () => document.querySelectorAll('#printPages .ppage.plan image').length;
+        printOpen();
+        const shown = getComputedStyle(Q('#pvBaseOpt')).display !== 'none',
+          a = n(),
+          live = pbSvg.querySelectorAll('image').length;
+        Q('#pvBase').click();
+        const b = n();
+        Q('#pvBase').click();
+        const c = n();
+        printClose();
+        delete DOC.baseImage;
+        printOpen();
+        const gone = getComputedStyle(Q('#pvBaseOpt')).display === 'none';
+        printClose();
+        T(
+          's30n-print-base-default-off',
+          shown && live === 1 && a === 0 && b === 1 && c === 0 && gone,
+          '屏幕上 ' + live + ' · 预览缺省 ' + a + ' → 勾上 ' + b + ' → 去掉 ' + c + ' · 没有底图时不出这个选项 ' + gone
+        );
+      });
+      /* s30n-more */
     }
     I('pb-virtual-time', Math.round(performance.now()) + 'ms（run-bench 预算 700000）');
 

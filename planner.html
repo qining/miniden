@@ -959,7 +959,7 @@
 <!-- F3：改户型「底图 ▾」的下拉 -->
 <div id="underlayMenu" class="menu" style="display:none" role="menu">
   <button title="把原户型图垫在平面图下面，方便对照 / 描墙" class="mi chk" id="btnUnderlay">叠原户型图对照</button>
-  <button title="导入的照片 / 扫描件底图：显示或隐藏（导出的平面图 PNG 和打印页跟着它）" class="mi chk" id="btnBaseImg">显示底图</button>
+  <button title="导入的照片 / 扫描件底图：显示或隐藏（只管屏幕；打印 / 导出 PNG 缺省不带底图，要带就在打印预览里勾「带底图」）" class="mi chk" id="btnBaseImg">显示底图</button>
   <button class="mi chk" id="btnRefPhoto">右上角小窗看原图</button>
   <div class="setRow" id="baseImgOpRow" title="底图画得多实：往左更透、往右更实（只对带底图的导入户型；随户型保存）"><label for="baseImgOp">底图透明度</label><input type="range" id="baseImgOp" min="10" max="100" step="5" value="62" style="flex:1; min-width:110px"><span class="setNote" id="baseImgOpV" style="min-width:34px; text-align:right">62%</span></div>
   <button title="移动底图：按住拖动，方向键 1cm（Shift 10cm），Esc 结束（只对带底图的导入户型）" class="mi" id="btnImgMove">移动底图…</button>
@@ -1203,6 +1203,7 @@
 <div id="printModal" style="display:none"><div id="printDlg">
   <div class="pvHead"><h3>打印 / 存成 PDF</h3>
     <label class="pvOpt pvDims" title="平面图上标出外墙总尺寸和每个房间的净宽、净深（墙皮到墙皮），按设置里的长度单位；「导出 PNG」和「导出平面图图片」也跟着。标不下的小房间不标"><input type="checkbox" id="pvDims"> 尺寸标注</label>
+    <label class="pvOpt" id="pvBaseOpt" style="display:none" title="把描图用的底图一起印在平面图下面（缺省不带）；「导出 PNG」和「导出平面图图片」也跟着"><input type="checkbox" id="pvBase"> 带底图</label>
     <label class="pvOpt" title="采购清单 + 地面 / 装修用量，排在平面图之后"><input type="checkbox" id="pvList" checked> 附清单页</label>
     <label class="pvOpt" id="pvOpt3d" style="display:none" title="当前的 3D 画面（全高、不带选中描边）"><input type="checkbox" id="pv3d"> 附当前 3D 画面</label>
     <span class="pvNote" id="pvNote"></span>
@@ -5899,14 +5900,16 @@ function floorPts(){
 }
 /* S28f-2 复核第 1 轮 ADV-08：出图页上的房间面积与清单「地面用量」（floorUsage）同一口径 —— 有范围的房间用它的轮廓；没范围的按标签位置认出的那块算
    （导入 / 旧档里没识别过范围的房间也有面积）；认不出（没有墙 / 泄漏 / 那块归别的房间）再退回宽 × 深。只在 _sheetMode 下调（每层建一次出图页），屏幕上照旧 */
+var _sheetAreas=null;   // 正在建的出图页上标出来的房间面积（sheetNetArea 汇总）
+function sheetNote(p, a, poly){ if(_sheetAreas) _sheetAreas.push({p, a, poly}); }
 function sheetRoomArea(p, naive, room){
   try{
     /* 复核第 3 轮 R3-01：传了 room 就只认它自己的轮廓 —— 以前它没有轮廓时拿「标签点落在谁的轮廓里」的那间房算（示例户型识别过客厅的范围以后，厨房名下写着客厅的 54.4 m²；
        DXF 里同一块的两个名字各写整块 74.9），没有轮廓的交给下面的区域分支，由 roomForRegion 判归属（与 floorUsage 同一口径：那块归别人就不算、标签空着）。没传 room 的旧调用口径不变 */
     const r = room ? (room.poly && room.poly.length>=3 ? room : null) : roomInnermost(p);
-    if(r) return roomArea(r);
+    if(r){ sheetNote(p, roomArea(r), r.poly); return roomArea(r); }
     const res=roomRegionAt(p[0], p[1]);
-    if(res.region && !res.leaked && (room ? roomForRegion(res.region)===room : naive!=null)) return roomArea({poly:res.region.poly});   /* 复核第 2 轮 r2-03：传了 room 就要那块真归它（内置户型的 LABELS 以前不传 → 任何区域都收） */
+    if(res.region && !res.leaked && (room ? roomForRegion(res.region)===room : naive!=null)){ const a=roomArea({poly:res.region.poly}); sheetNote(p, a, res.region.poly); return a; }   /* 复核第 2 轮 r2-03：传了 room 就要那块真归它（内置户型的 LABELS 以前不传 → 任何区域都收） */
   }catch(e){ /* 认不出 */ }
   return null;
 }
@@ -5919,7 +5922,7 @@ function sheetDimText(p, wd, dp, room){
   const naive = wd && dp ? wd*dp : null;
   const a = sheetRoomArea(p, naive, room);
   const base = naive ? fmtLen2(wd, dp) : '';
-  if(a==null || !(a>0)) return naive ? base+' · '+fmtArea(naive) : '';
+  if(a==null || !(a>0)){ if(naive) sheetNote(p, naive, null); return naive ? base+' · '+fmtArea(naive) : ''; }
   return base ? base+' · '+(regionFarFromNominal(a, naive) ? '整块 ' : '')+fmtArea(a) : fmtArea(a);
 }
 /* 导入后把 2D 视野对准新户型（保持画布纵横比） */
@@ -7179,7 +7182,7 @@ function build2D(){
       transform:`scale(${S/(currentDoc().sc||PLAN.sc)} ${S/(currentDoc().sc||PLAN.sc)})`},root);
   }
   // S7：用户底图（导入户型 + baseImage）；CALIB 从不画（md5 基线不变）
-  if(!CALIB && docImported() && DOC.baseImage && showBaseImg){   // S28f-2：「显示底图」开关（导出 / 打印同一个判据）
+  if(!CALIB && docImported() && DOC.baseImage && (_sheetMode ? sheetBaseOn() : showBaseImg)){   // 屏幕上看「显示底图」；出图页看打印预览里的「带底图」（缺省不带）
     const r=baseImgRect();
     gBaseImg=el('image',{href:DOC.baseImage.data, x:r.x, y:r.y, width:r.w, height:r.h,
       opacity:baseImgOpacity(), transform:(DOC.baseImage.rot||0)?`rotate(${DOC.baseImage.rot} ${r.cx} ${r.cy})`:undefined},root);   // S28g：透明度滑块（DOC.baseImage.opacity，缺省 0.62）
@@ -7188,7 +7191,7 @@ function build2D(){
   const underImg = gBaseImg!=null || ((CALIB || showUnderlay) && !!cal.img);   // S28-21：真的有一张图垫在下面（S28-22：没有原户型图时 showUnderlay 不算）
   if(IMGONLY){ gFurn = el('g',{id:'furn'},root); gDoorBlk = null; gSel = el('g',{id:'ctxDims'},root); gMeas = el('g',{id:'meas'},root); return; }
   // 地板底（导入户型 = 文档几何包围盒，floorPts() 已处理；有底图时半透明透出底图）
-  const flPts = floorPts().map(p=>ptx(p).join(',')).join(' ');
+  const flPts = (_sheetMode ? sheetFloor().pts : floorPts()).map(p=>ptx(p).join(',')).join(' ');
   el('polygon',{points:flPts, class:'floorBase', fill:CALIB?'rgba(40,120,255,0.15)':(showBase?'rgba(29,32,37,0.4)':'#221d1a'), stroke:CALIB?'#ff3355':'none','stroke-width':CALIB?2:0},root);   /* class 只给出图页认（S28f-2），不改画面 */
   // 阳台（内置户型专属；导入文档无阳台常量）
   if(PATIO())
@@ -7328,6 +7331,7 @@ function build2D(){
       if(!CALIB && floorLightAt(r.pos[0], r.pos[1])) t.classList.add('onLight');
       const t1=el('tspan',{x:lx,dy:0},t); t1.textContent=r.label;
       // S16：识别过轮廓的房间显示面积（地板用量的依据）；否则沿用导入时读到的「宽 × 深」
+      if(_sheetMode && r.poly) sheetNote(r.pos, roomArea(r), r.poly);
       const sub = r.poly ? fmtArea(roomArea(r)) : _sheetMode ? sheetDimText(r.pos, r.wd, r.dp, r) : (r.wd && r.dp ? fmtLen2(r.wd, r.dp) : '');   /* 复核第 1 轮 ADV-08：出图页上只有宽 × 深的房间也给面积；复核第 2 轮 r2-03：只有名字的也给 */
       if(sub){ const t2=el('tspan',{x:lx,dy:CALIB?14:'1.27em',class:'dim'},t); t2.textContent=sub; }
     }
@@ -8751,7 +8755,7 @@ function underlayMenuUI(){
   const im=$('#btnImgMove'); if(im){ const can = !!(DOC && DOC.baseImage); im.disabled = !can; im.title = can ? '移动底图：按住拖动，方向键 1cm（Shift 10cm），Esc 结束' : '这份户型没有可移动的底图（只对带底图的导入户型）'; }
   /* S28f-2 · S28-10：「显示底图」—— 只对带底图的这一层；导出的平面图 / 打印页跟着它 */
   const bi=$('#btnBaseImg'); if(bi){ const can = !!(DOC && DOC.baseImage); bi.disabled = !can; bi.classList.toggle('on', can && showBaseImg);
-    bi.title = can ? '导入的照片 / 扫描件底图：显示或隐藏（导出的平面图 PNG 和打印页跟着它）' : '这一层没有导入的底图（只对带底图的导入户型）'; }
+    bi.title = can ? '导入的照片 / 扫描件底图：显示或隐藏（只管屏幕；打印 / 导出 PNG 缺省不带底图，要带就在打印预览里勾「带底图」）' : '这一层没有导入的底图（只对带底图的导入户型）'; }
 }
 // ? 帮助
 $('#miFirstRun').addEventListener('click', ()=>{ const f=$('#firstRun'); if(f){ f.style.display='block'; } });
@@ -34740,7 +34744,7 @@ function setBaseImgShown(v){
 }
 $('#btnBaseImg').onclick=()=>{ $('#btnBaseImg').blur();
   if(!DOC.baseImage){ toast('这一层没有导入的底图'); return; }
-  setBaseImgShown(!showBaseImg); toast(showBaseImg ? '底图已显示（导出的平面图和打印页也带它）' : '底图已隐藏（导出的平面图和打印页也不带它）', 3500); };
+  setBaseImgShown(!showBaseImg); toast(showBaseImg ? '底图已显示（只在屏幕上；打印和导出 PNG 缺省不带）' : '底图已隐藏', 3500); };
 $('#unHideOnce').onclick=()=>{ $('#unHideOnce').blur(); setUnderlay(false); underlayNoteUI(false); };
 $('#btnUnderlayAuto').onclick=()=>{ $('#btnUnderlayAuto').blur(); let on=true; try{ on = STORE.get('md_underlayAuto')==='0'; STORE.set('md_underlayAuto', on ? '1' : '0'); }catch(e){} underlayMenuUI(); if(!on) underlayNoteUI(false); toast(on ? '进「改户型」时会自动叠上原户型图' : '进「改户型」时不再自动叠原户型图', 3000); };
 $('#unHide').onclick=()=>{ $('#unHide').blur(); setUnderlay(false); underlayNoteUI(false);
@@ -35142,6 +35146,7 @@ $('#imgOk').onclick=()=>{
   _imgPending=null; $('#imgModal').style.display='none';
   if($('#imgDest').value==='level' && docImported()){ imgToLevel(p, mpp, rot, calibDone, wantTrace); return; }
   const doc=SCHEMA.Project.blankDoc(p.name);
+  doc.floorAuto=true;   // 照着图描的墙 = 自己画的：地板跟着墙走（以前是包围盒外扩 0.8 ft，墙外露一圈地板）。只影响新导入的
   doc.baseImage={ data:p.data, w:p.w, h:p.h, mPerPx:mpp, ox:0, oy:0, rot };
   const info={ unit:'m', unitMethod:'measured',
     extent:{ w:+(p.w*mpp).toFixed(2), h:+(p.h*mpp).toFixed(2) },
@@ -35871,6 +35876,16 @@ let _printSheets=[];
 var _sheetSeq=0;   /* 复核第 2 轮 QA r2-04：每张出图页里保留的图案 id 带自己的页前缀（var：载入期不进暂时性死区） */
 /* 复核第 2 轮 ADV-02：这一层有没有「房子」—— 没有墙、没有地板轮廓（刚新建的空白户型 / 只导入了照片还没描墙）时 floorPts() 退回的是 20 × 14 ft 的占位画布或整张照片的包围盒，
    以前标题块就把它当面积写出来（「面积 26 m²」/ 整张照片 108 m²）、纸上还画一个白底灰边的空框 */
+/* 出图页的地板范围。导入的图纸 / 照片没有自带轮廓时，floorPts() 是墙的包围盒再外扩 0.8 ft（给 3D 楼板留的边）——
+   以前标题的「面积」就是拿它算的：26' × 19'6" 的房子写成 617 sq ft。出图页改用墙围出来的真实外轮廓；算不出来（墙没围合）才退回包围盒（不外扩）并写明 */
+function sheetFloor(){
+  const own=!docImported() || (Array.isArray(DOC.floorOutline) && DOC.floorOutline.length>=3) || planIsBlank() || DOC.floorAuto===true, pts=floorPts();
+  if(own || !effWalls().length) return {pts, exact:true};
+  const fp=footprintPts(); if(fp && GEO_PTS.polyArea(fp)>=0.4*GEO_PTS.polyArea(pts)) return {pts:fp, exact:true};
+  let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9; for(const s of effWalls()){ const L=Math.hypot(s.x2-s.x1, s.y2-s.y1)||1, h=((s.wd!=null ? s.wd : 6.5)/S)/2, nx=Math.abs(s.y2-s.y1)/L*h, ny=Math.abs(s.x2-s.x1)/L*h;
+    x0=Math.min(x0, s.x1-nx, s.x2-nx); x1=Math.max(x1, s.x1+nx, s.x2+nx); y0=Math.min(y0, s.y1-ny, s.y2-ny); y1=Math.max(y1, s.y1+ny, s.y2+ny); }
+  return {pts:[[x0,y0],[x1,y0],[x1,y1],[x0,y1]], exact:false};
+}
 function sheetHasFloor(){
   if(!docImported()) return true;
   if(Array.isArray(DOC.floorOutline) && DOC.floorOutline.length>=3) return true;
@@ -35904,7 +35919,7 @@ function sheetClean(root, hasFloor, k){
   for(const sel of ['#ctxDims','#wedit','#meas','#trace','#doorBlk','#ptBlk','#bgGrid','#scaleBar','.lowerRef','.selBox','.selGroupBox','.selGroupLbl','.rotHandle','.selDims','.levelFloor','text.fitHide','g[clip-path="url(#floorClip)"]','clipPath'])
     root.querySelectorAll(sel).forEach(e=>e.remove());
   if(hasFloor===false) root.querySelectorAll('.floorBase').forEach(e=>e.remove());   /* 复核第 2 轮 ADV-02：没有墙 / 轮廓时那块只是占位画布或照片包围盒，不是房子 */
-  const keepImg = (DOC.baseImage && showBaseImg) ? DOC.baseImage.data : null;
+  const keepImg = (DOC.baseImage && sheetBaseOn()) ? DOC.baseImage.data : null;   /* 描图用的底图缺省不进出图页（以前跟着屏幕上的「显示底图」走：描完图打印，照片和它自己写的尺寸一起印出来） */
   root.querySelectorAll('image').forEach(im=>{ if(!keepImg || im.getAttribute('href')!==keepImg) im.remove(); });
   /* 复核第 1 轮 R1-01 / QA-01：底图留着时地板底不能填成不透明白 —— 画面上它是 rgba(29,32,37,0.4) 半透明、这里以前一律 #ffffff，整张照片在房子范围内全被盖掉
      （DOM 里 <image> 在、纸上是白的）；只留灰色轮廓线，白底由 rect.sheetBg 提供。没有底图照旧白 */
@@ -36001,7 +36016,7 @@ function sheetTitle(out, o){
   const name=(currentDoc().name||'我的户型'), lay=layoutTag(' · '), lv=hasLevelsNow() ? ' · '+levelName(o.lvId) : '';
   const d=new Date(), ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
   E('text',{x:SHEET_M, y:y0+24, class:'tt', 'font-size':16, 'font-weight':600}, name+lay+lv);
-  E('text',{x:SHEET_M, y:y0+44, class:'ts', 'font-size':11}, '平面布置图 · '+(o.area!=null ? '面积 '+fmtArea(o.area) : '还没画墙')+' · '+ds+' · 比例约 1:'+sheetRatio(o.k)+' · MiniDen');
+  E('text',{x:SHEET_M, y:y0+44, class:'ts', 'font-size':11}, '平面布置图 · '+(o.area!=null ? (o.net ? '净面积 '+o.net+'（图上所标房间合计，不含墙）· ' : '')+(o.exact ? '外轮廓面积 '+fmtArea(o.area)+'（含墙）' : '外框面积 '+fmtArea(o.area)+'（墙没围合，按包围盒）') : '还没画墙')+' · '+ds+' · 比例约 1:'+sheetRatio(o.k)+' · MiniDen');
   /* 比例尺：1 m / 5 ft 按图纸比例画，黑白五格 */
   const st = state.unit==='cm' ? {ft:100/30.48, lbl:'1 m', n:5} : {ft:5, lbl:'5 ft', n:5};
   const len=st.ft*S*o.k, xs=SHEET_W-SHEET_M-len, yb=y0+30;
@@ -36017,6 +36032,19 @@ function sheetTitle(out, o){
 var SHEET_DIMS_KEY='md_sheetDims', SHEET_DIM_FS=9.5, SHEET_DIM_GAP=26;
 function sheetDimsOn(){ try{ return STORE.get(SHEET_DIMS_KEY)==='1'; }catch(e){ return false; } }
 function setSheetDims(on){ try{ STORE.set(SHEET_DIMS_KEY, on ? '1' : '0'); }catch(e){ /* 记不住就只管这一次 */ } }
+/* 出图页带不带描图用的底图：打印预览里的「带底图」，缺省不带；记在这台浏览器里，打印 / PDF / PNG 同一个开关 */
+var SHEET_BASE_KEY='md_sheetBase';
+function sheetBaseOn(){ try{ return STORE.get(SHEET_BASE_KEY)==='1'; }catch(e){ return false; } }
+function setSheetBase(on){ try{ STORE.set(SHEET_BASE_KEY, on ? '1' : '0'); }catch(e){ /* 记不住就只管这一次 */ } }
+/* 图上每个房间标的面积加起来 = 标题里的净面积（按显示的那一位小数加，纸上用计算器加也对得上）。
+   同一块只算一次；没有轮廓、只有名义宽 × 深的房间，落在已经算过的那块里就不再加 */
+function areaShown(ft2){ return state.unit==='cm' ? Math.round(ft2*0.092903*10)/10 : Math.round(ft2); }
+function sheetNetArea(){
+  let sum=0; const polys=[], loose=[];
+  for(const a of _sheetAreas||[]) if(a.poly){ const k=a.poly.map(q=>q[0].toFixed(2)+','+q[1].toFixed(2)).join(); if(!polys.some(q=>q.k===k)){ polys.push({k, poly:a.poly}); sum+=areaShown(a.a); } } else loose.push(a);
+  for(const a of loose) if(!polys.some(q=>ptInPoly(a.p, q.poly))) sum+=areaShown(a.a);
+  return sum>0 ? (state.unit==='cm' ? Math.round(sum*10)/10+' m²' : Math.round(sum)+' sq ft') : '';
+}
 /* 一页里已经有的字的框（纸面像素，按字号 × 字宽估：不实测，放大 / 缩小后导出要逐字节相同） */
 function sheetTextBoxes(inner, k, P){
   const out=[], num=(s, re)=>{ const m=(s||'').match(re); return m ? +m[1] : 0; };
@@ -36088,7 +36116,7 @@ function sheetSvgFor(lvId){
     /* 复核第 1 轮（78.9 抓到的）：「离地 xx」的位置按件名实测的字框算（drawFurniture），而字框跟着 --lblFurn 走 —— 以前建出图页时那几个变量还是屏幕上的值，
        放大 / 缩小之后导出的 PNG 不一样（挂画 / 电视这类离地件的「离地」字上下挪）。现在先按纸面比例把变量设好、整个 build2D 期间都按它算（_sheetK） */
     _sheetK=k; labelScaleUI(k);
-    _sheetMode=true; try{ build2D(); } finally{ _sheetMode=false; }
+    _sheetMode=true; _sheetAreas=[]; let net=''; try{ build2D(); net=sheetNetArea(); } finally{ _sheetMode=false; _sheetAreas=null; }
     labelScaleUI(k); _sheetK=0;
     const hasFloor=sheetHasFloor();
     const inner=export2DClone(); sheetClean(inner, hasFloor, k);
@@ -36102,8 +36130,8 @@ function sheetSvgFor(lvId){
     const bg=document.createElementNS(NS,'rect'); bg.setAttribute('x',0); bg.setAttribute('y',0); bg.setAttribute('width',SHEET_W); bg.setAttribute('height',SHEET_H); bg.setAttribute('fill','#ffffff'); bg.setAttribute('class','sheetBg'); out.appendChild(bg);
     out.appendChild(inner);
     if(dims && hasFloor) sheetDims(out, inner, k, (x,y)=>[dx+(x*S-vx)*k, dy+(y*S-vy)*k]);
-    const area = hasFloor ? GEO_PTS.polyArea(floorPts()) : null;   /* 复核第 2 轮 ADV-02：没有墙 / 轮廓 = 没有面积可写 */
-    sheetTitle(out, {lvId, k, area});
+    const fl = hasFloor ? sheetFloor() : null, area = fl ? GEO_PTS.polyArea(fl.pts) : null;   /* 复核第 2 轮 ADV-02：没有墙 / 轮廓 = 没有面积可写 */
+    sheetTitle(out, {lvId, k, area, net, exact:!fl || fl.exact});
     return {svg:out, k, bb, area, vb:{x:vx, y:vy, w:vw, h:vh, dx, dy, dw, dh}};
   });
 }
@@ -36138,6 +36166,8 @@ function printRender(){
   const host=$('#printPages'); if(!host) return;
   matEndPreview();   /* 复核第 2 轮 ADV-05：预览进行中 ⌘P → 平面图页画的是没确认的预览、清单页按已确认的算，同一份 PDF 两页对不上；先收掉预览 */
   $('#pvDims').checked=sheetDimsOn();   // 上次选的（这台浏览器）
+  $('#pvBase').checked=sheetBaseOn();
+  $('#pvBaseOpt').style.display = docImported() && (DOC.baseImage || (hasLevelsNow() && DOC.levels.some(l=>(LV.levelContentOf(DOC, l.id)||{}).baseImage))) ? '' : 'none';
   host.innerHTML=''; _printSheets=[];
   const keepSel=selected, keepGrp=selGroup;
   const lvs = hasLevelsNow() ? LV.sortedLevels(DOC) : [{id:curLevelId(), name:''}];
@@ -36191,6 +36221,7 @@ $('#btnPrint').onclick=()=>{ $('#btnPrint').blur(); printOpen(); };
 $('#pvClose').onclick=()=>printClose();
 $('#printModal').onclick=e=>{ if(e.target.id==='printModal') printClose(); };
 $('#pvList').onchange=()=>printRender();
+$('#pvBase').onchange=()=>{ setSheetBase($('#pvBase').checked); printRender(); };
 $('#pvDims').onchange=()=>{ setSheetDims($('#pvDims').checked); printRender(); };
 $('#pv3d').onchange=()=>printRender();
 $('#pvPrint').onclick=()=>{ $('#pvPrint').blur(); try{ window.print(); }catch(e){ toast('浏览器没能打开打印对话框：'+e.message+' —— 可以用「导出 PNG」', 6000); } };

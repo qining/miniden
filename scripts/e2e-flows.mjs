@@ -7134,7 +7134,7 @@ export const FLOWS = [
   {
     name: 'print-baseimg-follows-toggle',
     title:
-      'S28f-2 复核第 1 轮 R1-01 / QA-01：真选一张纯红的照片当底图导入（新建户型）→ 文件 ▾ 真点「打印 / 存成 PDF…」→ 纸上房子范围内取样是红的（底图透出来，不被白色地板底盖住）→ 真 Esc → 改户型 → 底图 ▾ 真点「显示底图」关掉 → 再开预览：同一处是白的 → 再开回来 → 真点「导出平面图图片」读真下载 PNG 的中心像素是红的 →（复核第 3 轮）底图 ▾ 真点「移动底图…」真按方向键、Esc、真刷新：底图位置还在',
+      'S28f-2 复核第 1 轮 R1-01 / QA-01：真选一张纯红的照片当底图导入（新建户型）→ 文件 ▾ 真点「打印 / 存成 PDF…」→ 缺省纸上没有底图（白）→ 真点「带底图」：取样是红的（不被白色地板底盖住）→ 真点去掉：白 → 再勾上 → 真 Esc → 真点「导出平面图图片」读真下载 PNG 的中心像素是红的 → 收回缺省 →（复核第 3 轮）底图 ▾ 真点「移动底图…」真按方向键、Esc、真刷新：底图位置还在',
     run: async (t) => {
       /* QA-05：出图页的「底图跟随开关」以前只有 DOM 计数断言（sheet 里 image 的个数），像素全白也绿。这里按 AGENTS §8.4 的第三层探针读屏幕 / 文件里的像素。 */
       const fs = await import('node:fs');
@@ -7178,62 +7178,33 @@ export const FLOWS = [
         10000,
         '打印预览打开'
       );
+      const def = await sampleSheet();
+      t.assert(
+        'print-baseimg-off-by-default',
+        def.imgs === 0 && !!def.mean && white(def.mean),
+        `缺省：出图页 image ${def.imgs} · 房子中心均色 ${JSON.stringify(def.mean)}（要白，屏幕上底图开着）`
+      );
+      await t.click('#pvBase');
       const shown = await sampleSheet();
       await t.shot('print-baseimg-shown');
       t.assert(
         'print-baseimg-visible',
         shown.imgs === 1 && !!shown.mean && red(shown.mean),
-        `开着：出图页 image ${shown.imgs} · .floorBase fill=${shown.fill} · 房子中心均色 ${JSON.stringify(shown.mean)}（要红）`
+        `勾「带底图」：出图页 image ${shown.imgs} · .floorBase fill=${shown.fill} · 房子中心均色 ${JSON.stringify(shown.mean)}（要红）`
       );
-      await t.key('Escape', 'Escape', 27);
-      await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='none'`, 5000, 'Esc 关闭预览');
-
-      await t.step('改户型 → 底图 ▾ → 真点「显示底图」关掉');
-      const inBuild = await t.eval(`wallEdit.on`);
-      if (!inBuild) {
-        await t.click('#btnWallEdit');
-        await t.waitFor(`wallEdit.on`, 6000, '进改户型');
-      }
-      await t.click('#btnUnderlayMenu');
-      await t.waitFor(
-        `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
-        5000,
-        '底图 ▾ 展开'
-      );
-      await t.click('#btnBaseImg');
-      await t.waitFor(
-        `!showBaseImg && document.querySelectorAll('#svg2d image').length===0`,
-        5000,
-        '底图关掉、2D 里没有 image'
-      );
-      await t.key('Escape', 'Escape', 27);
-      await ensureProTools(t);
-      await t.click('#btnPrint');
-      await t.waitFor(
-        `getComputedStyle(document.querySelector('#printModal')).display==='flex'`,
-        10000,
-        '打印预览再次打开'
-      );
+      await t.click('#pvBase');
       const hidden = await sampleSheet();
       await t.shot('print-baseimg-hidden');
       t.assert(
         'print-baseimg-hidden-white',
         hidden.imgs === 0 && !!hidden.mean && white(hidden.mean),
-        `关掉：出图页 image ${hidden.imgs} · 房子中心均色 ${JSON.stringify(hidden.mean)}（要白）`
+        `去掉：出图页 image ${hidden.imgs} · 房子中心均色 ${JSON.stringify(hidden.mean)}（要白）`
       );
+
+      await t.step('再勾上「带底图」→ 真 Esc → 文件 ▾ → 真点「导出平面图图片」：读真下载 PNG 的中心像素');
+      await t.click('#pvBase');
       await t.key('Escape', 'Escape', 27);
       await t.waitFor(`getComputedStyle(document.querySelector('#printModal')).display==='none'`, 5000, 'Esc 关闭预览');
-
-      await t.step('底图 ▾ → 真点「显示底图」开回来 → 文件 ▾ → 真点「导出平面图图片」：读真下载 PNG 的中心像素');
-      await t.click('#btnUnderlayMenu');
-      await t.waitFor(
-        `getComputedStyle(document.querySelector('#underlayMenu')).display!=='none'`,
-        5000,
-        '底图 ▾ 展开'
-      );
-      await t.click('#btnBaseImg');
-      await t.waitFor(`showBaseImg && document.querySelectorAll('#svg2d image').length===1`, 5000, '底图开回来');
-      await t.key('Escape', 'Escape', 27);
       if (fs.existsSync(t.downloads))
         for (const n of fs.readdirSync(t.downloads))
           if (n.endsWith('.png')) fs.rmSync(t.downloads + '/' + n, { force: true });
@@ -7264,6 +7235,12 @@ export const FLOWS = [
         !!pngPath && !!center && red(center) && white(corner),
         `下载「${pngPath ? pngPath.split('/').pop() : '（没下载）'}」· 中心像素 ${JSON.stringify(center)}（要红）· 角 ${JSON.stringify(corner)}（要白）`
       );
+
+      await t.eval(`setSheetBase(false)`);
+      if (!(await t.eval(`wallEdit.on`))) {
+        await t.click('#btnWallEdit');
+        await t.waitFor(`wallEdit.on`, 6000, '进改户型');
+      }
 
       await t.step(
         '底图 ▾ → 真点「移动底图…」→ 真按 → ×3、Shift+↓ → 真 Esc → 真刷新：底图位置还在（复核第 3 轮 R3ADV-01 / QA r3-02）'
