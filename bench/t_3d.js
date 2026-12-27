@@ -3015,14 +3015,41 @@ async function run3DTest() {
       const gen = sps.filter((s) => s && s.noPrice === true);
       T(
         's19b-generic-noprice',
-        gen.length === 13 && gen.every((s) => s.price == null && s.priceCA == null && !priceOf(s, 'usd')),
+        gen.length === 11 && gen.every((s) => s.price == null && s.priceCA == null && !priceOf(s, 'usd')),
         gen.length + ' 件通用件显式 noPrice（不计价，也不算「漏采价格」）'
       );
       T(
         's19b-ikea-priced',
         sps.filter((s) => s && !s.noPrice).every((s) => !!priceOf(s, 'usd')),
-        'IKEA 实物 5 件都带美国标价'
+        '有具体型号的 7 件（IKEA 5 + LG 洗衣机 / 烘干机）都带美国标价'
       );
+      {
+        /* s30 新手走查：目录里的链接要指向商品 / 厂商页，不许是评测、问答、用户评论 */
+        const bad = CATALOG.filter((c) =>
+          /\/(reviews?|questions?)\/|-review(s)?(\/|$|\?)|tomsguide|rtings/i.test(c.url || '')
+        );
+        T(
+          's30n-catalog-links-to-products',
+          !bad.length,
+          bad.length ? bad.map((c) => c.id + ' ' + c.url).join(' · ') : '0 条指向评测 / 问答'
+        );
+        const pick = (id) => {
+          addItem(id);
+          updateProps();
+          return [document.querySelector('#pPrice').textContent, document.querySelector('#pUrl').textContent];
+        };
+        const n0 = state.items.length,
+          tv = pick('tv-55'),
+          wa = pick('washer-27');
+        state.items.length = n0;
+        selOnly(null);
+        refresh();
+        T(
+          's30n-generic-says-reference',
+          /不计价/.test(tv[0]) && /参考/.test(tv[1]) && /799\.99|800/.test(wa[0]) && /产品页/.test(wa[1]),
+          '电视 ' + tv.join(' / ') + ' · 洗衣机 ' + wa.join(' / ')
+        );
+      }
       // 每件专属模型：填充 92–102%（逐顶点量）、重心归零、贴地、面数（通用回退只有 120 面）
       const s19bad = [],
         s19info = [];
