@@ -3,6 +3,9 @@ window.addEventListener('error', (e) => window.__E3.push(e.message + ' :' + e.li
 window.addEventListener('load', () => {
   setTimeout(run3DTest, 500);
 });
+// 量颜色对的是建模时写的那个 hex；家具的材质建完会统一换算成线性值（app.html 的 furnLinear）
+const hexNum = (m) => (m.userData.hex0 != null ? m.userData.hex0 : m.color.getHex());
+const hexOf = (m) => hexNum(m).toString(16).padStart(6, '0');
 async function run3DTest() {
   const log = [];
   const T = (n, ok, x) => log.push((ok ? 'PASS' : 'FAIL') + ' ' + n + (x !== undefined ? ' | ' + x : ''));
@@ -413,7 +416,7 @@ async function run3DTest() {
       const mats = {};
       g.traverse((o) => {
         if (o.isMesh && o.geometry && o.material) {
-          const key = '0x' + o.material.color.getHexString();
+          const key = '0x' + hexOf(o.material);
           const a = mats[key] || (mats[key] = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, n: 0 });
           const pos = o.geometry.attributes.position,
             v = new THREE.Vector3();
@@ -530,7 +533,7 @@ async function run3DTest() {
       const mats = {};
       g.traverse((o) => {
         if (o.isMesh && o.geometry && o.material) {
-          const key = '0x' + o.material.color.getHexString();
+          const key = '0x' + hexOf(o.material);
           const a = mats[key] || (mats[key] = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, n: 0 });
           const pos = o.geometry.attributes.position,
             v = new THREE.Vector3();
@@ -703,7 +706,7 @@ async function run3DTest() {
         mats = {};
       g.traverse((o) => {
         if (o.isMesh && o.geometry) {
-          const key = o.material.color.getHexString();
+          const key = hexOf(o.material);
           const m = mats[key] || (mats[key] = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9 });
           const p = o.geometry.attributes.position;
           for (let i = 0; i < p.count; i++) {
@@ -854,7 +857,7 @@ async function run3DTest() {
     const tgt = new THREE.Vector3(0, cm2ft(8.8), 0); // 木盘顶面中心
     ray.set(camP, tgt.clone().sub(camP).normalize());
     const hits = ray.intersectObject(g3, true);
-    const hm = hits.length ? hits[0].object.material.color.getHexString() : 'none';
+    const hm = hits.length ? hexOf(hits[0].object.material) : 'none';
     T(
       'murphy-base-hidden-from-45deg',
       hits.length > 0 && hm !== '8b6a45',
@@ -1585,7 +1588,7 @@ async function run3DTest() {
       const shoot = (g, o, d) => {
         rc.set(o, d);
         const h = rc.intersectObject(g, true)[0];
-        return h ? { hex: h.object.material.color.getHexString(), y: h.point.y } : { hex: '', y: NaN };
+        return h ? { hex: hexOf(h.object.material), y: h.point.y } : { hex: '', y: NaN };
       };
       const out = [];
       let ok = true;
@@ -1644,7 +1647,7 @@ async function run3DTest() {
       const hit = (o, d) => {
         rc.set(new THREE.Vector3(F(o[0]), F(o[1]), F(o[2])), new THREE.Vector3(...d));
         const h = rc.intersectObject(g, true)[0];
-        return h ? { x: h.point.x * 30.48, y: h.point.y * 30.48, hex: h.object.material.color.getHexString() } : null;
+        return h ? { x: h.point.x * 30.48, y: h.point.y * 30.48, hex: hexOf(h.object.material) } : null;
       };
       const bb = new THREE.Box3().setFromObject(g, true),
         sz = bb.getSize(new THREE.Vector3()).multiplyScalar(30.48);
@@ -2305,7 +2308,7 @@ async function run3DTest() {
     const whiteVerts = () => {
       let n = 0;
       three.scene.traverse((o) => {
-        if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0xf2f1ec)
+        if (o.isMesh && o.material && o.material.color && hexNum(o.material) === 0xf2f1ec)
           n += o.geometry.attributes.position.count;
       });
       return n;
@@ -3766,7 +3769,7 @@ async function run3DTest() {
       const vByColor = (hex) => {
         let v = 0;
         three.staticGroup.traverse((o) => {
-          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === hex)
+          if (o.isMesh && o.material && o.material.color && hexNum(o.material) === hex)
             v += o.geometry.attributes.position.count;
         });
         return v;
@@ -3774,7 +3777,7 @@ async function run3DTest() {
       const bbByColor = (hex) => {
         const b = new THREE.Box3();
         three.staticGroup.traverse((o) => {
-          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === hex) b.expandByObject(o);
+          if (o.isMesh && o.material && o.material.color && hexNum(o.material) === hex) b.expandByObject(o);
         });
         return b;
       };
@@ -3845,7 +3848,7 @@ async function run3DTest() {
           const h = new THREE.Raycaster(new THREE.Vector3(...o), new THREE.Vector3(...d))
             .intersectObject(three.staticGroup, true)
             .find((x) => !x.object.material.transparent);
-          return h ? h.object.material.color.getHex().toString(16) : 'none';
+          return h ? hexNum(h.object.material).toString(16) : 'none';
         };
         const at = (d) => runPointAt(r12, d);
         const down = (d) => {
@@ -4597,7 +4600,7 @@ async function run3DTest() {
       const bbB = () => {
         const b = new THREE.Box3();
         three.staticGroup.traverse((o) => {
-          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === BLACK) b.expandByObject(o);
+          if (o.isMesh && o.material && o.material.color && hexNum(o.material) === BLACK) b.expandByObject(o);
         });
         return b;
       };
@@ -4659,7 +4662,7 @@ async function run3DTest() {
       const vWall = () => {
         let v = 0;
         three.staticGroup.traverse((o) => {
-          if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === WALL)
+          if (o.isMesh && o.material && o.material.color && hexNum(o.material) === WALL)
             v += o.geometry.attributes.position.count;
         });
         return v;

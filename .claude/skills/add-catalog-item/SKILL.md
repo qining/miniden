@@ -181,8 +181,8 @@ function xxxTexture(){
 - `envMapIntensity` 默认 1 对彩色材质是灾难（饱和色会被白光冲成粉彩）：
   塑料 0.22–0.35 / 织物 0.12–0.20 / 木头 0.6 / 金属 0.8–0.95
 - `sheen` 给大了整块发白（0.2 上下即可）
-- **`C.M('#hex')` 把十六进制当线性值收**（three r147 legacy 色彩管理）：中间调被提亮、去饱和
-  （陶土盆 `#b8562e` 渲成浅肉色）。要对上照片里的颜色就 `C.M(new T.Color(hex).convertSRGBToLinear(), …)`；
+- **`C.M('#hex')` 直接写照片上看到的颜色**：`furn3D` 出来的每件会统一换算成线性值（`furnLinear`，AGENTS.md 第 4 步），
+  不用自己 `convertSRGBToLinear()`（写了也不会换两次）；
   贴图（`CanvasTexture` + sRGBEncoding）不受影响
 - **花纹频率按物理尺寸算，不按贴图像素算**：贴图横跨的是叶宽 / 板宽。虎尾兰斑带第一版每 32px 一个锯齿 →
   6cm 叶宽塞了 16 个，渲出来是噪点；按「横跨叶宽 2–3 个波」重画才像
@@ -296,7 +296,7 @@ python3 .claude/skills/add-catalog-item/check-item.py --regress
 | C.box 的 x/z 也是中心点（同 C.rb） | 想让板从 0 延伸到 w 却把 ±w/2 写成 x → 整板偏半个板长，bbox 爆 1.46×（BARLAST 十字底座两板交叉处重叠出 48cm 宽） | 居中写 (0,0,0)；要偏置写 ±w/2 而不是 ±w |
 | 旋转件的 bbox 比名义尺寸高 | `Box3.setFromObject` 不带 `precise` 时按局部包围盒 8 角点算旋转体（过度估计）：60cm 板倾 3.4° 的 bbox 竖直方向多 3.6cm | check-item 已改逐顶点量（`setFromObject(g, true)`，S19b）——与合并后用户看到的一致；自己写探针也要带 `true` |
 | check-item 报填充率 103% FAIL，三视图量出来才 95% | 旧 check-item 在 `?nomerge` 下用不精确包围盒：侧转的叶片每片都虚报（琴叶榕 101/103/102% vs 实际 96/95/100%） | 已修（同上）；两边对不上时以合并后的逐顶点量为准 |
-| 陶土盆 / 饱和色件渲成浅肉色、粉彩色 | `C.M('#hex')` 把 hex 当线性值（中间调被提亮去饱和） | 对照片取色的件用 `new T.Color(hex).convertSRGBToLinear()` 再进 `C.M` |
+| 陶土盆 / 饱和色件渲成浅肉色、粉彩色 | hex 取错了，或材质没走 `furn3D`（`furnLinear` 只管家具） | 重新对照片取色；静态件自己 `convertSRGBToLinear()` |
 | 落地镜里照出窗外的城市 | 镜面 mesh 没挂 `userData.mirrorFurn`，没进反射烘焙，反射的是环境全景 | 挂标记 + 每件独立材质（见第 3 步） |
 | 随机叶丛冠幅只到 86–91%（填充率 FAIL） | 固定余量夹外倾角 + 粗步长回退；方位角随机凑不齐四个正方向 | 逐顶点量 + 二分外倾角；外圈按 45° 均布 |
 | 抓到的价格离谱 | 命中系列落地页而非商品页 |

@@ -9326,6 +9326,92 @@ export const FLOWS = [
   },
 
   {
+    name: 's35-desktop',
+    title:
+      '电脑端收尾：黑家具是黑的、白床是白的、夜里贴墙的落地灯不成一团死白；车库门；底图藏了刷新还藏着；打开已有的备份先说一声；打印框的关闭按钮不折行',
+    run: async (t) => {
+      await t.step('一间带车库门的房');
+      await t.eval(`createBlankPlan()`);
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID && DOC.walls.length===0`, 8000, '空白户型');
+      await t.eval(`(()=>{closeFirstRun(); setWallEdit(true,'build'); document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts=[[0,0],[22,0],[22,16],[0,16],[0,0]]; applyDrawWallChain(); const d=pushUserDoor(3,0,12,0); window.__G=d.id; wallEdit.tool='select'; wallEdit.sel={kind:'door',id:d.id}; build2D(); updateWallBarFromSel();
+        for(let i=0;i<5 && entById(__G).kind!=='garage';i++) document.querySelector('#dKind').click(); fit2DToContent();})()`);
+      await t.shot('s35-garage-2d');
+      const g1 = await t.eval(
+        `({k:entById(__G).kind, up:document.querySelectorAll('#svg2d .garageUp').length, sw:doorSweeps().length, errs:SCHEMA.Project.validate(DOC).length, on:document.querySelector('#dKind').textContent})`
+      );
+      t.assert(
+        's35-garage-2d',
+        g1.k === 'garage' && g1.up === 1 && g1.sw === 0 && g1.errs === 0 && /车库/.test(g1.on),
+        JSON.stringify(g1)
+      );
+
+      await t.step('颜色：黑褐茶几、白床单、贴墙落地灯同框');
+      await t.eval(`(()=>{setWallEdit(false); const lamp={id:'lersta-0'};
+        state.items=[{uid:1,ref:'lack_ct',x:7.5,y:9,rot:0},{uid:2,ref:'bed-metal-q',x:15.5,y:12,rot:0},{uid:3,ref:lamp.id,x:11,y:15,rot:0}]; uidSeq=9; save(); drawFurniture(); pendingView={name:'x',x:11,y:3,yaw:0,pitch:-14,fov:80,night:false}; setView('fp');})()`);
+      await t.waitFor(`three && three.camMode==='fp' && three.furnMap && three.furnMap.size===3`, 60000, '进室内');
+      await new Promise((r) => setTimeout(r, 2500));
+      /* 取一件顶面上一点在画面里的亮度；量画布，不量截图 */
+      const lum = (expr) =>
+        t.eval(
+          `(()=>{three.renderer.render(three.scene,three.cam); const v=(${expr}).project(three.cam), g=three.renderer.getContext(), w=g.drawingBufferWidth, h=g.drawingBufferHeight, b=new Uint8Array(9*9*4);
+            g.readPixels(Math.round((v.x+1)/2*w)-4, Math.round((v.y+1)/2*h)-4, 9, 9, g.RGBA, g.UNSIGNED_BYTE, b); let s=0; for(let i=0;i<b.length;i+=4) s+=.2126*b[i]+.7152*b[i+1]+.0722*b[i+2]; return Math.round(s/81);})()`
+        );
+      const top = (uid) =>
+        `(()=>{const i=state.items.find(q=>q.uid===${uid}), b=new THREE.Box3().setFromObject(three.furnMap.get(${uid}).g); return new THREE.Vector3(i.x, ${uid === 1 ? 'b.max.y' : 'cm2ft(58)'}, i.y);})()`;
+      const dark = await lum(top(1));
+      const bed = await lum(top(2));
+      await t.shot('s35-day');
+      t.assert('s35-dark-is-dark', dark < 75, `黑褐茶几顶面 ${dark}/255（以前 100 上下的蓝灰）`);
+      t.assert('s35-white-is-white', bed > 195, `床单 ${bed}/255（以前 184）`);
+      t.assert(
+        's35-once',
+        await t.eval(
+          `(()=>{const m=[]; const g=furn3D({uid:-1,ref:'lack_ct',x:0,y:0,rot:0}, itemSpec({ref:'lack_ct'})); g.traverse(o=>{if(o.isMesh) m.push(o.material);}); const a=m.map(q=>q.color.getHex()).join(); furnLinear(g); return m.every(q=>q.color.lin||mapTinted(q.map)) && a===m.map(q=>q.color.getHex()).join();})()`
+        ),
+        '换算只做一次'
+      );
+      await t.eval(`document.querySelector('#dnNight').click()`);
+      await new Promise((r) => setTimeout(r, 1500));
+      const night = await t.eval(
+        `(()=>{three.renderer.render(three.scene,three.cam); const g=three.renderer.getContext(), w=g.drawingBufferWidth, h=g.drawingBufferHeight, b=new Uint8Array(w*h*4); g.readPixels(0,0,w,h,g.RGBA,g.UNSIGNED_BYTE,b); let n=0,c=0; for(let i=0;i<b.length;i+=28){ n++; if(b[i]>=250&&b[i+1]>=245&&b[i+2]>=235) c++; } return {white:+(c/n*100).toFixed(2), near:+lampNear(new THREE.Vector3(11,5,15)).toFixed(2), far:lampNear(new THREE.Vector3(11,5,8))};})()`
+      );
+      await t.shot('s35-night');
+      t.assert('s35-night-lamp', night.white < 1.5 && night.near < 0.6 && night.far === 1, JSON.stringify(night));
+
+      await t.step('底图藏了，刷新还藏着；换一份户型不受影响');
+      await t.eval(
+        `(()=>{setView('2d'); const c=document.createElement('canvas'); c.width=c.height=40; c.getContext('2d').fillRect(0,0,40,40); DOC.baseImage={data:c.toDataURL('image/png'),w:40,h:40,ox:0,oy:0,mPerPx:.15}; saveGeoImpl(); setBaseImgShown(false); STORE.flush();})()`
+      );
+      await t.reload();
+      const b1 = await t.eval(`({has:!!DOC.baseImage, shown:showBaseImg, list:baseHideList().length})`);
+      await t.eval(`setBaseImgShown(true)`);
+      const b2 = await t.eval(`({shown:showBaseImg, list:baseHideList().length})`);
+      t.assert(
+        's35-base-hide',
+        b1.has && !b1.shown && b1.list === 1 && b2.shown && b2.list === 0,
+        JSON.stringify([b1, b2])
+      );
+
+      await t.step('再打开同一份备份：先说已经有一份');
+      const dup = await t.eval(
+        `(()=>{const r=importDocFromJSON(exportBackupJSON()); showDocConfirm(r.doc,'a.json'); const has=!!document.querySelector('#docDup'); r.doc.name='没用过的名字'; showDocConfirm(r.doc,'b.json'); const no=!document.querySelector('#docDup'); document.querySelector('#docModal').style.display='none'; return {has,no};})()`
+      );
+      t.assert('s35-dup', dup.has && dup.no, JSON.stringify(dup));
+
+      await t.step('打印预览：关闭按钮在右上角');
+      await t.eval(`printOpen()`);
+      await new Promise((r) => setTimeout(r, 600));
+      const pv = await t.eval(
+        `(()=>{const a=document.querySelector('#pvClose').getBoundingClientRect(), h=document.querySelector('#printDlg h3').getBoundingClientRect(), d=document.querySelector('#printDlg').getBoundingClientRect(); return {dy:Math.round(Math.abs((a.top+a.bottom)/2-(h.top+h.bottom)/2)), right:Math.round(d.right-a.right)};})()`
+      );
+      await t.shot('s35-print');
+      t.assert('s35-print-close', pv.dy <= 12 && pv.right <= 24, JSON.stringify(pv));
+      await t.eval(`printClose()`);
+    },
+  },
+
+  {
     name: 's34-trial',
     title:
       '第二轮试用：柜子 / 沙发堵在门口会说；价格能自己改、没价的件会提醒、预算能带税；恢复框数全楼层；选错文件说人话；欢迎卡上直接选单位和币种',

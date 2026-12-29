@@ -39,7 +39,7 @@ export const WINDOW_STYLES: WindowStyle[] = ['fixed', 'slide', 'casement', 'awni
 /** S22b：平开 / 内开内倒的开启侧（站在室内看：l = 铰链在左、r = 铰链在右；pair = 对开，只有平开有；缺省 = 平开对开、内开内倒左） */
 export type WindowHand = 'l' | 'r' | 'pair';
 export const WINDOW_HANDS: WindowHand[] = ['l', 'r', 'pair'];
-export type DoorKind = 'swing' | 'double' | 'slide' | 'bifold';
+export type DoorKind = 'swing' | 'double' | 'slide' | 'bifold' | 'garage';
 /** S26d：vanity = 洗手台（台柜 + 洗手盆合成一件，form / wcm / mount / cab 可选）；counter / basin 是旧式分开放的两件，照读照画 */
 export type FixtureType = 'counter' | 'basin' | 'toilet' | 'tub' | 'shower' | 'mirror' | 'vanity';
 export const FIXTURE_TYPES: FixtureType[] = ['counter', 'basin', 'toilet', 'tub', 'shower', 'mirror', 'vanity'];
@@ -911,7 +911,7 @@ export function validate(doc: unknown): ValidationError[] {
         }
       } else {
         const dk = w.kind;
-        if (dk !== 'swing' && dk !== 'double' && dk !== 'slide' && dk !== 'bifold')
+        if (dk !== 'swing' && dk !== 'double' && dk !== 'slide' && dk !== 'bifold' && dk !== 'garage')
           fail(`doors[${i}].kind`, `kind 非法: ${String(dk)}`);
       }
     });
@@ -1643,7 +1643,7 @@ export function projectSchema(): object {
           wallId: { type: ['string', 'null'] },
           pos: { type: 'number', minimum: 0, maximum: 1 },
           width: { type: 'number', exclusiveMinimum: 0 },
-          kind: { enum: ['swing', 'double', 'slide', 'bifold'] },
+          kind: { enum: ['swing', 'double', 'slide', 'bifold', 'garage'] },
           hinge: { enum: [0, 1] },
           side: { enum: [1, -1] },
           dark: { type: 'boolean' },
