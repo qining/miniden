@@ -6,6 +6,7 @@ import {
   BUDGET_MAX,
   addLayout,
   budgetFromInput,
+  budgetUnknown,
   cleanBudget,
   defaultLayouts,
   isDefaultLayouts,
@@ -127,5 +128,16 @@ describe('预算框的输入（budgetFromInput）', () => {
     const r = budgetFromInput(raw, 'cad');
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.why).toMatch(/预算/);
+  });
+});
+
+describe('预算里的税率（可选）', () => {
+  it.each([13, 8.875, 30])('%j 照收', (tax) => {
+    expect(cleanBudget({ v: 100, cur: 'cad', tax })).toEqual({ v: 100, cur: 'cad', tax });
+    expect(budgetUnknown({ v: 100, cur: 'cad', tax })).toBe(0);
+  });
+  it.each([0, -1, 31, '13', null, NaN])('%j → 只丢税率、预算照收、计一处', (tax) => {
+    expect(cleanBudget({ v: 100, cur: 'cad', tax })).toEqual({ v: 100, cur: 'cad' });
+    expect(budgetUnknown({ v: 100, cur: 'cad', tax })).toBe(1);
   });
 });

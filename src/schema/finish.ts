@@ -659,6 +659,16 @@ export const ITEM_STATUS = ['own', 'maybe'] as const;
 export type ItemStatus = (typeof ITEM_STATUS)[number];
 export const itemStatusOk = (v: unknown): v is ItemStatus => v === 'own' || v === 'maybe';
 
+/** 自己填的价（可选；没有 = 用目录价）：v = 金额，cur = 填的时候的币种 */
+export const ITEM_PRICE_MAX = 1e6;
+export const itemPriceOk = (p: unknown): boolean =>
+  isObj(p) &&
+  isNum(p.v) &&
+  p.v > 0 &&
+  p.v < ITEM_PRICE_MAX &&
+  (p.cur === 'usd' || p.cur === 'cad') &&
+  Object.keys(p).length === 2;
+
 /* S28-12：「做一件我家的同款」从目录件拷过来的外观参数（kind / model 照旧，见 sanitizeCustomEntry）——
    只是让同款长得和原件一样；界面上能改的只有宽 / 深 / 高与「长得像」（不做部件配置 = 不做参数化家具，ADR-0006 §5）。 */
 export const SEAT_CM: readonly [number, number] = [5, 300];
@@ -926,6 +936,10 @@ export function sanitizeItems(raw: unknown): { list: Rec[]; dropped: number; fix
       delete o.flip; // 左右翻转只有 true 一种写法；没翻 = 不写
       fix.n++;
     }
+    if (o.myPrice !== undefined && !itemPriceOk(o.myPrice)) {
+      delete o.myPrice; // 认不出的价 = 用目录价，这件照收
+      fix.n++;
+    }
     list.push(o);
   }
   let next = Math.max(0, ...used) + 1;
@@ -1026,6 +1040,8 @@ export function validateItems(raw: unknown, base = 'items'): FinishIssue[] {
       out.push({ path: p + '.st', message: '状态只认 own（已有）/ maybe（候选）；不写 = 要买' });
     if (it.flip !== undefined && it.flip !== true)
       out.push({ path: p + '.flip', message: '左右翻转只认 true；不写 = 没翻' });
+    if (it.myPrice !== undefined && !itemPriceOk(it.myPrice))
+      out.push({ path: p + '.myPrice', message: '自己填的价要是 {v: 大于 0, cur: usd | cad}' });
   });
   return out;
 }
@@ -1113,6 +1129,15 @@ export function furnitureSchema(): Record<string, unknown> {
             lv: { type: 'string', maxLength: 64 },
             st: { enum: ITEM_STATUS.slice() },
             flip: { const: true },
+            myPrice: {
+              type: 'object',
+              required: ['v', 'cur'],
+              additionalProperties: false,
+              properties: {
+                v: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: ITEM_PRICE_MAX },
+                cur: { enum: ['usd', 'cad'] },
+              },
+            },
           },
         },
       },

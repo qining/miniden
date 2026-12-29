@@ -101,6 +101,29 @@ describe('三处一致：家具的状态 st', () => {
   });
 });
 
+describe('三处一致：自己填的价 myPrice', () => {
+  it.each([
+    [{ v: 500, cur: 'cad' }, true],
+    [{ v: 0.5, cur: 'usd' }, true],
+    [{ v: 0, cur: 'usd' }, false],
+    [{ v: -3, cur: 'usd' }, false],
+    [{ v: 1e6, cur: 'usd' }, false],
+    [{ v: 5, cur: 'eur' }, false],
+    [{ v: 5, cur: 'usd', x: 1 }, false],
+    [{ v: '5', cur: 'usd' }, false],
+    [500, false],
+    [null, false],
+  ])('myPrice = %j → %s', (v, ok) => {
+    const it0 = { ...baseItem(), myPrice: v };
+    const r = sanitizeItems([it0]);
+    expect(r.list).toHaveLength(1);
+    expect('myPrice' in r.list[0]).toBe(ok);
+    expect(r.fixed).toBe(ok ? 0 : 1);
+    expect(validateItems([it0]).length === 0).toBe(ok);
+    if (!(v && typeof v === 'object' && 'x' in v)) expect(schemaOk(ITEM_S, it0)).toBe(ok); // 测试里的小校验器不查嵌套的多余键
+  });
+});
+
 describe('三处一致：左右翻转 flip', () => {
   it.each([[true], [false], [1], ['true'], [null], [{}]])('flip = %j', (v) => {
     const it0 = { ...baseItem(), flip: v };

@@ -36,6 +36,8 @@ export const layoutName = (n: number): string => '方案 ' + n;
 export interface LayoutBudget {
   v: number;
   cur: 'usd' | 'cad';
+  /** 税率（%，可选；没有 = 按不含税比）：预算与「合计 ×（1 + 税率）」比 */
+  tax?: number;
 }
 
 export interface LayoutMeta {
@@ -49,6 +51,10 @@ export interface LayoutMeta {
 export const BUDGET_MAX = 10_000_000;
 export const BUDGET_CURS: readonly LayoutBudget['cur'][] = ['usd', 'cad'];
 
+/** 税率上限（%）与判据：> 0、≤ 30；认不出 = 当作没填（预算照收） */
+export const TAX_MAX = 30;
+export const taxOk = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= TAX_MAX;
+
 /** 预算的唯一判据（normalize / validate / JSON Schema 读同一组常量）：认不出 = null */
 export function cleanBudget(v: unknown): LayoutBudget | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
@@ -56,7 +62,7 @@ export function cleanBudget(v: unknown): LayoutBudget | null {
   const n = o.v;
   if (typeof n !== 'number' || !Number.isFinite(n) || !(n > 0) || n > BUDGET_MAX) return null;
   if (o.cur !== 'usd' && o.cur !== 'cad') return null;
-  return { v: n, cur: o.cur };
+  return taxOk(o.tax) ? { v: n, cur: o.cur, tax: o.tax } : { v: n, cur: o.cur };
 }
 
 export interface LayoutSet {
@@ -266,7 +272,8 @@ export function budgetUnknown(raw: unknown): number {
   if (raw === undefined || raw === null) return 0;
   const b = cleanBudget(raw);
   if (!b) return 1;
-  return extraKeys(raw as Record<string, unknown>, BUDGET_KEYS).length ? 1 : 0;
+  const o = raw as Record<string, unknown>;
+  return extraKeys(o, BUDGET_KEYS).length || (o.tax !== undefined && !taxOk(o.tax)) ? 1 : 0;
 }
 
 /** S28-11：设 / 清一套方案的预算。budget = null → 清掉；认不出的预算 / 没有这套方案 → null（调用方说出原因） */
@@ -292,7 +299,7 @@ export interface LayoutIssue {
 /* 复核第 2 轮 R2-03 / N3：normalizeLayouts → serializeLayouts 只留这些键（别的键丢掉）—— validate 报、JSON Schema 不收（additionalProperties: false） */
 const LAY_KEYS = ['v', 'cur', 'seq', 'list', 'other'];
 const LAY_ENTRY_KEYS = ['id', 'name', 'budget'];
-const BUDGET_KEYS = ['v', 'cur'];
+const BUDGET_KEYS = ['v', 'cur', 'tax'];
 const extraKeys = (o: Record<string, unknown>, keys: string[]): string[] =>
   Object.keys(o).filter((k) => o[k] !== undefined && !keys.includes(k));
 
@@ -321,9 +328,13 @@ export function validateLayouts(raw: unknown): LayoutIssue[] {
       out.push({ path: p + '.name', message: '名字空 / 超长 / 首尾有空格' });
     if (r.budget !== undefined && !cleanBudget(r.budget))
       out.push({ path: p + '.budget', message: '预算要是 {v: 0–' + BUDGET_MAX + ', cur: usd | cad}' });
-    else if (r.budget !== undefined)
-      for (const k of extraKeys(r.budget as Record<string, unknown>, BUDGET_KEYS))
+    else if (r.budget !== undefined) {
+      const bd = r.budget as Record<string, unknown>;
+      if (bd.tax !== undefined && !taxOk(bd.tax))
+        out.push({ path: p + '.budget.tax', message: '税率要大于 0、不超过 ' + TAX_MAX });
+      for (const k of extraKeys(bd, BUDGET_KEYS))
         out.push({ path: p + '.budget.' + k, message: '认不出的字段（读进来时会被丢掉）' });
+    }
     for (const k of extraKeys(r, LAY_ENTRY_KEYS))
       out.push({ path: p + '.' + k, message: '认不出的字段（读进来时会被丢掉）' });
   });
@@ -396,6 +407,7 @@ export function layoutsSchema(): Record<string, unknown> {
               properties: {
                 v: { type: 'number', exclusiveMinimum: 0, maximum: BUDGET_MAX },
                 cur: { enum: BUDGET_CURS.slice() },
+                tax: { type: 'number', exclusiveMinimum: 0, maximum: TAX_MAX },
               },
             },
           },

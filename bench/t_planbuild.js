@@ -7125,10 +7125,10 @@ async function runPBTest() {
         !!dl &&
           /-采购清单\.csv$/.test(dl.name) &&
           dlText.replace(/^\uFEFF/, '') ===
-            CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$' }).replace(/^\uFEFF/, '') &&
+            CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', note: shopNote() }).replace(/^\uFEFF/, '') &&
           typeof copied === 'string' &&
           copied.split('\n').slice(1).join('\n') ===
-            CATPACK.shoppingText(shoppingListNow(), { title: '', money: (v) => fmtMoney2(v) })
+            CATPACK.shoppingText(shoppingListNow(), { title: '', money: (v) => fmtMoney2(v), note: shopNote() })
               .split('\n')
               .slice(1)
               .join('\n') &&
@@ -7139,7 +7139,7 @@ async function runPBTest() {
           (dl ? dl.name : '没触发') +
           ' · 内容一致=' +
           (dlText.replace(/^\uFEFF/, '') ===
-            CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$' }).replace(/^\uFEFF/, '')) +
+            CATPACK.shoppingCSV(shoppingListNow(), { currency: 'US$', note: shopNote() }).replace(/^\uFEFF/, '')) +
           ' · 复制 ' +
           (copied ? copied.split('\n').length + ' 行' : '没写') +
           ' · 剪贴板被拒 → 文本框=' +
@@ -21667,6 +21667,8 @@ async function runPBTest() {
           pZ: '不写文档：家具离地，S19a 有拒收断言',
           mirZ: { pick: selK('fx', mir67), vals: [0, 999, -5] },
           plBudgetIn: '不写文档：方案的预算（家具存档的 lay；第 72 节 S28F_NUM_INPUTS 喂坏值、读家具存档的 validate）',
+          plTaxIn: '不写文档：预算里的税率（同上；坏值由 E2E s34-trial 喂）',
+          pMyPrice: '不写文档：家具上自己填的价（items[].myPrice；坏值由 E2E s34-trial 喂）',
           pW: '不写文档：自定义件的宽（自定义目录；第 72 节 S28F_NUM_INPUTS 遍历）',
           pD: '不写文档：同上（深）',
           pH: '不写文档：同上（高）',

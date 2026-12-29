@@ -262,3 +262,15 @@ describe('S28f-2 复核第 3 轮：同名两层、同名房间的小计头', () 
     ]);
   });
 });
+
+describe('价格口径的说明（查价时间 / 含不含税）', () => {
+  it('给了 note：CSV 多最后一行、文本写在合计下面；不给 = 与以前一致', () => {
+    const l = buildShoppingList([buy()]);
+    const csv = shoppingCSV(l, { currency: 'US$' });
+    expect(shoppingCSV(l, { currency: 'US$', note: '不含税' })).toBe(
+      csv + '"","","","","说明","","","","","","","不含税"\r\n'
+    );
+    const txt = shoppingText(l, { title: 'T', money });
+    expect(shoppingText(l, { title: 'T', money, note: '不含税' })).toBe(txt + '\n不含税');
+  });
+});

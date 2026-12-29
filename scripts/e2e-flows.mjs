@@ -9326,6 +9326,136 @@ export const FLOWS = [
   },
 
   {
+    name: 's34-trial',
+    title:
+      '第二轮试用：柜子 / 沙发堵在门口会说；价格能自己改、没价的件会提醒、预算能带税；恢复框数全楼层；选错文件说人话；欢迎卡上直接选单位和币种',
+    run: async (t) => {
+      await t.step('欢迎卡：选英尺和 CA$');
+      await t.eval(`createBlankPlan()`);
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID && DOC.walls.length===0`, 8000, '空白户型');
+      await t.eval(`document.querySelector('#miFirstRun').click()`);
+      await t.click('.frPref button[data-fu="ft"]');
+      await t.click('.frPref button[data-fc="cad"]');
+      await t.shot('s34-welcome');
+      t.assert(
+        's34-welcome-prefs',
+        await t.eval(
+          `state.unit==='ft' && curNow()==='cad' && [...document.querySelectorAll('.frPref button.on')].map(b=>b.textContent).join()==='英尺,CA$'`
+        ),
+        '英尺 / CA$'
+      );
+      await t.eval(`closeFirstRun()`);
+
+      await t.step('一间房：平开门朝外开、一扇推拉门');
+      await t.eval(`(()=>{setWallEdit(true,'build'); document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts=[[0,0],[20,0],[20,14],[0,14],[0,0]]; applyDrawWallChain(); setWallEdit(false);
+        const a=pushUserDoor(4,0,6.7,0), b=pushUserDoor(10,14,16,14); b.kind='slide'; a.side=-1; build2D();
+        const y=doorSweeps()[0].poly.map(p=>p[1]).reduce((m,v)=>m+v,0); if(y>0){ a.side=1; build2D(); }
+        window.__D=catalogAll().find(e=>e.kind==='dresser'&&e.w>=120&&priceOf(e)).id; window.__S=catalogAll().find(e=>e.kind==='sofa'&&e.w>=200&&priceOf(e)).id;})()`);
+      const put = (list) =>
+        t.eval(
+          `(()=>{state.items=${list}; uidSeq=9100; selOnly(9001); drawFurniture(); updateProps(); return document.querySelector('#pClear').textContent+' '+[...(furnWarn.get(9001)||[])]+' '+[...(furnWhy.get(9001)||[])];})()`
+        );
+      const w1 = await put(`[{uid:9001,ref:__D,x:5.35,y:1.2,rot:0}]`);
+      await t.shot('s34-door');
+      t.assert('s34-swing-far-side', /挡在门口/.test(w1) && !/blocksDoor/.test(w1), w1);
+      const w2 = await put(`[{uid:9001,ref:__S,x:13,y:14-1.0-cm2ft(itemSpec({ref:__S}).d)/2,rot:0}]`);
+      t.assert('s34-slide', /挡在门口/.test(w2), w2);
+      const w3 = await put(`[{uid:9001,ref:__D,x:12,y:1.2,rot:0}]`);
+      const w4 = await put(`[{uid:9001,ref:__S,x:13,y:14-2.2-cm2ft(itemSpec({ref:__S}).d)/2,rot:0}]`);
+      t.assert('s34-quiet', !/挡在门口/.test(w3) && !/挡在门口/.test(w4), w3 + ' ; ' + w4);
+      const w5 = await put(`[{uid:9001,ref:__D,x:40,y:7,rot:0}]`);
+      t.assert('s34-outside', /在房子外面/.test(w5), w5);
+
+      await t.step('自己改价：两件同款一起变，清空用回目录价；坏值不收');
+      await t.eval(
+        `(()=>{const n=catalogAll().find(e=>e.noPrice&&e.kind==='wardrobe').id; state.items=[{uid:9001,ref:__D,x:12,y:2,rot:0},{uid:9002,ref:__D,x:12,y:6,rot:0},{uid:9003,ref:n,x:4,y:10,rot:0}]; selOnly(9001); drawFurniture(); save(); showPropsTab('insp', true);})()`
+      );
+      const total = () => t.eval(`layoutStats(state.items).sum`);
+      const base = await total();
+      const fill = async (sel, v) => {
+        await t.type(sel, v);
+        await t.key('Enter', 'Enter', 13);
+      };
+      await fill('#pMyPrice', '100.5');
+      await t.shot('s34-price');
+      const p1 = await t.eval(
+        `({sum:layoutStats(state.items).sum, t:document.querySelector('#pPrice').textContent, n:state.items.filter(i=>i.myPrice).length, rows:shoppingListNow().rows.map(r=>r.unit+'|'+r.extra), tot:shoppingListNow().total})`
+      );
+      t.assert(
+        's34-price',
+        p1.sum === 201 && p1.tot === 201 && p1.n === 2 && p1.rows.includes('100.5|自己填的价'),
+        JSON.stringify(p1)
+      );
+      await fill('#pMyPrice', '-5');
+      t.assert('s34-price-bad', (await total()) === 201, '负数不收');
+      await t.key('z', 'KeyZ', 90, 4);
+      t.assert('s34-price-undo', Math.abs((await total()) - base) < 0.001, `${base}`);
+      await t.eval(`selOnly(9001); drawFurniture();`);
+      await fill('#pMyPrice', '100.5');
+
+      await t.step('清单：没价的件点得到、填上就不提醒；预算按含税比');
+      await t.eval(`showPropsTab('list', true)`);
+      await fill('#plBudgetIn', '500');
+      await fill('#plTaxIn', '13');
+      const b1 = await t.eval(
+        `({l:document.querySelector('#plBudgetLeft').textContent, n:document.querySelector('#plNoPrice').textContent, s:document.querySelector('#plSumNote').textContent})`
+      );
+      await t.shot('s34-list');
+      t.assert(
+        's34-tax-left',
+        /含税还剩 CA\$273/.test(b1.l) && /1 件没价格/.test(b1.n) && /不含税.*13% 税约 CA\$227/.test(b1.s),
+        JSON.stringify(b1)
+      );
+      await t.click('#plNoPrice');
+      t.assert('s34-goto-noprice', (await t.eval('selected')) === 9003, '选中没价的那件');
+      await fill('#pMyPrice', '200');
+      t.assert(
+        's34-noprice-gone',
+        await t.eval(
+          `getComputedStyle(document.querySelector('#plNoPrice')).display==='none' && layoutStats(state.items).sum===401`
+        ),
+        '填上价就算进合计'
+      );
+      await t.eval(`showPropsTab('list', true)`);
+      await fill('#plTaxIn', '99');
+      const tax = await t.eval(`LAYOUTS.layoutById(LAY, LAY.cur).budget`);
+      t.assert('s34-tax-bad', tax.tax === 13 && tax.v === 500, JSON.stringify(tax));
+
+      await t.step('刷新还在');
+      await t.eval(`save()`);
+      await t.reload();
+      t.assert(
+        's34-reload',
+        await t.eval(
+          `layoutStats(state.items).sum===401 && LAYOUTS.layoutById(LAY, LAY.cur).budget.tax===13 && curNow()==='cad'`
+        ),
+        '价格 / 税率 / 币种'
+      );
+
+      await t.step('两层的备份：确认框数全；不相干的文件说人话');
+      await t.eval(`addLevelUI('up')`).catch(() => {});
+      const n = await t.eval(
+        `(()=>{const L=LV.sortedLevels(DOC); return {L:L.length, w:L.reduce((a,l)=>a+((l.id===DOC.level ? DOC.walls : (LV.levelContentOf(DOC,l.id)||{}).walls)||[]).length,0)};})()`
+      );
+      const good = t.tmpPack('s34-good.json', JSON.parse(await t.eval(`exportBackupJSON()`)));
+      const bad = t.tmpPack('s34-bad.json', { hello: 1 });
+      await t.setFiles('#fileDoc', bad);
+      await t.waitFor(`/不是 MiniDen 的备份/.test(document.querySelector('#toast').textContent)`, 5000, '说人话');
+      await t.setFiles('#fileDoc', good);
+      await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
+      const info = await t.eval(`document.querySelector('#docInfo').textContent`);
+      await t.shot('s34-restore');
+      t.assert(
+        's34-restore-levels',
+        n.L === 2 && info.includes('2 层') && info.includes('墙 ' + n.w + ' '),
+        JSON.stringify(n) + info
+      );
+      await t.click('#docCancel');
+    },
+  },
+
+  {
     name: 's33-phone',
     title:
       '手机只看版（390×844，真触摸）：打开备份 → 平面图拖和捏、点一件看价格 → 3D 拖着看 → 清单 → 什么都改不动；拉宽窗口回到完整界面',
@@ -9367,7 +9497,7 @@ export const FLOWS = [
 
       await t.eval(`document.querySelector('#miFirstRun').click()`);
       const wel = await t.eval(
-        `[...document.querySelectorAll('#firstRun button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>b.textContent)`
+        `[...document.querySelectorAll('#firstRun .frBtns button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>b.textContent)`
       );
       await t.shot('s33-phone-welcome');
       t.assert('s33-phone-welcome', wel.length === 2 && /收到的备份/.test(wel[0]), wel.join(' / '));
@@ -9428,6 +9558,29 @@ export const FLOWS = [
       await t.shot('s33-phone-list');
       t.assert('s33-phone-list', li.w > 300 && li.copy > 50 && /KIVIK/.test(li.txt), li.txt.replace(/\s+/g, ' '));
 
+      await t.step('清单点一行展开：尺寸、放得怎么样、产品页；再点收起');
+      const exp = async () =>
+        t.eval(`[...document.querySelectorAll('#plRows .phMore')].map(e=>e.textContent).join('|')`);
+      await tap(await t.rectOf('#plRows .plRow .pn'));
+      const e1 = await exp();
+      await t.shot('s34-phone-row');
+      t.assert('s34-phone-row', /宽 × 深 × 高/.test(e1) && /产品页/.test(e1) && /跟家里人说/.test(e1), e1);
+      await tap(await t.rectOf('#plRows .plRow .pn'));
+      t.assert('s34-phone-row-close', (await exp()) === '', '收起');
+
+      await t.step('放得下吗：一句话 + 点一下看要留意的那件');
+      await nav('2d');
+      const ok = await t.eval(`document.querySelector('#phFit').textContent`);
+      await t.eval(
+        `(()=>{const [a,b]=state.items; window.__xy=[b.x,b.y]; b.x=a.x+0.5; b.y=a.y+0.5; drawFurniture();})()`
+      );
+      const ng = await t.eval(`document.querySelector('#phFit').textContent`);
+      await tap(await t.rectOf('#phFit'));
+      const cd = await t.eval(`document.querySelector('#phCard').textContent`);
+      await t.shot('s34-phone-fit');
+      await t.eval(`(()=>{const b=state.items[1]; [b.x,b.y]=__xy; phoneCard(null); drawFurniture();})()`);
+      t.assert('s34-phone-fit', /2 件/.test(ok) && /2 件要留意/.test(ng) && /重叠/.test(cd), [ok, ng, cd].join(' ; '));
+
       await t.step('3D：在家具上拖 = 绕着看，家具不动');
       await nav('doll');
       await t.waitFor(
@@ -9449,6 +9602,41 @@ export const FLOWS = [
       const on = await t.eval(`document.querySelector('#phNav .on').textContent`);
       await t.shot('s33-phone-fp');
       t.assert('s33-phone-fp', on === '室内', on);
+      const pose = () => t.eval(`({x:three.cam.position.x, z:three.cam.position.z, yaw:three.fpYaw})`);
+      const f0 = await pose();
+      await t.touch('touchStart', [
+        { x: 150, y: 450, id: 1 },
+        { x: 240, y: 450, id: 2 },
+      ]);
+      for (let i = 1; i <= 6; i++)
+        await t.touch('touchMove', [
+          { x: 150, y: 450 + i * 12, id: 1 },
+          { x: 240, y: 450 + i * 12, id: 2 },
+        ]);
+      await t.touch('touchEnd', []);
+      const f1 = await pose();
+      t.assert(
+        's34-phone-two-finger',
+        Math.abs(f1.yaw - f0.yaw) < 1e-6 && Math.hypot(f1.x - f0.x, f1.z - f0.z) > 0.3,
+        JSON.stringify([f0, f1])
+      );
+      const chips = await t.eval(`[...document.querySelectorAll('#phRooms button')].map(b=>b.textContent)`);
+      await tap(await t.rectOf('#phRooms button'));
+      const f2 = await pose();
+      t.assert(
+        's34-phone-rooms',
+        chips.length === 1 && Math.hypot(f2.x - f1.x, f2.z - f1.z) > 0.2,
+        chips.join() + JSON.stringify(f2)
+      );
+      await t.eval(`(()=>{three.fpPitch=-0.7; fpAim();})()`);
+      const spot = await t.eval(
+        `(()=>{const r=document.querySelector('#c3d').getBoundingClientRect(); for(let y=0.5;y<0.95;y+=0.05) for(const x of [0.5,0.3,0.7]){ const e={clientX:r.x+r.width*x, clientY:r.y+r.height*y}; if((pickFurniture(e)||{}).uid!=null) continue; const h=pick3DRay(e)[0]; if(h && Math.abs(h.point.y-curElev())<0.1 && insideFloorPt(h.point.x,h.point.z)) return {x:e.clientX, y:e.clientY}; } return null;})()`
+      );
+      await tap(spot);
+      await new Promise((r) => setTimeout(r, 1200));
+      const f3 = await pose();
+      await t.shot('s34-phone-fp-rooms');
+      t.assert('s34-phone-tap-walk', Math.hypot(f3.x - f2.x, f3.z - f2.z) > 0.3, JSON.stringify([spot, f3]));
 
       await t.step('拉宽窗口：完整界面回来，能改');
       await nav('2d');

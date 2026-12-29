@@ -344,6 +344,8 @@ export interface CsvOpts {
   currency: string;
   /** 尺寸列的单位（缺省 cm） */
   lenUnit?: LenUnit;
+  /** 价格口径（可选）：查价时间、含不含税 —— 最后一行 */
+  note?: string;
   /** 地板用量（可选）：排在合计行之前，分类 =「地板」、数量 = 面积 */
   floors?: readonly ShopFloor[];
   /** S27d 装修用量（可选）：排在地板之后、合计行之前；不进合计 */
@@ -478,6 +480,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
         .map(csvCell)
         .join(',')
     );
+  if (opts.note) lines.push(['', '', '', '', '说明', '', '', '', '', '', '', opts.note].map(csvCell).join(','));
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
@@ -485,6 +488,8 @@ export interface TextOpts {
   title: string;
   /** 金额格式化（调用方给，带币种符号，如 US$69.99） */
   money: (v: number) => string;
+  /** 价格口径（可选）：查价时间、含不含税 —— 写在合计行下面 */
+  note?: string;
   /** 地板用量（可选）：合计行之后单独一节，与界面同一个标题 */
   floors?: readonly ShopFloor[];
   /** S27d 装修用量（可选）：地板之后再一节 */
@@ -540,6 +545,7 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
       (tail.length ? `（${tail.join('、')}）` : '') +
       (maybe ? ' · ' + maybe : '')
   );
+  if (opts.note) L.push(opts.note);
   if (opts.floors && opts.floors.length) {
     L.push('', '地面用量（按房间面积，不含损耗）');
     for (const f of opts.floors)
