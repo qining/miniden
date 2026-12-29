@@ -9324,4 +9324,152 @@ export const FLOWS = [
       await t.eval(`document.querySelector('#unitSeg button[data-u="cm"]').click()`);
     },
   },
+
+  {
+    name: 's33-phone',
+    title:
+      '手机只看版（390×844，真触摸）：打开备份 → 平面图拖和捏、点一件看价格 → 3D 拖着看 → 清单 → 什么都改不动；拉宽窗口回到完整界面',
+    run: async (t) => {
+      const snap = () => t.eval(`JSON.stringify([DOC.walls, DOC.windows, DOC.doors, state.items])`);
+      const tap = async (p) => {
+        await t.touch('touchStart', [{ ...p, id: 1 }]);
+        await t.touch('touchEnd', []);
+        await new Promise((r) => setTimeout(r, 80));
+      };
+      const swipe = async (a, b) => {
+        await t.touch('touchStart', [{ ...a, id: 1 }]);
+        for (let i = 1; i <= 6; i++)
+          await t.touch('touchMove', [{ x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6, id: 1 }]);
+        await t.touch('touchEnd', []);
+        await new Promise((r) => setTimeout(r, 80));
+      };
+      const nav = async (v) => tap(await t.rectOf(`#phNav button[data-v="${v}"]`));
+
+      await t.step('电脑上摆好两件，存一份备份');
+      await t.eval(`(()=>{const KV=catalogAll().find(e=>/^KIVIK/.test(e.name)&&e.kind==='sofa').id; createBlankPlan(); setWallEdit(true,'build'); document.querySelector('#wtoolSeg button[data-t="wall"]').click();
+        wallEdit.drawPts=[[0,0],[24,0],[24,16],[0,16],[0,0]]; applyDrawWallChain(); setWallEdit(false); addItem(KV,{x:12,y:5}); addItem(KV,{x:12,y:12}); selOnly(null); drawFurniture();})()`);
+      const files = t.tmpPack('s33-phone.json', JSON.parse(await t.eval(`exportBackupJSON()`)));
+
+      await t.step('手机尺寸：只剩平面图和底下四个按钮');
+      await t.viewport(390, 844);
+      await t.waitFor(`document.body.classList.contains('phone')`, 5000, '手机只看版');
+      const gone = await t.eval(
+        `['#catalog','#modeSeg','#btnMore','#undoSeg','#propsTabs','#narrowTip','#totals'].filter(q=>{const r=document.querySelector(q).getBoundingClientRect(); return r.width>0&&r.height>0;})`
+      );
+      const fit = await t.eval(
+        `(()=>{const f=[...document.querySelectorAll('#furn .furn')].map(e=>e.getBoundingClientRect()); return {over:document.documentElement.scrollWidth, w:svg.getBoundingClientRect().width, in:f.length===2&&f.every(r=>r.left>=0&&r.right<=390&&r.top>49&&r.bottom<792)};})()`
+      );
+      t.assert(
+        's33-phone-layout',
+        !gone.length && fit.over <= 390 && fit.w === 390 && fit.in,
+        `${gone.join()} ${JSON.stringify(fit)}`
+      );
+
+      await t.eval(`document.querySelector('#miFirstRun').click()`);
+      const wel = await t.eval(
+        `[...document.querySelectorAll('#firstRun button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>b.textContent)`
+      );
+      await t.shot('s33-phone-welcome');
+      t.assert('s33-phone-welcome', wel.length === 2 && /收到的备份/.test(wel[0]), wel.join(' / '));
+      await t.eval(`closeFirstRun()`);
+
+      await t.step('打开备份…');
+      const pid = await t.eval('PLAN_ID');
+      const op = await t.rectOf('#phOpen');
+      await t.setFiles('#fileDoc', files);
+      await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
+      await t.shot('s33-phone-restore');
+      await tap(await t.rectOf('#docOk'));
+      await t.waitFor(`PLAN_ID!==${JSON.stringify(pid)} && state.items.length===2`, 8000, '恢复好');
+      t.assert('s33-phone-restore', op.w >= 60, '按钮看得见，恢复好了');
+      const base = await snap();
+
+      await t.step('点一件沙发：名字、尺寸、价格');
+      const it = await t.eval(`[state.items[0].x, state.items[0].y]`);
+      let p = await t.planPoint(it[0], it[1]);
+      await tap(p);
+      const card = await t.eval(`document.querySelector('#phCard').textContent`);
+      await t.shot('s33-phone-2d');
+      const lap = await t.eval(
+        `(()=>{const a=document.querySelector('#toast').getBoundingClientRect(), b=document.querySelector('#phCard').getBoundingClientRect(); return {h:a.height, gap:b.top-a.bottom};})()`
+      );
+      t.assert('s33-phone-toast', lap.h < 120 && lap.gap > 0, `提示条高 ${lap.h}，离价格卡 ${lap.gap}`);
+      t.assert('s33-phone-card', /KIVIK/.test(card) && /\$\d/.test(card) && /产品页/.test(card), card);
+
+      await t.step('在沙发上拖 = 平移；两指 = 缩放');
+      const vb0 = await t.eval(`({...vb})`);
+      await swipe(p, { x: p.x + 60, y: p.y + 80 });
+      const vb1 = await t.eval(`({...vb})`);
+      await t.touch('touchStart', [
+        { x: 150, y: 400, id: 1 },
+        { x: 240, y: 400, id: 2 },
+      ]);
+      for (let i = 1; i <= 5; i++)
+        await t.touch('touchMove', [
+          { x: 150 - i * 12, y: 400, id: 1 },
+          { x: 240 + i * 12, y: 400, id: 2 },
+        ]);
+      await t.touch('touchEnd', []);
+      const vb2 = await t.eval(`({...vb})`);
+      await tap(await t.planPoint(it[0], it[1]));
+      t.assert(
+        's33-phone-pan',
+        vb1.x < vb0.x && vb1.y < vb0.y && vb1.w === vb0.w,
+        `${vb0.x.toFixed(1)} → ${vb1.x.toFixed(1)}`
+      );
+      t.assert('s33-phone-pinch', vb2.w < vb1.w * 0.8, `${vb1.w.toFixed(1)} → ${vb2.w.toFixed(1)}`);
+      t.assert('s33-phone-2d-readonly', (await snap()) === base, '家具和墙一点没动');
+
+      await t.step('清单');
+      await nav('list');
+      const li = await t.eval(
+        `(()=>{const r=document.querySelector('#plRows .plRow').getBoundingClientRect(), c=document.querySelector('#plCopy').getBoundingClientRect(); return {w:r.width, copy:c.width, txt:document.querySelector('#placedList').innerText.slice(0,160)};})()`
+      );
+      await t.shot('s33-phone-list');
+      t.assert('s33-phone-list', li.w > 300 && li.copy > 50 && /KIVIK/.test(li.txt), li.txt.replace(/\s+/g, ' '));
+
+      await t.step('3D：在家具上拖 = 绕着看，家具不动');
+      await nav('doll');
+      await t.waitFor(
+        `three && three.camMode!=='fp' && document.querySelector('#loading3d').style.display==='none'`,
+        60000,
+        '3D 好了'
+      );
+      const cam0 = await t.eval(`three.cam.position.toArray().map(v=>+v.toFixed(3)).join()`);
+      await swipe({ x: 195, y: 420 }, { x: 290, y: 440 });
+      await t.waitFor(
+        `three.cam.position.toArray().map(v=>+v.toFixed(3)).join()!==${JSON.stringify(cam0)}`,
+        8000,
+        '镜头转了'
+      );
+      await t.shot('s33-phone-3d');
+      t.assert('s33-phone-3d', (await snap()) === base, '镜头转了，家具没动');
+      await nav('fp');
+      await t.waitFor(`three.camMode==='fp'`, 30000, '室内');
+      const on = await t.eval(`document.querySelector('#phNav .on').textContent`);
+      await t.shot('s33-phone-fp');
+      t.assert('s33-phone-fp', on === '室内', on);
+
+      await t.step('拉宽窗口：完整界面回来，能改');
+      await nav('2d');
+      await tap(await t.planPoint(it[0], it[1]));
+      // 键盘放在触摸之后：无头 Chrome 先收键盘事件再收触摸会不应答（鼠标点照常）
+      for (const k of [
+        ['Delete', 'Delete', 46],
+        ['r', 'KeyR', 82],
+        ['ArrowLeft', 'ArrowLeft', 37],
+      ])
+        await t.key(...k);
+      t.assert('s33-phone-keys-readonly', (await snap()) === base, '点着一件按 Delete / R / 方向键：不动');
+      await t.viewport(1500, 1000);
+      await t.shot('s33-phone-widen'); // 无头 Chrome 收过键盘事件后不再自己出帧，resize 跟着帧走：截图带出一帧
+      await t.waitFor(`!document.body.classList.contains('phone')`, 8000, '回到完整界面');
+      p = await t.planPoint(it[0], it[1]);
+      await t.click(p);
+      const back = await t.eval(
+        `({sel:selected!=null, cat:document.querySelector('#catalog').getBoundingClientRect().width, nav:document.querySelector('#phNav').getBoundingClientRect().height})`
+      );
+      t.assert('s33-phone-back', back.sel && back.cat > 200 && back.nav === 0, JSON.stringify(back));
+    },
+  },
 ];

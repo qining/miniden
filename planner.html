@@ -80,6 +80,33 @@
   #saveState.bad{color:var(--warn);} #saveState.bad .dot{background:var(--warn);}
   #saveState.blink .dot{animation:saveBlink .36s var(--ease);}
   @keyframes saveBlink{50%{opacity:.35}}
+  /* ---------- 手机只看版（body.phone，见 phoneUI）：看平面图 / 3D / 室内 / 清单，打开收到的备份；不能改 ---------- */
+  #phNav, #phCard, #phOpen, .phOnly{display:none;} body.phone .phOnly{display:block;}
+  body.phone #modeSeg, body.phone #topbar .vsep, body.phone #viewSeg, body.phone #undoSeg, body.phone #saveState, body.phone #btnMore, body.phone #btnHelp,
+  body.phone #catalog, body.phone #catTab, body.phone #propsTab, body.phone .splitter, body.phone #hint, body.phone #wMsg, body.phone #totals, body.phone #measSeg, body.phone #btnBaseChip,
+  body.phone #zoomIn, body.phone #zoomOut, body.phone #wallbar, body.phone #underlayNote, body.phone #modeNote, body.phone #emptyCard .mnBtns, body.phone #ecBody,
+  body.phone #propsTabs, body.phone #tabInspPane, body.phone #plBudget, body.phone .plRow .loc, body.phone .plRow .x,
+  body.phone #planMenu .setRow, body.phone #planMenu .mdiv, body.phone #planMenu .setNote, body.phone #btnPlanNew, body.phone #btnPlanDup, body.phone #crumbImport, body.phone #btnPlanDel,
+  body.phone #lvDrop .lvRow, body.phone #lvNote, body.phone #lvPanel, body.phone #layPanel .layActs, body.phone #layPanel .layNote, body.phone #layPanel .layEdit, body.phone #btnViewSave, body.phone #btnPT, body.phone #ptDiv,
+  body.phone #settingsPanel #setCurRow ~ .mdiv, body.phone #settingsPanel .mg, body.phone #settingsPanel .setRow:has(#btnPackImport), body.phone #settingsPanel .setRow:has(#packSel),
+  body.phone #firstRun .frRow, body.phone #frImport, body.phone #frBlank, body.phone #firstRun .frNum, body.phone #firstRun .frSub{display:none !important;}
+  body.phone #topbar{gap:6px; padding:0 10px;} body.phone #phOpen{display:block;}
+  body.phone #topbar .btn{height:36px;}
+  body.phone #crumbs{max-width:calc(100% - 24px);} body.phone.v3d #crumbs{max-width:calc(100% - 130px);} body.phone #crumbs > button, body.phone #crumbLevel, body.phone #layBtn{height:36px; max-width:34vw;}
+  body.phone #stageTR .btn{height:40px;} body.phone .menu .mi{padding:11px 10px;} body.phone .menu{max-width:calc(100vw - 12px);}
+  body.phone #zoomCtl{bottom:12px;} body.phone #zoomCtl .btn{height:40px;}
+  body.phone #toast{top:64px !important; bottom:auto !important; height:auto; width:auto; min-width:min(300px, 86%);}
+  body.phone #phNav{display:flex; order:9; flex:none; border-top:1px solid var(--line); background:var(--panel); padding-bottom:env(safe-area-inset-bottom, 0);}
+  body.phone button{touch-action:manipulation;}
+  #phNav button{flex:1; height:52px; border:none; background:none; color:var(--muted); font-size:15px; font-weight:600; border-top:2px solid transparent;}
+  #phNav button.on{color:var(--text); border-top-color:var(--accent);}
+  body.phone #props{display:none; position:absolute; inset:0; width:auto !important; max-width:none; min-width:0; z-index:15; border:none; overflow-y:auto; padding-top:14px;}
+  body.phone.phList #props{display:block !important;} body.phone.phList #tabListPane{display:block !important;}
+  body.phone #placedList{pointer-events:none;} body.phone #plExport{pointer-events:auto;} body.phone .plRow{padding-top:8px; padding-bottom:8px; font-size:14px;} body.phone #plExport .btn{height:40px;}
+  body.phone #phCard.show{display:block;}
+  #phCard{position:absolute; left:8px; right:8px; bottom:8px; z-index:14; padding:12px 44px 12px 14px; border-radius:12px; background:var(--menu-bg); border:1px solid var(--line); box-shadow:var(--shadow-pop); font-size:14px; line-height:1.6;}
+  #phCard b{display:block; font-size:15px;} #phCard .m{color:var(--muted);} #phCard a{color:var(--accent);} #phCard button{position:absolute; right:4px; top:4px; width:40px; height:40px; border:none; background:none; color:var(--muted); font-size:20px;}
+  #furn .furn.phSel > *{filter:drop-shadow(0 0 2px #4c8dff) drop-shadow(0 0 2px #4c8dff);}
   @media (max-width:1359px){ #undoSeg .ut{display:none;} }
   /* F3：下拉菜单（文件 / 设置 / 帮助 / 户型 / 楼层 / 方案 / 底图 / 场景 共用） */
   .menu{position:fixed; z-index:40; min-width:240px; max-width:360px; padding:6px; background:var(--menu-bg); border:1px solid var(--line);
@@ -925,6 +952,7 @@
   </div>
   <div class="spacer"></div>
   <button class="btn ghost" id="saveState" title="保存在这台电脑的这个浏览器里。换电脑或清理浏览器数据之前，请下载一份完整备份。"><span class="dot"></span><span class="t">已自动保存</span></button>
+  <button class="btn" id="phOpen" type="button">打开备份…</button>
   <button class="btn ghost" id="btnMore" aria-expanded="false" title="文件：导入户型图、备份与恢复、导出图片">文件 ▾</button>
   <button class="btn ghost icon" id="btnSettings" aria-expanded="false" title="设置：长度单位、币种与汇率、目录扩展包">⚙</button>
   <button class="btn ghost icon" id="btnHelp" aria-expanded="false" title="帮助：快速上手、键盘与鼠标">?</button>
@@ -1002,8 +1030,10 @@
   <div class="setNote" id="underlayNoImg" style="display:none"></div>
   <div class="setNote" id="baseLiteNote">描图时的浓淡在「改户型」里另外记着；移动、重新标定、删除底图也在那里</div>
 </div>
+<nav id="phNav" aria-label="看哪一页"><button type="button" data-v="2d">平面图</button><button type="button" data-v="doll">3D</button><button type="button" data-v="fp">室内</button><button type="button" data-v="list">清单</button></nav>
 <div id="firstRun" style="display:none">
   <h3>欢迎来到 MiniDen</h3>
+  <p class="phOnly" style="line-height:1.7">手机上可以看平面图、3D 和购物清单，不能改；要摆家具、改户型请用电脑打开。<br>有人发了备份文件（.json）给你，点下面「打开收到的备份…」。</p>
   <p class="frSub">在真实尺寸的户型里摆家具、换地板，顺手算出要买什么。<br>选一种开始；以后可以在「? 帮助 → 快速上手」再打开这张卡。</p>
   <div class="frRow"><span class="frNum">1</span><div><b>用<span class="bwWord">示例户型</span>直接试</b>
     <span>从左边目录点一件家具放进平面图 → 切到「3D 俯瞰」看效果 → 右边「清单」里就是采购单和合计。想比较两种摆法：左上角「方案 ▾ → 复制当前方案」。</span></div></div>
@@ -1434,6 +1464,7 @@
     <div id="wMsg"></div>
     <div id="totals"></div>
     <div id="zoomCtl" role="group" aria-label="缩放"><button class="btn icon" id="zoomIn" type="button" title="放大（滚轮往前 / 两指张开）" aria-label="放大">＋</button><button class="btn icon" id="zoomOut" type="button" title="缩小（滚轮往后 / 两指捏拢）" aria-label="缩小">−</button><button class="btn" id="zoomFit" type="button" title="适配：整个户型放回画布里（F）">适配</button></div>
+    <div id="phCard" role="status"></div>
     <div id="loading3d" style="display:none">
       <div class="spin"></div><span id="loadTxt">正在生成 3D 场景…</span>
     </div>
@@ -6106,7 +6137,7 @@ function fit2DToContent(){
   } else {
     /* F1：画布四角有浮层（左上面包屑、右上量尺寸 / 场景、左下提示、右下清单芯片）——取景时上下各让出它们的高度，
        户型不被盖住（以前只留 1.2ft 的边：改户型时左栏收起、户型放大，墙角正好落在面包屑底下，点不到手柄） */
-    const PT=56, PB=64, PL=24, PR=56, cw=(x1-x0)+0.6*S, ch=(y1-y0)+0.6*S;   // S28-79：右边多让出「＋ / − / 适配」那一列
+    const ph=isPhone(), PT=56, PB=ph?20:64, PL=ph?10:24, PR=ph?10:56, cw=(x1-x0)+0.6*S, ch=(y1-y0)+0.6*S;   // S28-79：右边多让出「＋ / − / 适配」那一列
     const k=Math.max(cw/Math.max(80, r.width-PL-PR), ch/Math.max(80, r.height-PT-PB));
     const w=r.width*k, h=r.height*k;
     vb={x:cx - (PL + (r.width-PL-PR)/2)*k, y:cy - (PT + (r.height-PT-PB)/2)*k, w, h};
@@ -9149,7 +9180,7 @@ function narrowTipUI(){
   const e=$('#narrowTip'); if(!e) return;
   let off = CALIB || IMGONLY || /^#ui:/.test(location.hash) || !!window.__MINIDEN_BENCH__;
   if(!off){ try{ off = STORE.get(NARROW_KEY)==='1'; }catch(_){} }
-  e.style.display = (!off && window.innerWidth < 1000) ? 'flex' : 'none';
+  e.style.display = (!off && !isPhone() && window.innerWidth < 1000) ? 'flex' : 'none';
 }
 $('#narrowTipX').onclick=()=>{ try{ STORE.set(NARROW_KEY, '1'); }catch(e){} $('#narrowTip').style.display='none'; };
 window.addEventListener('resize', narrowTipUI);
@@ -31708,6 +31739,7 @@ function schedule3DRebuild(){
 function setView(v){
   if(_roomSummary){ _roomSummary=null; setTimeout(()=>updateProps(), 0); }   // QA R3-2：摘要卡只属于 2D 摆家具
   if(v === '3d') v = 'doll';                       // 兼容旧调用
+  setTimeout(phoneNavUI, 0);
   // 光追进行中不许换视角：相机位姿是渲染的输入（开始那一刻就冻结），切走等于让出图属于另一个取景。
   // restoreState 传的是当前视图，不会被这条挡住。
   if(three && three.photo && v !== state.view){ photoBusy('视角'); return; }
@@ -35247,6 +35279,7 @@ var _deselTap=null;   // S29d 复核第 2 轮 ADV-01：俯瞰里点空地清掉�
     if(_deselTap) _deselTap.downs++;              // 复核第 2 轮 ADV-01：点空地之后又按下了几次（双击的第二下 = 1 次）
     if(!three || !is3D() || wallEdit.on || (ev.button!==0 && ev.button!==2)) return;
     if(three.camMode==='fp') return;              // 室内视角只走动/看，不动家具（会误触）
+    if(isPhone()){ phTap={x:ev.clientX, y:ev.clientY, t:performance.now(), id:ev.pointerId, uid:(pickFurniture(ev)||{}).uid}; return; }   // 手机只看：拖 = 绕着看，点一下 = 看这件是什么
     const hit=pickFurniture(ev);
     if(!hit){                                     // 左键拖空白 = 绕着看、右键拖空白 = 平移镜头（OrbitControls 照旧）
       if(ev.button===0 && !ev.shiftKey && (selected!=null || selUids().length)) tap={x:ev.clientX, y:ev.clientY, t:performance.now(), id:ev.pointerId, moved:false};
@@ -37454,7 +37487,60 @@ STORE.onHydrate((keys)=>{
   if(typeof updateTotals==='function') updateTotals();
   toast('已从浏览器存档（IndexedDB）里恢复', 4000);
 });
+/* =====================================================================
+   手机只看版（潜在用户试用 #3：伴侣多半用手机看）。窄屏（≤ 640px）或小触屏（手机横过来）自动进；电脑上把窗口拉宽就回到完整界面。
+   只看：平面图拖 = 平移、两指 = 缩放，点一件 = 底下出名字 / 尺寸 / 价格 / 链接；3D、室内、清单各一页；顶上「打开备份…」。
+   改东西的入口全藏起来，画布上的指针和键盘也在这里拦掉 —— 不靠「藏了按钮就改不了」。
+   ===================================================================== */
+var phTap=null;
+function isPhone(){ return document.body.classList.contains('phone'); }
+function phoneWanted(){
+  if(CALIB || IMGONLY || /^#ui:/.test(location.hash) || window.__MINIDEN_BENCH__) return false;
+  const w=window.innerWidth, h=window.innerHeight; if(w<=640) return true;
+  return h<=500 && w<=1000 && !!window.matchMedia && matchMedia('(pointer:coarse)').matches;
+}
+function phoneNavUI(){ if(!isPhone()) return; const list=document.body.classList.contains('phList');
+  for(const b of document.querySelectorAll('#phNav button')){ const on = list ? b.dataset.v==='list' : b.dataset.v===state.view; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); } }
+function phoneCard(uid){
+  const e=$('#phCard'); document.querySelectorAll('#furn .phSel').forEach(x=>x.classList.remove('phSel'));
+  const it = uid==null ? null : state.items.find(i=>i.uid===uid), sp = it && itemSpec(it);
+  e.classList.toggle('show', !!sp); if(!sp){ e.textContent=''; return; }
+  const g=gFurn && gFurn.querySelector('.furn[data-uid="'+uid+'"]'); if(g) g.classList.add('phSel');
+  const own=!isBuiltIn(sp) && itemSt(it), pr=isBuiltIn(sp) ? '房子自带' : [fmtPrice(sp) || '无价', own==='own' ? '已有' : own==='maybe' ? '候选' : ''].filter(Boolean).join(' · '), u=isBuiltIn(sp) ? '' : productUrl(sp);
+  e.innerHTML='<b>'+escHtml(sp.name||'自定义家具')+'</b><span class="m">'+escHtml(fmtDims(sp))+'</span><br>'+escHtml(pr)+(/^https?:\/\//i.test(u) ? ' · <a target="_blank" rel="noopener" href="'+escTxt(u)+'">产品页 ↗</a>' : '')+'<button type="button" aria-label="关闭">×</button>';
+  e.querySelector('button').onclick=()=>phoneCard(null);
+}
+function phoneUI(){
+  const want=phoneWanted(); if(want===isPhone()) { if(want && state.view==='2d') fit2DToContent(); return; }
+  if(want){
+    if(typeof closeMenus==='function') closeMenus();
+    if(wallEdit.on) setWallEdit(false); if(meas.on) measEnd(); if(lvMove) setLvMove(false);
+    if(selUids().length || selected!=null){ selOnly(null); drawFurniture(); }
+  }
+  document.body.classList.toggle('phone', want); document.body.classList.remove('phList'); phoneCard(null);
+  updateProps(); narrowTipUI(); phoneNavUI(); if(state.view==='2d') fit2DToContent(); fitCanvasSoon();
+}
+$('#phOpen').onclick=()=>{ $('#phOpen').blur(); $('#btnImportDoc').click(); };
+document.querySelectorAll('#phNav button').forEach(b=>{ b.onclick=()=>{ const v=b.dataset.v; b.blur(); closeMenus(); phoneCard(null);
+  document.body.classList.toggle('phList', v==='list'); if(v==='list') updatePlacedList(); else if(v!==state.view) setView(v); phoneNavUI(); }; });
+{ let pan=null;
+  /* 挂在捏合（_ptrs）后面：两指时它先停掉传播，这里收不到，单指的平移就地作废 */
+  svg.addEventListener('pointerdown', ev=>{ if(!isPhone()) return; ev.stopImmediatePropagation(); ev.preventDefault();
+    const f=ev.target.closest && ev.target.closest('.furn'); pan={id:ev.pointerId, x:ev.clientX, y:ev.clientY, x0:ev.clientX, y0:ev.clientY, uid:f ? +f.dataset.uid : null, moved:false};
+    try{ svg.setPointerCapture(ev.pointerId); }catch(e){} }, true);
+  svg.addEventListener('pointermove', ev=>{ if(!isPhone()) return; ev.stopImmediatePropagation(); if(!pan || pan.id!==ev.pointerId) return;
+    if(!pan.moved && Math.hypot(ev.clientX-pan.x0, ev.clientY-pan.y0)<6) return;
+    pan.moved=true; pan2DBy(pan.x-ev.clientX, pan.y-ev.clientY); pan.x=ev.clientX; pan.y=ev.clientY; }, true);
+  svg.addEventListener('pointerup', ev=>{ if(!isPhone()) return; ev.stopImmediatePropagation(); const p=pan; pan=null; if(p && p.id===ev.pointerId && !p.moved) phoneCard(p.uid); }, true);
+  svg.addEventListener('pointercancel', ()=>{ pan=null; }, true);
+  document.addEventListener('pointerdown', ev=>{ if(pan && ev.pointerId!==pan.id) pan=null; }, true);   // 第二根手指落下 = 捏合：平移作废，免得松开一根手指时跳一下
+  for(const t of ['dblclick','contextmenu']) svg.addEventListener(t, ev=>{ if(isPhone()){ ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+  $('#c3d').addEventListener('pointerup', ev=>{ const t=phTap; phTap=null; if(!t || !isPhone() || t.id!==ev.pointerId || Math.hypot(ev.clientX-t.x, ev.clientY-t.y)>8 || performance.now()-t.t>500) return; phoneCard(t.uid==null ? null : t.uid); });
+  window.addEventListener('keydown', ev=>{ if(!isPhone()) return; const t=ev.target; if(t && /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) return; if(!['Escape','Tab','Enter'].includes(ev.key)) ev.stopImmediatePropagation(); }, true);
+  window.addEventListener('resize', phoneUI);
+}
 window.addEventListener('hashchange', ()=>location.reload()); // hash 切换时强制重载，避免旧页面残留
+phoneUI();
 // 同步3D当家具变动（简单节流）
 const _origDraw = drawFurniture;
 drawFurniture = function(){ _origDraw(); if(three && is3D()) sync3D(); };
