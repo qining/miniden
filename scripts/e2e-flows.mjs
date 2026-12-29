@@ -9526,8 +9526,21 @@ export const FLOWS = [
       );
       const good = t.tmpPack('s34-good.json', JSON.parse(await t.eval(`exportBackupJSON()`)));
       const bad = t.tmpPack('s34-bad.json', { hello: 1 });
+      /* 读文件失败要出声：第一次失败会自己再试，两次都失败才提示 */
+      const rd = (k) =>
+        t.eval(
+          `new Promise(r=>{let n=0; readFileText({name:'x.json', text:()=>++n<=${k} ? Promise.reject(new Error('NotReadable')) : Promise.resolve('ok')}).then(v=>r(v+n)); setTimeout(()=>r(document.querySelector('#toast').textContent), 900);})`
+        );
+      const [r1, r2] = [await rd(1), await rd(9)];
+      t.assert('s34-unreadable', r1 === 'ok2' && /读不了「x.json」/.test(r2), JSON.stringify([r1, r2]));
+      await t.eval(`(()=>{window.__log=[]; const o=console.warn; console.warn=(...a)=>{__log.push(a.map(String).join(' ')); o(...a);};
+        document.querySelector('#fileDoc').addEventListener('change', ()=>__log.push('change'), true); new MutationObserver(()=>__log.push('提示：'+document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), {childList:true});})()`);
       await t.setFiles('#fileDoc', bad);
-      await t.waitFor(`/不是 MiniDen 的备份/.test(document.querySelector('#toast').textContent)`, 20000, '说人话');
+      await t
+        .waitFor(`/不是 MiniDen 的备份/.test(document.querySelector('#toast').textContent)`, 20000, '说人话')
+        .catch(async (e) => {
+          throw new Error(e.message + ' · 页面上发生的：' + (await t.eval(`JSON.stringify(__log)`)));
+        });
       await t.setFiles('#fileDoc', good);
       await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
       const info = await t.eval(`document.querySelector('#docInfo').textContent`);
