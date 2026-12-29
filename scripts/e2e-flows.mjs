@@ -9633,7 +9633,9 @@ export const FLOWS = [
         `(()=>{const r=document.querySelector('#c3d').getBoundingClientRect(); for(let y=0.5;y<0.95;y+=0.05) for(const x of [0.5,0.3,0.7]){ const e={clientX:r.x+r.width*x, clientY:r.y+r.height*y}; if((pickFurniture(e)||{}).uid!=null) continue; const h=pick3DRay(e)[0]; if(h && Math.abs(h.point.y-curElev())<0.1 && insideFloorPt(h.point.x,h.point.z)) return {x:e.clientX, y:e.clientY}; } return null;})()`
       );
       await tap(spot);
-      await new Promise((r) => setTimeout(r, 1200));
+      await t
+        .waitFor(`Math.hypot(three.cam.position.x-(${f2.x}), three.cam.position.z-(${f2.z}))>0.3`, 15000, '走过去')
+        .catch(() => {});
       const f3 = await pose();
       await t.shot('s34-phone-fp-rooms');
       t.assert('s34-phone-tap-walk', Math.hypot(f3.x - f2.x, f3.z - f2.z) > 0.3, JSON.stringify([spot, f3]));

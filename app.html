@@ -33391,7 +33391,7 @@ var _deselTap=null;   // S29d 复核第 2 轮 ADV-01：俯瞰里点空地清掉�
     if(_deselTap) _deselTap.downs++;              // 复核第 2 轮 ADV-01：点空地之后又按下了几次（双击的第二下 = 1 次）
     if(!three || !is3D() || wallEdit.on || (ev.button!==0 && ev.button!==2)) return;
     if(three.camMode==='fp') return;              // 室内视角只走动/看，不动家具（会误触）
-    if(isPhone()){ phTap={x:ev.clientX, y:ev.clientY, t:performance.now(), id:ev.pointerId, uid:(pickFurniture(ev)||{}).uid}; return; }   // 手机只看：拖 = 绕着看，点一下 = 看这件是什么
+    if(isPhone()){ phTap={x:ev.clientX, y:ev.clientY, t:ev.timeStamp, id:ev.pointerId, uid:(pickFurniture(ev)||{}).uid}; return; }   // 手机只看：拖 = 绕着看，点一下 = 看这件是什么
     const hit=pickFurniture(ev);
     if(!hit){                                     // 左键拖空白 = 绕着看、右键拖空白 = 平移镜头（OrbitControls 照旧）
       if(ev.button===0 && !ev.shiftKey && (selected!=null || selUids().length)) tap={x:ev.clientX, y:ev.clientY, t:performance.now(), id:ev.pointerId, moved:false};
@@ -33823,7 +33823,7 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
     if(three.dragging3D) return;                 // 正在拖家具，不要同时转头
     /* 两指：以前第二根手指接着喂同一个 drag，两指位置来回跳 = 画面猛转。现在两指 = 前后走 / 横着挪，张开 = 往前 */
     if(e.pointerType==='touch'){ fing.set(e.pointerId, {x:e.clientX, y:e.clientY}); if(fing.size>=2){ drag=null; two=twoNow(); return; } }
-    drag={x:e.clientX, y:e.clientY, btn:e.button, id:e.pointerId, x0:e.clientX, y0:e.clientY, t:performance.now(), far:false};
+    drag={x:e.clientX, y:e.clientY, btn:e.button, id:e.pointerId, x0:e.clientX, y0:e.clientY, t:e.timeStamp, far:false};
     try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
   });
   const fing=new Map(); let two=null;
@@ -33851,7 +33851,7 @@ function pick3DIsClick(ev){ const d=_pick3DDown; return !!d && !d.moved && Math.
   });
   const end=e=>{ fing.delete(e.pointerId); if(fing.size<2) two=null; if(drag && drag.id===e.pointerId){ const d=drag; drag=null;
     /* 手机：点一下就行 —— 点家具 = 看这件，点地面 = 走过去（隔着墙 / 家具看不见的地面不算） */
-    if(isPhone() && e.type==='pointerup' && !d.far && performance.now()-d.t<500 && three && three.camMode==='fp' && is3D()){ const pf=pickFurniture(e);
+    if(isPhone() && e.type==='pointerup' && !d.far && e.timeStamp-d.t<2000 /* 没拖开就算点：慢手机上画一帧就要几百毫秒，500ms 会漏 */ && three && three.camMode==='fp' && is3D()){ const pf=pickFurniture(e);
       if(pf && pf.uid!=null) phoneCard(pf.uid); else { phoneCard(null); const h=pick3DRay(e)[0]; if(h && Math.abs(h.point.y-curElev())<0.2 && insideFloorPt(h.point.x, h.point.z)) walkTo(h.point.x, h.point.z); } } try{ canvas.releasePointerCapture(e.pointerId); }catch(_){} } };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
@@ -35717,7 +35717,7 @@ var phFpTip=false;
   svg.addEventListener('pointercancel', ()=>{ pan=null; }, true);
   document.addEventListener('pointerdown', ev=>{ if(pan && ev.pointerId!==pan.id) pan=null; }, true);   // 第二根手指落下 = 捏合：平移作废，免得松开一根手指时跳一下
   for(const t of ['dblclick','contextmenu']) svg.addEventListener(t, ev=>{ if(isPhone()){ ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
-  $('#c3d').addEventListener('pointerup', ev=>{ const t=phTap; phTap=null; if(!t || !isPhone() || t.id!==ev.pointerId || Math.hypot(ev.clientX-t.x, ev.clientY-t.y)>8 || performance.now()-t.t>500) return; phoneCard(t.uid==null ? null : t.uid); });
+  $('#c3d').addEventListener('pointerup', ev=>{ const t=phTap; phTap=null; if(!t || !isPhone() || t.id!==ev.pointerId || Math.hypot(ev.clientX-t.x, ev.clientY-t.y)>8 || ev.timeStamp-t.t>2000) return; phoneCard(t.uid==null ? null : t.uid); });
   window.addEventListener('keydown', ev=>{ if(!isPhone()) return; const t=ev.target; if(t && /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) return; if(!['Escape','Tab','Enter'].includes(ev.key)) ev.stopImmediatePropagation(); }, true);
   window.addEventListener('resize', phoneUI);
 }
