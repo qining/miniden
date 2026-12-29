@@ -3076,7 +3076,7 @@ async function run3DTest() {
         refresh();
         T(
           's30n-generic-says-reference',
-          /不计价/.test(tv[0]) && /参考/.test(tv[1]) && /799\.99|800/.test(wa[0]) && /产品页/.test(wa[1]),
+          /通用尺寸，目录没价/.test(tv[0]) && /参考/.test(tv[1]) && /799\.99|800/.test(wa[0]) && /产品页/.test(wa[1]),
           '电视 ' + tv.join(' / ') + ' · 洗衣机 ' + wa.join(' / ')
         );
       }
