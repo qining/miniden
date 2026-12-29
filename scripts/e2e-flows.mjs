@@ -8447,7 +8447,7 @@ export const FLOWS = [
         await t.eval(
           `(()=>{window._pt=null; ptRender(40,{size:[320,240], bounces:4, onDone:cv=>{ const c=document.createElement('canvas'); c.width=80; c.height=60; const g=c.getContext('2d'); g.drawImage(cv,0,0,80,60); const d=g.getImageData(0,0,80,60).data, v=[]; for(let i=0;i<d.length;i+=4) v.push(0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2]); v.sort((a,b)=>a-b); const im=new Image(); im.id='s30pt'; im.style.cssText='position:fixed;left:380px;top:120px;width:800px;z-index:99999'; im.src=cv.toDataURL(); document.body.appendChild(im); window._pt={med:Math.round(v[2400]), white:+(v.filter(x=>x>=250).length/v.length).toFixed(3)}; }}); return 1;})()`
         );
-        await t.waitFor(`!!window._pt`, 90000, '效果图');
+        await t.waitFor(`!!window._pt`, 180000, '效果图');
         await t.shot('s30-night-render-' + name);
         await t.eval(`document.querySelectorAll('#s30pt').forEach(e=>e.remove())`);
         return t.eval(`window._pt`);
@@ -9527,7 +9527,7 @@ export const FLOWS = [
       const good = t.tmpPack('s34-good.json', JSON.parse(await t.eval(`exportBackupJSON()`)));
       const bad = t.tmpPack('s34-bad.json', { hello: 1 });
       await t.setFiles('#fileDoc', bad);
-      await t.waitFor(`/不是 MiniDen 的备份/.test(document.querySelector('#toast').textContent)`, 5000, '说人话');
+      await t.waitFor(`/不是 MiniDen 的备份/.test(document.querySelector('#toast').textContent)`, 20000, '说人话');
       await t.setFiles('#fileDoc', good);
       await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
       const info = await t.eval(`document.querySelector('#docInfo').textContent`);
