@@ -9207,4 +9207,121 @@ export const FLOWS = [
       );
     },
   },
+
+  {
+    name: 's33-trial',
+    title:
+      '潜在用户试用：欢迎卡开着就从备份恢复 → 确认框在最上面；英尺刷新后面积还是 sq ft；随手描四个角墙是直的；按加元看链接去加拿大站；衣柜离床太近会说',
+    run: async (t) => {
+      const seen = (sel) =>
+        t.eval(`(()=>{const e=document.querySelector('${sel}'), r=e.getBoundingClientRect();
+          const h=document.elementFromPoint(r.x+r.width/2, r.y+r.height/2); return r.width>0 && !!h && (h===e || e.contains(h));})()`);
+
+      await t.step('描墙：四个角各差一两个像素（不按 Shift）');
+      await t.eval(`createBlankPlan()`);
+      await t.waitFor(`PLAN_ID!==BUILTIN_PLAN_ID && DOC.walls.length===0`, 8000, '空白户型');
+      const pid = await t.eval('PLAN_ID');
+      await t.eval(`document.querySelector('#unitSeg button[data-u="ft"]').click()`);
+      await t.click('#btnWallEdit');
+      await t.click('#wtoolSeg button[data-t="wall"]');
+      const c = await t.eval(
+        `(()=>{const r=svg.getBoundingClientRect(), m=svg.getScreenCTM().inverse(); const q=(x,y)=>{const p=new DOMPoint(x,y).matrixTransform(m); return [p.x/S,p.y/S];}; return q(r.x+r.width/2, r.y+r.height/2);})()`
+      );
+      const base = await t.planPoint(c[0], c[1]);
+      const corner = [
+        [-220, -150],
+        [220, -148],
+        [218, 150],
+        [-218, 149],
+        [-220, -150],
+      ];
+      for (const [x, y] of corner) await t.click({ x: base.x + x, y: base.y + y });
+      await t.key('Enter', 'Enter', 13);
+      const walls = await t.eval(`DOC.walls.map(w=>({a:w.geom.a||w.geom.p1, b:w.geom.b||w.geom.p2, g:w.geom}))`);
+      const skew = await t.eval(
+        `effWalls().map(s=>Math.min(Math.abs(s.x1-s.x2), Math.abs(s.y1-s.y2))).reduce((a,b)=>Math.max(a,b),0)`
+      );
+      const lens = await t.eval(`effWalls().map(s=>+Math.hypot(s.x1-s.x2, s.y1-s.y2).toFixed(3))`);
+      t.assert('s33-trace-straight', walls.length === 4 && skew < 1e-6, `${walls.length} 段 · 最歪 ${skew}`);
+      t.assert('s33-trace-equal', lens[0] === lens[2] && lens[1] === lens[3], lens.join(' / '));
+      await t.shot('s33-trace');
+
+      await t.step('真的斜墙照样画得出来');
+      const n0 = walls.length;
+      await t.click({ x: base.x - 100, y: base.y - 60 });
+      await t.click({ x: base.x + 100, y: base.y - 30 });
+      await t.key('Enter', 'Enter', 13);
+      const slant = await t.eval(`(()=>{const s=effWalls().at(-1); return Math.abs(s.y1-s.y2);})()`);
+      t.assert('s33-slant-kept', (await t.eval('DOC.walls.length')) === n0 + 1 && slant > 0.3, `斜 ${slant}`);
+      await t.key('z', 'KeyZ', 90, 4);
+      await t.click('#wDone');
+
+      await t.step('刷新：面积还是 sq ft');
+      const txt = () => t.eval(`[...document.querySelectorAll('.roomlabel')].map(e=>e.textContent).join('|')`);
+      const before = await txt();
+      await t.reload();
+      const after = await txt();
+      t.assert('s33-unit-after-reload', /sq ft/.test(before) && after === before, `${before} → ${after}`);
+
+      await t.step('衣柜离床 18 cm：说出离床多远、走不过去，图上一条黄线');
+      await t.eval(`(()=>{const P=[60,0]; const b=catalogAll().find(e=>e.kind==='bed'&&e.w>=140), w=catalogAll().find(e=>e.kind==='wardrobe');
+        window.__bw=[b,w]; state.items=[{uid:9001,ref:b.id,x:P[0],y:P[1],rot:0},{uid:9002,ref:w.id,x:P[0]+cm2ft(b.w/2+18+w.d/2),y:P[1],rot:90}]; uidSeq=9003; selOnly(9002); drawFurniture(); updateProps();})()`);
+      const say = () => t.eval(`document.querySelector('#pClear').textContent`);
+      const s1 = await say(),
+        m1 = await t.eval(`document.querySelectorAll('.gapMarks line').length`);
+      await t.shot('s33-gap');
+      t.assert('s33-gap-front', /正面离「.+」只有 7".*柜门 \/ 抽屉开不全/.test(s1) && m1 >= 1, s1);
+      await t.eval(`(()=>{const i=state.items[1]; i.rot=270; drawFurniture(); updateProps();})()`);
+      const s2 = await say();
+      t.assert('s33-gap-aisle', /之间只有 7".*人走不过去/.test(s2), s2);
+      await t.eval(`(()=>{const i=state.items[1]; i.x+=cm2ft(60); drawFurniture(); updateProps();})()`);
+      const s3 = await say();
+      t.assert('s33-gap-ok', !/只有/.test(s3) && /离「.+」2' 7"/.test(s3), s3);
+      await t.eval(
+        `(()=>{const n=catalogAll().find(e=>e.kind==='nightstand'), b=__bw[0]; state.items[1]={uid:9002,ref:n.id,x:state.items[0].x+cm2ft(b.w/2+5+n.w/2),y:state.items[0].y,rot:0}; selOnly(9002); drawFurniture(); updateProps();})()`
+      );
+      const s4 = await say();
+      t.assert('s33-gap-nightstand-quiet', !/只有/.test(s4), s4);
+
+      await t.step('按加元看：有加拿大页的去加拿大站，没有的标明美国站');
+      const link = async (js, cur) =>
+        t.eval(
+          `(()=>{setCurrency('${cur}'); const e=catalogAll().find(${js}); state.items[1].ref=e.id; drawFurniture(); updateProps(); const a=document.querySelector('#pUrl'); return a.href+' '+a.textContent;})()`
+        );
+      const a1 = await link('e=>e.urlCA', 'cad'),
+        a2 = await link('e=>e.urlCA', 'usd'),
+        a3 = await link('e=>!e.noPrice&&!e.urlCA&&/ikea.com.us/.test(e.url)', 'cad');
+      t.assert(
+        's33-link-ca',
+        /ikea\.com\/ca\/en\/p\//.test(a1) && /ikea\.com\/us\//.test(a2) && /美国站/.test(a3),
+        [a1, a2, a3].join(' ; ')
+      );
+      const csvUrl = await t.eval(
+        `(()=>{setCurrency('cad'); state.items[1].ref=catalogAll().find(e=>e.urlCA).id; const r=shoppingListNow().rows.map(r=>r.url).join(); setCurrency('usd'); return r;})()`
+      );
+      t.assert('s33-csv-ca', /ikea\.com\/ca\//.test(csvUrl), csvUrl);
+
+      await t.step('欢迎卡开着，点「打开收到的备份…」选文件');
+      const json = await t.eval(`exportBackupJSON()`);
+      const files = t.tmpPack('s33-backup.json', JSON.parse(json));
+      await t.eval(`document.querySelector('#miFirstRun').click()`);
+      t.assert('s33-card-has-restore', await seen('#frRestore').catch(() => false), '卡上有「打开收到的备份…」');
+      await t.setFiles('#fileDoc', files);
+      await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
+      await t.shot('s33-restore');
+      t.assert('s33-restore-on-top', (await seen('#docOk')) && (await seen('#docInfo')), '确认框没被欢迎卡盖住');
+      await t.click('#docCancel');
+      t.assert('s33-card-back', await seen('#frStart'), '取消后欢迎卡还在，可以选别的路');
+      await t.setFiles('#fileDoc', files);
+      await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
+      await t.click('#docOk');
+      await t.waitFor(`PLAN_ID!==${JSON.stringify(pid)} && docImported()`, 8000, '恢复好');
+      t.assert(
+        's33-card-closed',
+        !(await t.firstRunVisible()) && (await stateOf(t)).items === 2,
+        '恢复后欢迎卡收起、家具都在'
+      );
+      await t.eval(`document.querySelector('#unitSeg button[data-u="cm"]').click()`);
+    },
+  },
 ];

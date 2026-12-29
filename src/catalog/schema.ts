@@ -59,6 +59,8 @@ export interface CatalogEntry {
   wood?: string;
   dimmable?: boolean;
   url?: string;
+  /** 加拿大站的产品页（只写验证过能打开这一款的）；界面按加元看时用它 */
+  urlCA?: string;
   note?: string;
   /** S31：品牌（谁家的，≤ 40 字）；没写时界面按链接域名推（brand.ts），推不出 = 不显示 */
   brand?: string;
@@ -171,6 +173,7 @@ const KNOWN_FIELDS = new Set([
   'wood',
   'dimmable',
   'url',
+  'urlCA',
   'note',
   'brand',
   'store',
@@ -286,9 +289,11 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
   if (e.dimmable !== undefined && typeof e.dimmable !== 'boolean') push('error', 'dimmable', 'dimmable 必须是布尔');
 
   // ---- 链接 / 备注 ----
-  if (e.url !== undefined) {
-    if (!isStr(e.url) || e.url.length > 300) push('error', 'url', 'url 必须是 ≤300 字符的文本');
-    else if (!/^https?:\/\//.test(e.url)) push('error', 'url', 'url 必须以 http:// 或 https:// 开头');
+  for (const k of ['url', 'urlCA'] as const) {
+    const v = e[k];
+    if (v === undefined) continue;
+    if (!isStr(v) || v.length > 300) push('error', k, `${k} 必须是 ≤300 字符的文本`);
+    else if (!/^https?:\/\//.test(v)) push('error', k, `${k} 必须以 http:// 或 https:// 开头`);
   }
   if (e.note !== undefined && (!isStr(e.note) || e.note.length > 400))
     push('error', 'note', 'note 必须是 ≤400 字符的文本');
@@ -333,6 +338,7 @@ export function validateEntry(raw: unknown, whereHint?: string): EntryCheck {
     'wood',
     'dimmable',
     'url',
+    'urlCA',
     'note',
     'brand',
     'store',
