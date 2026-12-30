@@ -25264,7 +25264,7 @@ async function runPBTest() {
         T(
           'pb-s28f-own-not-counted',
           vis72('#pStRow') &&
-            segTxt === '要买/已有/候选' &&
+            segTxt === '要买/已买/已有/候选' &&
             buyOn &&
             tot0 === Math.round(kiv.price) &&
             iK.st === 'own' &&
@@ -37386,6 +37386,128 @@ async function runPBTest() {
             r2(p.x - X) === 1.7 &&
             r2(far.x - X) === 10,
           JSON.stringify([g, l, row.slice(0, 90), r2(p.x - X), r2(far.x - X)])
+        );
+      });
+
+      /* 过道：餐桌离厨房台面太近要说；两个书柜并排靠着同一面墙，中间的缝不是过道 */
+      await sec85('pb-trial3-counter-aisle-and-side-by-side', async (nm) => {
+        const keep = state.items,
+          runs0 = DOC.runs;
+        state.items = [];
+        const sh = CATALOG.find(
+            (c) => /^收纳/.test(c.cat) && c.w >= 60 && c.w <= 120 && c.d >= 25 && c.d <= 50 && c.h > 90 && !(c.z > 0)
+          ),
+          tb = CATALOG.find((c) => c.kind === 'tableRect' && c.w >= 120 && c.w <= 160),
+          y1 = yW + sh.d / 60.96;
+        const a = await add(sh.id, X + 6, y1),
+          b = await add(sh.id, X + 6 + sh.w / 30.48 + 0.6, y1);
+        const side = itemGaps(a, itemSpec(a)).tight.length + itemGaps(b, itemSpec(b)).tight.length;
+        b.y = y1 + 3;
+        const notSame = itemGaps(b, itemSpec(b)).tight.length; // 对照：不靠同一面墙时照旧判
+        state.items = [];
+        DOC.runs = [
+          {
+            id: 'rT',
+            path: [
+              [X + 14, Y + 0.2],
+              [X + 24, Y + 0.2],
+            ],
+            depth: 2,
+            topH: 3,
+            modules: [],
+          },
+        ];
+        const n = runNormal(10, 0, X + 14, Y + 0.2, DOC.runs[0]),
+          ty = n[1] > 0 ? Y + 0.2 + 2 + 1.3 + tb.d / 60.96 : 0;
+        const t = await add(tb.id, X + 19, ty),
+          g = itemGaps(t, itemSpec(t)).tight;
+        t.y += 3;
+        const ok = itemGaps(t, itemSpec(t)).tight.length;
+        state.items = keep;
+        if (runs0 === undefined) delete DOC.runs;
+        else DOC.runs = runs0;
+        drawFurniture();
+        T(
+          nm,
+          side === 0 && g.length === 1 && g[0].name === '台面' && Math.abs(g[0].d - 1.3) < 0.03 && ok === 0,
+          JSON.stringify([sh.id, tb.id, side, notSame, g.map((q) => [q.name, r2(q.d)]), ok])
+        );
+      });
+
+      /* 已买：照样进合计，另外说已付 / 还要花；复制出来的那件还没买；换一款就不算买过 */
+      await sec85('pb-trial3-paid', async (nm) => {
+        const keep = state.items;
+        state.items = [];
+        const a = await add('gladom', X + 6, Y + 6),
+          b = await add('gladom', X + 10, Y + 6);
+        updateTotals();
+        const s0 = layoutStats(state.items).sum;
+        setItemsSt([a], 'paid');
+        updateTotals();
+        const s1 = layoutStats(state.items).sum,
+          line = Q('#plSum').textContent,
+          csv = shoppingListNow()
+            .rows.map((r) => (r.paid ? '已买' : r.status))
+            .sort()
+            .join();
+        replaceItems([a], 'lack_ct');
+        const after = !!a.paid;
+        setItemsSt([b], 'paid');
+        setItemsSt([b], 'own');
+        const own = [b.st, b.paid];
+        state.items = keep;
+        drawFurniture();
+        T(
+          nm,
+          s0 === s1 &&
+            s0 > 0 &&
+            /已买 1 件、已付约 .*还要花约/.test(line) &&
+            csv === 'buy,已买' &&
+            !after &&
+            own[0] === 'own' &&
+            own[1] === undefined,
+          JSON.stringify([s0, s1, line, csv, after, own])
+        );
+      });
+
+      /* 门宽：改过一扇，后面新开的跟着用；「整层同款门都用这个宽度」一步改完、一步撤销。地板名在英尺下写英寸 */
+      await sec85('pb-trial3-door-width', async (nm) => {
+        const D0 = JSON.stringify([DOC.doors, DOC.walls]),
+          W = (d) => r2(Math.hypot(d.x2 - d.x1, d.y2 - d.y1) * 30.48);
+        await enterEdit();
+        const d1 = insertDoorAt([X + 6, Y + 16], {}),
+          w1 = W(selDoor());
+        setDoorWidth(70 / 30.48);
+        insertDoorAt([X + 14, Y + 16], {});
+        const w2 = W(selDoor());
+        setDoorWidth(90 / 30.48);
+        Q('#dWAll').click();
+        await tick();
+        const ws = effDoors().map(W);
+        undoStep();
+        const back = effDoors().map(W);
+        const u0 = state.unit;
+        state.unit = 'ft';
+        const nf = floorPreset('oakBond').name;
+        state.unit = 'cm';
+        const nc = floorPreset('oakBond').name;
+        state.unit = u0;
+        [DOC.doors, DOC.walls] = JSON.parse(D0);
+        wallEdit.sel = null;
+        geoChanged();
+        setWallEdit(false);
+        await tick();
+        T(
+          nm,
+          !!d1 &&
+            w1 === 80 &&
+            Math.abs(w2 - 70) < 0.5 &&
+            ws.length === 2 &&
+            ws.every((v) => Math.abs(v - 90) < 0.5) &&
+            back.some((v) => Math.abs(v - 70) < 0.5) &&
+            /7\.5″/.test(nf) &&
+            /19cm/.test(nc),
+          JSON.stringify([w1, w2, ws, back, nf, nc])
         );
       });
 

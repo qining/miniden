@@ -66,6 +66,8 @@ export interface ShopInput {
   note?: string;
   /** S28-11：要买（缺省）/ 已有 / 候选；只对 kind='buy' 有意义 */
   status?: ShopStatus;
+  /** 已买：还算「要买」那一档（进合计），只在状态列写明 */
+  paid?: boolean;
   /** S28-11：家具中心所在的房间名（「未分房间」由调用方给）；不传 = 不分房间（旧口径） */
   room?: string;
   /** 房间排序（同一层里） */
@@ -105,6 +107,7 @@ export interface ShopRow {
   ghost: boolean;
   /** S28-11 */
   status: ShopStatus;
+  paid?: boolean;
   room: string;
 }
 
@@ -269,6 +272,7 @@ export function buildShoppingList(inputs: readonly ShopInput[]): ShopList {
       extra: inp.note || '',
       ghost,
       status: st,
+      ...(inp.paid && st === 'buy' ? { paid: true } : {}),
       room: inp.room ?? '',
     });
   }
@@ -384,7 +388,7 @@ export function shoppingCSV(list: ShopList, opts: CsvOpts): string {
       [
         r.level,
         r.room,
-        r.ghost ? '' : SHOP_STATUS_LABEL[r.status],
+        r.ghost ? '' : r.paid ? '已买' : SHOP_STATUS_LABEL[r.status],
         r.cat,
         r.name,
         r.qty,
@@ -534,7 +538,7 @@ export function shoppingText(list: ShopList, opts: TextOpts): string {
         ' — ' + pre + opts.money(r.unit) + star + (r.qty > 1 ? ` × ${r.qty} = ${pre}${opts.money(r.subtotal)}` : '');
     else if (r.qty > 1) price = ` × ${r.qty}`;
     const where = r.status !== 'buy' && r.room && !r.ghost ? r.room : '';
-    const note = [where, r.status === 'own' ? '' : r.why, r.extra].filter(Boolean).join('；');
+    const note = [r.paid ? '已买' : '', where, r.status === 'own' ? '' : r.why, r.extra].filter(Boolean).join('；');
     L.push(`· ${r.name}${price}${note ? `（${note}）` : ''}${r.url ? ' ' + r.url : ''}`);
   }
   const tail = shoppingTail(list);
