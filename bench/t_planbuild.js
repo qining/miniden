@@ -37191,6 +37191,25 @@ async function runPBTest() {
         );
       });
 
+      /* 目录里每一款转角沙发都登记了真实的 L 形：以后加新款漏了，拐角空地会报重叠 */
+      await sec85('pb-l-sofa-all-registered', async (nm) => {
+        const all = CATALOG.filter((c) => c.kind === 'sofaL'),
+          miss = all.filter((c) => !lDims(c)).map((c) => c.id);
+        const s = await add('friheten', X + 22, Y + 10),
+          t = await add('gladom', X + 22 - 1.6, Y + 10 + 1.75);
+        const inside = red(t);
+        s.flip = true;
+        drawFurniture();
+        const flipped = red(t);
+        state.items = state.items.filter((i) => i !== s && i !== t);
+        drawFurniture();
+        T(
+          nm,
+          all.length > 0 && !miss.length && !inside && /overlap/.test(flipped),
+          '没登记：' + miss.join() + ' · 拐角里「' + inside + '」· 翻过来压到贵妃「' + flipped + '」'
+        );
+      });
+
       await sec85('pb-new-catalog-priced-and-listed', async (nm) => {
         const ids = [
           'kivik-l',

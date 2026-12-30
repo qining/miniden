@@ -3835,7 +3835,7 @@ const CATALOG = [
  {id:'kivik3', cat:'沙发 / 单椅', name:'KIVIK 三人沙发', w:228,d:95,h:83, price:899, priceCA:849, caVar:'加拿大无 Tresund 深灰，价为同系列 Tresund 浅米色', color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-sofa-tresund-anthracite-s39482837/', note:'可拆洗，多色 $849-999'},
  {id:'kivik2', cat:'沙发 / 单椅', name:'KIVIK 双人沙发', w:190,d:95,h:83, price:849, priceCA:749, color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-loveseat-tresund-light-beige-s29482828/'},
  {id:'soderhamn3', cat:'沙发 / 单椅', name:'SÖDERHAMN 三人沙发', w:198,d:99,h:83, price:819, priceCA:850, caVar:'加拿大无 Tonerud 面料，价为同尺寸 Fridtuna 浅米色', color:'#7d8577', kind:'sofa', model:'soderhamn', url:'https://www.ikea.com/us/en/p/soederhamn-sofa-tonerud-gray-s19452105/', note:'低坐深座'},
- {id:'friheten', cat:'沙发 / 单椅', name:'FRIHETEN 转角沙发床', w:230,d:151,h:86, price:999, priceCA:1099, color:'#5a5f6b', kind:'sofaL', model:'friheten', url:'https://www.ikea.com/us/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', urlCA:'https://www.ikea.com/ca/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', note:'带储物，床面140×204'},
+ {id:'friheten', cat:'沙发 / 单椅', name:'FRIHETEN 转角沙发床', w:230,d:151,h:86, price:999, priceCA:1099, color:'#56575b', kind:'sofaL', model:'friheten', url:'https://www.ikea.com/us/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', urlCA:'https://www.ikea.com/ca/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', note:'带储物，床面140×204'},
  {id:'morabo3', cat:'沙发 / 单椅', name:'MORABO 三人沙发', w:206,d:92,h:81, price:799, priceCA:799, color:'#6e7276', kind:'sofa', model:'morabo', url:'https://www.ikea.com/us/en/p/morabo-sofa-gunnared-dark-gray-metal-s09318320/', urlCA:'https://www.ikea.com/ca/en/p/morabo-sofa-gunnared-dark-gray-metal-s09318320/', note:'LANDSKRONA继任款'},
  {id:'uppland3', cat:'沙发 / 单椅', name:'UPPLAND 三人沙发', w:224,d:92,h:92, price:899, priceCA:649, color:'#c8bfae', kind:'sofa', model:'uppland', url:'https://www.ikea.com/us/en/p/uppland-sofa-blekinge-white-s19384116/', note:'EKTORP继任款，可拆洗'},
  {id:'ekholma3', cat:'沙发 / 单椅', name:'EKHOLMA 三人沙发', w:207,d:85,h:94, price:799, priceCA:599, color:'#b3a794', kind:'sofa', model:'ekholma', url:'https://www.ikea.com/us/en/p/ekholma-sofa-hakebo-beige-s29537411/'},
@@ -7688,7 +7688,7 @@ function furnShape0(it, spec){
   if(lDims(spec)){                                                // L 形沙发：真的画成 L（空着的那个角能看见茶几），靠背两道深色带 + 坐垫缝
     const q=lDims(spec), m=cm2ft(q.main), r=cm2ft(q.ret), x0=-wf/2, x1=wf/2, y0=-df/2, y1=df/2, bk=cm2ft(18), P=a=>a.map(p=>p[0]*S+','+p[1]*S).join(' ');
     el('polygon',{points:P([[x0,y0],[x1,y0],[x1,y1],[x1-r,y1],[x1-r,y0+m],[x0,y0+m]]), fill:col, stroke:'rgba(0,0,0,.45)', 'stroke-width':1.3, 'stroke-linejoin':'round'},body);
-    const ye=q.ch ? y0+m-.08 : y1-.08; el('polygon',{points:P([[x0+.08,y0+.08],[x1-.08,y0+.08],[x1-.08,ye],[x1-bk,ye],[x1-bk,y0+bk],...(q.ch ? [[x0+bk,y0+bk],[x0+bk,ye],[x0+.08,ye]] : [[x0+.08,y0+bk]])]), fill:'rgba(0,0,0,.22)'},body);   // 贵妃那头：扶手只到主段前沿，另一头也是扶手
+    const yl=y0+m-.08, ye=q.ch===1 ? yl : y1-.08; el('polygon',{points:P([[x0+.08,y0+.08],[x1-.08,y0+.08],[x1-.08,ye],[x1-bk,ye],[x1-bk,y0+bk],...(q.ch ? [[x0+bk,y0+bk],[x0+bk,yl],[x0+.08,yl]] : [[x0+.08,y0+bk]])]), fill:'rgba(0,0,0,.22)'},body);   // 贵妃那头：扶手只到主段前沿，另一头也是扶手
     for(const [a,b] of [[[x1-r,y0+bk],[x1-r,y0+m]],...(q.ch ? [] : [[[x1-r,y0+m],[x1-bk,y0+m]]]),[[(x0+x1-r)/2,y0+bk],[(x0+x1-r)/2,y0+m]]]) el('line',{x1:a[0]*S,y1:a[1]*S,x2:b[0]*S,y2:b[1]*S,stroke:'rgba(0,0,0,.28)','stroke-width':1},body);
     if(spec.model==='andes'){ const a=cm2ft(9.6), n=cm2ft(9); R(x0,y0,a,m-n,3,'rgba(0,0,0,.22)'); R(x1-r+n,y1-a,r-n,a,3,'rgba(0,0,0,.22)'); }   // Andes：两头都有扶手，比坐垫前沿退回来一点
     if(q.ott){ const o=cm2ft(q.ott); R(x0+.03,y0+m+.03,o-.06,df-m-.06,4,col,{stroke:'rgba(0,0,0,.45)','stroke-width':1.3}); R(x0+.2,y0+m+.2,o-.4,df-m-.4,3,'rgba(255,255,255,.10)',{stroke:'rgba(0,0,0,.2)','stroke-width':.8}); }   // Tisdale：另一头前面的储物脚凳
@@ -8640,8 +8640,8 @@ function drawGapMarks(it, spec){
     const t=el('text',{x:(q.p[0]+q.q[0])/2*S, y:(q.p[1]+q.q[1])/2*S-5, 'text-anchor':'middle','font-size':11,'font-weight':700,fill:'#ffd666',stroke:'#14171c','stroke-width':3,'paint-order':'stroke'},g); t.textContent=fmtLen(q.d); }
 }
 /* L 形沙发的占地是 L，不是外包矩形：茶几摆在拐角里不算撞。
-   [主段进深, 回头段宽, 目录宽, 目录深, 另一头脚凳的宽（可无）, 1 = 回头段是没有靠背的贵妃（可无）]（cm，官网单段深度）；回头段在 +x 一侧（左右翻转过的在 −x）。同款改过尺寸按比例跟着变 */
-const L_FOOT={kivikL:[95,95,297,257], vimleL:[98,98,249,249], ekholmaL:[85,85,236,195], tisdale:[95.8,95.8,361.9,181.1,86.9], hamilton:[97,98,277.9,170.9,0,1], andes:[86.4,86.4,256.5,256.5]};
+   [主段进深, 回头段宽, 目录宽, 目录深, 另一头脚凳的宽（可无）, 1 = 回头段是没有靠背的贵妃、2 = 贵妃外侧有一整面侧板（可无）]（cm，官网单段深度）；回头段在 +x 一侧（左右翻转过的在 −x）。同款改过尺寸按比例跟着变 */
+const L_FOOT={kivikL:[95,95,297,257], vimleL:[98,98,249,249], ekholmaL:[85,85,236,195], tisdale:[95.8,95.8,361.9,181.1,86.9], hamilton:[97,98,277.9,170.9,0,1], andes:[86.4,86.4,256.5,256.5], friheten:[90,80,230,151,0,2]};
 function lDims(sp){ const q=sp && sp.kind==='sofaL' && L_FOOT[sp.model]; return q ? {main:q[0]*sp.d/q[3], ret:q[1]*sp.w/q[2], ott:(q[4]||0)*sp.w/q[2], ch:q[5]} : null; }
 function footParts(it, sp){ const q=lDims(sp); if(!q) return [[it, sp]];
   const t=(it.rot||0)*Math.PI/180, c=Math.cos(t), s=Math.sin(t), at=(dx,dy,w,d)=>[{x:it.x+cm2ft(dx)*c-cm2ft(dy)*s, y:it.y+cm2ft(dx)*s+cm2ft(dy)*c, rot:it.rot||0}, {w, d}];
@@ -23179,44 +23179,23 @@ MODELS['morabo'] = (C) => {
 };
 
 
-/* FRIHETEN 转角沙发床 230×151×86：对照 FRIHETEN 官方实拍（work/ref/friheten/）——3 座段+右 chaise，
-   低矮方扶手（顶 ~48-50，低于背垫）、方形薄背垫 ×3、储物底座箱坐小暗色脚上、座高 ~46-48、
-   背垫顶 = 整高 86。chaise 宽 95/扶手 24/背框深 20 为实拍比例。 */
+/* FRIHETEN 转角沙发床 230×151×86：按官网尺寸图（work/ref/friheten/f3）——主段深 90、座高 44、座深 57、靠背框高 66、
+   扶手宽 12；贵妃外侧是一整面 66 高的侧板，长座是一整块（下面是抽拉床），3 个大靠垫斜靠。贵妃宽 80 是按床长 204 − 长座 140 + 侧板推的，官网没给。 */
 MODELS['friheten'] = (C) => {
   const cm=C.cm, T=C.THREE;
-  const W=C.w, D=C.d, H=C.h;
-  const M1 = C.M(C.col, {fabric:true, sheen:.12, envI:.15});
-  const legM = C.M('#2a2c2f', {rough:.7});
-  // chaise 在 +x，背在 -z。3 座段 x -115→+20（深 90），chaise x +20→+115（深 151）
-  // 小暗色脚 0→8
-  for(const [lx,lz] of [[-103,-60],[12,-60],[103,-60],[103,55],[103,0],[-103,5]])
-    C.cyl(cm(2.2), cm(2.2), cm(8), legM, cm(lx), 0, cm(lz), 10);
-  // 底座：3 座段 8→34（深 90），chaise 段 8→36（深 151）
-  C.rb(cm(135), cm(26), cm(90), cm(2.5), M1, cm(-47.5), cm(8), -cm(30.5));
-  C.rb(cm(95), cm(28), D, cm(2.5), M1, cm(67.5), cm(8), 0);
-  // 左扶手 24 宽（深 90）8→48；右扶手跨 chaise 全深 8→50
-  C.rb(cm(24), cm(40), cm(90), cm(3), M1, -cm(103), cm(8), -cm(30.5));
-  C.rb(cm(24), cm(42), D, cm(3), M1, cm(103), cm(8), 0);
-  // 背框：3 座段 34→72，chaise 矮背 36→60，深 24
-  C.rb(cm(111), cm(38), cm(24), cm(2.5), M1, cm(-35.5), cm(34), -(D/2-cm(12)));
-  C.rb(cm(71), cm(24), cm(24), cm(2.5), M1, cm(55.5), cm(36), -(D/2-cm(12)));
-  // 座垫：3 座段 ×2 顶 46，chaise ×1 顶 48
-  for(const cx of [-62.5,-7.5])
-    C.rb(cm(55), cm(12), cm(62), cm(4), M1, cm(cx), cm(34), -cm(16));
-  C.rb(cm(68), cm(12), cm(118), cm(4), M1, cm(58), cm(36), 0);
-  // 背垫 ×3：52×42×18，底 44 顶 86，松散微偏转
-  for(const [cx, ry] of [[-62.5,-0.05],[3.5,0],[55.5,0.05]]){
-    const c = C.rb(cm(52), cm(42), cm(18), cm(5), M1, 0, 0, 0, 3);
-    c.position.y -= cm(21);
-    C.g.remove(c);
-    const g = new T.Group();
-    g.position.set(cm(cx), cm(44+21), -cm(55)); g.rotation.y=ry;
-    g.add(c); C.g.add(g);
+  const M1 = C.M(C.col, {fabric:true, sheen:.12, envI:.15}), legM = C.M('#2a2c2f', {rough:.7});
+  const X=x=>cm(x-115), Z=z=>cm(z-75.5);                       // 从左后角量
+  const box=(x0,x1,y0,y1,z0,z1,r)=>C.rb(cm(x1-x0), cm(y1-y0), cm(z1-z0), cm(r), M1, X((x0+x1)/2), cm(y0), Z((z0+z1)/2));
+  for(const [x,z] of [[6,8],[6,82],[222,8],[222,143],[158,143],[150,8]]) C.cyl(cm(2.6), cm(2), cm(8), legM, X(x), 0, Z(z), 10);
+  box(0,12, 8,50, 0,90, 2);                                    // 左扶手
+  box(218,230, 8,66, 0,151, 2);                                // 贵妃外侧的侧板
+  box(12,218, 8,66, 0,12, 2);                                  // 靠背框
+  box(12.4,149.6, 8,25, 12,88, 1.5); box(12.4,149.6, 26,44, 12,90, 3);     // 抽拉床箱 + 整块长座
+  box(150.4,217.6, 8,25, 12,149, 1.5); box(150.4,217.6, 26,44, 12,151, 3); // 贵妃箱 + 座面
+  for(const [x,ry] of [[46.5,-.03],[115,0],[183.5,.03]]){      // 靠垫：底 44，斜靠在背框上
+    const c=C.rb(cm(67), cm(43), cm(18), cm(6), M1, 0, 0, 0, 3), g=new T.Group();
+    C.g.remove(c); g.position.set(X(x), cm(43.5), Z(26)); g.rotation.set(-.16, ry, 0); g.add(c); C.g.add(g);
   }
-  C.g.updateMatrixWorld(true);
-  const bb=new T.Box3().setFromObject(C.g), off=new T.Vector3();
-  bb.getCenter(off);
-  for(const ch of C.g.children){ ch.position.x-=off.x; ch.position.z-=off.z; }
 };
 
 
