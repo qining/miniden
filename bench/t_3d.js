@@ -8184,7 +8184,7 @@ async function run3DTest() {
         const want = S7.map((o) => ({ w: wp(o), d: wp(o).distanceTo(cp) }))
           .sort((a, b) => a.d - b.d)
           .slice(0, 6)
-          .map((x) => x.w);
+          .map((x) => lampSpot(x.w)); // 贴墙的落地灯画的时候往屋里让开一点（lampSpot），位置按让开以后的比
         const on = litP().map(wp);
         T(
           's28e-r1-pool-no-shadow-lamps-all-lit',

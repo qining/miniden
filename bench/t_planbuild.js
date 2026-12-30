@@ -37210,6 +37210,185 @@ async function runPBTest() {
         );
       });
 
+      /* 试用第三轮：茶几贴着沙发要说；没选中时把这一层的问题列在一起，同一处只列一次，点一条选中那件 */
+      await sec85('pb-trial3-table-sofa-and-issue-list', async (nm) => {
+        const keep = state.items;
+        state.items = [];
+        const s = await add('kivik-l', X + 14, Y + 6),
+          t = await add('lack_ct', X + 14 - 1.9, Y + 6 + 0.9);
+        const near = tableSeatNear(t, itemSpec(t)),
+          back = tableSeatNear(s, itemSpec(s));
+        selOnly(null);
+        drawFurniture();
+        updateProps();
+        await new Promise((r) => setTimeout(r, 260));
+        const rows = [...Q('#pIssues').querySelectorAll('.issRow')].map((b) => b.textContent);
+        if (rows.length) Q('#pIssues').querySelector('.issRow').click();
+        const sel = selected;
+        t.y = s.y + 5;
+        drawFurniture();
+        const far = tableSeatNear(t, itemSpec(t));
+        state.items = [];
+        selOnly(null);
+        drawFurniture();
+        updateProps();
+        await new Promise((r) => setTimeout(r, 260));
+        const gone = Q('#pIssues').style.display;
+        state.items = keep;
+        drawFurniture();
+        T(
+          nm,
+          !!near &&
+            near.d < 25 / 30.48 &&
+            !!back &&
+            !far &&
+            rows.length === 1 &&
+            /腿伸不开/.test(rows[0]) &&
+            (sel === s.uid || sel === t.uid) &&
+            gone === 'none',
+          JSON.stringify([near && r2(near.d), !!back, far, rows, sel, gone])
+        );
+      });
+
+      /* 楼梯中线点在外墙边上：挪进屋里贴着墙；离墙够远的一个数不动 */
+      await sec85('pb-trial3-stair-off-wall', async (nm) => {
+        const a = stairOffWall(
+            [
+              [X + 0.3, Y + 2],
+              [X + 0.3, Y + 13],
+            ],
+            3
+          ),
+          b0 = [
+            [X + 8, Y + 2],
+            [X + 8, Y + 13],
+          ],
+          b = stairOffWall(b0, 3);
+        T(
+          nm,
+          a.moved > 1 && a.moved < 1.7 && a.pts[0][0] - 1.5 >= X + 0.1 && !b.moved && !b.stuck && b.pts === b0,
+          JSON.stringify([a, b])
+        );
+      });
+
+      /* 开洞：洞越过轮廓一点点（楼梯比走廊宽一两厘米）时，三角化会把洞弄丢 —— 面积必须真的少掉洞那一块 */
+      await sec85('pb-trial3-floor-holes', async (nm) => {
+        const P = [
+            [0, 0],
+            [6, 0],
+            [6, 18],
+            [0, 18],
+          ],
+          area = (g) => {
+            const p = g.attributes.position,
+              ix = g.index.array;
+            let a = 0;
+            for (let i = 0; i < ix.length; i += 3) {
+              const [q, w, e] = [ix[i], ix[i + 1], ix[i + 2]];
+              a +=
+                ((p.getX(w) - p.getX(q)) * (p.getY(e) - p.getY(q)) -
+                  (p.getX(e) - p.getX(q)) * (p.getY(w) - p.getY(q))) /
+                2;
+            }
+            return a;
+          },
+          cut = (hs) => {
+            const sh = new THREE.Shape(P.map((q) => new THREE.Vector2(q[0], q[1]))),
+              rest = holesInto(sh, P, hs);
+            return [r2(area(flatHoled(sh, rest))), rest.length];
+          },
+          box = (x0, y0, x1, y1) => [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
+          ];
+        const inside = cut([box(1, 1, 4, 11)]),
+          over = cut([box(3.1, 4, 6.05, 17)]),
+          L = cut([
+            [
+              [1, 1],
+              [7, 1],
+              [7, 4],
+              [4, 4],
+              [4, 9],
+              [1, 9],
+            ],
+          ]),
+          two = cut([box(1, 1, 4, 11), box(2, 5, 5, 12)]);
+        T(
+          nm,
+          inside[0] === 78 &&
+            inside[1] === 0 &&
+            over[0] === r2(108 - 2.9 * 13) &&
+            over[1] === 1 &&
+            L[0] === 108 - 30 &&
+            two[0] === 108 - 39,
+          JSON.stringify([inside, over, L, two])
+        );
+      });
+
+      /* 整屋配色：车库铺水泥；床架在清单上写明床垫另买；看加元时美国站的链接说一声；贴墙的灯让开墙 */
+      await sec85('pb-trial3-garage-bed-link-lamp', async (nm) => {
+        const rooms0 = JSON.stringify(DOC.rooms),
+          fm0 = DOC.floorMat,
+          cur0 = curNow();
+        DOC.rooms = [
+          {
+            id: 'g1',
+            label: '车库',
+            pos: [X + 5, Y + 5],
+            poly: [
+              [X + 1, Y + 1],
+              [X + 9, Y + 1],
+              [X + 9, Y + 9],
+              [X + 1, Y + 9],
+            ],
+          },
+          {
+            id: 'g2',
+            label: '客厅',
+            pos: [X + 15, Y + 5],
+            poly: [
+              [X + 11, Y + 1],
+              [X + 19, Y + 1],
+              [X + 19, Y + 9],
+              [X + 11, Y + 9],
+            ],
+          },
+        ];
+        applyScheme(SCHEMES[0].id, 'all', 'over', false);
+        const g = DOC.rooms[0].floor,
+          l = DOC.rooms[1].floor;
+        DOC.rooms = JSON.parse(rooms0);
+        if (fm0 === undefined) delete DOC.floorMat;
+        else DOC.floorMat = fm0;
+        setCurrency('cad');
+        const it = await add('songesand_q', X + 14, Y + 6);
+        showPropsTab('list', true);
+        await tick();
+        const row =
+          [...document.querySelectorAll('.plRow')].map((r) => r.textContent).find((t) => /SONGESAND/.test(t)) || '';
+        state.items = state.items.filter((i) => i !== it);
+        setCurrency(cur0);
+        showPropsTab('insp', true);
+        drawFurniture();
+        const w = new THREE.Vector3(X + 0.6, 5, Y + 8),
+          p = lampSpot(w),
+          far = lampSpot(new THREE.Vector3(X + 10, 5, Y + 8));
+        T(
+          nm,
+          g &&
+            g.mat === 'concrete' &&
+            !(l && l.mat === 'concrete') &&
+            /床垫另买/.test(row) &&
+            /美国站/.test(row) &&
+            r2(p.x - X) === 1.7 &&
+            r2(far.x - X) === 10,
+          JSON.stringify([g, l, row.slice(0, 90), r2(p.x - X), r2(far.x - X)])
+        );
+      });
+
       await sec85('pb-new-catalog-priced-and-listed', async (nm) => {
         const ids = [
           'kivik-l',

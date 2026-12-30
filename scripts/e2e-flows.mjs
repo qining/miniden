@@ -7,7 +7,7 @@
  *  - 每条流程自己收尾（删掉加的东西）；驱动层结束后还会真实刷新一次
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 async function planCenter(t) {
   const p = await t.eval(
@@ -9526,6 +9526,8 @@ export const FLOWS = [
       );
       const good = t.tmpPack('s34-good.json', JSON.parse(await t.eval(`exportBackupJSON()`)));
       const bad = t.tmpPack('s34-bad.json', { hello: 1 });
+      const cutF = t.tmpPack('s34-cut.json', {});
+      writeFileSync(cutF[0], readFileSync(good[0], 'utf8').slice(0, 900));
       /* 读文件失败要出声：第一次失败会自己再试，两次都失败才提示 */
       const rd = (k) =>
         t.eval(
@@ -9541,6 +9543,8 @@ export const FLOWS = [
         .catch(async (e) => {
           throw new Error(e.message + ' · 页面上发生的：' + (await t.eval(`JSON.stringify(__log)`)));
         });
+      await t.setFiles('#fileDoc', cutF);
+      await t.waitFor(`/不完整/.test(document.querySelector('#toast').textContent)`, 20000, '断了一半的备份说不完整');
       await t.setFiles('#fileDoc', good);
       await t.waitFor(`document.querySelector('#docModal').style.display==='flex'`, 8000, '确认框');
       const info = await t.eval(`document.querySelector('#docInfo').textContent`);

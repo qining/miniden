@@ -805,6 +805,10 @@
   #plSum{font-size:var(--fs-4); font-weight:600;} #plSum b{color:var(--ok);}
   #plSumNote{font-size:11px; color:var(--muted); margin:2px 0 8px; line-height:1.5;}
   .plRow .pq{display:block; font-size:11px; color:var(--muted);}
+  .plRow .plNote{display:block; color:var(--warn);}
+  #pIssues{margin-top:14px;} #pIssues>b{display:block; font-size:12px; margin-bottom:6px;}
+  .issRow{display:block; width:100%; text-align:left; font:inherit; font-size:12px; line-height:1.5; color:var(--muted); background:var(--panel2); border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:var(--r-1); padding:7px 9px; margin-bottom:6px; cursor:pointer;}
+  .issRow:hover{border-color:var(--warn);} .issRow.red{border-left-color:var(--danger);} .issRow span{display:block; color:var(--text); font-weight:600;}
   .plRow .pn{flex:1; min-width:0;}
   .plRow .loc{flex:none; border:none; background:none; color:var(--muted); cursor:pointer; padding:0 2px; font-size:13px; visibility:hidden;}
   .plRow:hover .loc, .plRow:focus-within .loc{visibility:visible;}
@@ -1496,6 +1500,7 @@
     <div id="inspKicker"></div>
     <h3 id="pTitle">还没选中东西</h3>
     <div class="muted" id="pInfo">点击左侧目录添加家具；点击画布中的家具进行编辑。所有尺寸均为真实比例。Shift+点 / Shift+拖空白处 = 多选。</div>
+    <div id="pIssues" style="display:none"></div>
     <div id="pGroup" style="display:none; flex-direction:column; gap:8px;">
       <div class="muted" id="pGroupInfo" style="font-size:12px"></div>
       <div class="field" id="pgAlignRow"><label title="按转过之后的真实外框算，一次点击一步撤销">对齐</label><span id="pgAlign" role="group" aria-label="对齐与分布"><button type="button" class="btn" data-al="l" title="左对齐：每件的左边对齐到最左的那条边" aria-label="左对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 1.5L2 14.5"/><rect x="4" y="3" width="9" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="4" y="9.5" width="5.5" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="cx" title="水平居中：每件的中线对齐到这一组外框的竖直中线" aria-label="水平居中"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.5L8 14.5"/><rect x="3" y="3" width="10" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="5" y="9.5" width="6" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="r" title="右对齐：每件的右边对齐到最右的那条边" aria-label="右对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M14 1.5L14 14.5"/><rect x="3" y="3" width="9" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="6.5" y="9.5" width="5.5" height="3.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="t" title="上对齐：每件的上边对齐到最上的那条边" aria-label="上对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 2L14.5 2"/><rect x="3" y="4" width="3.5" height="9" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="4" width="3.5" height="5.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="cy" title="垂直居中：每件的中线对齐到这一组外框的水平中线" aria-label="垂直居中"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8L14.5 8"/><rect x="3" y="3" width="3.5" height="10" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="5" width="3.5" height="6" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="b" title="下对齐：每件的下边对齐到最下的那条边" aria-label="下对齐"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 14L14.5 14"/><rect x="3" y="3" width="3.5" height="9" rx=".8" fill="currentColor" fill-opacity=".35"/><rect x="9.5" y="6.5" width="3.5" height="5.5" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="dx" title="水平等距：最左、最右两件不动，中间的挪到左右间隙相等（需要 3 件以上）" aria-label="水平等距"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 2L1.5 14"/><path d="M14.5 2L14.5 14"/><rect x="6" y="4" width="4" height="8" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button><button type="button" class="btn" data-al="dy" title="垂直等距：最上、最下两件不动，中间的挪到上下间隙相等（需要 3 件以上）" aria-label="垂直等距"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 1.5L14 1.5"/><path d="M2 14.5L14 14.5"/><rect x="4" y="6" width="8" height="4" rx=".8" fill="currentColor" fill-opacity=".35"/></svg></button></span></div>
@@ -1803,7 +1808,7 @@ const CATALOG = [
  {id:'orfjall-1', cat:'办公椅', name:'ÖRFJÄLL 转椅 · 白色/Vissle 浅灰', w:68,d:68,h:85, price:99, priceCA:99, color:'#B8B8B2', color2:'#F4F3F0', seatH:47, model:'orfjall', kind:'swivelChair', url:'https://www.ikea.com/ca/en/p/oerfjaell-swivel-chair-white-vissle-dark-blue-s49590983/'},
  {id:'orfjall-2', cat:'办公椅', name:'ÖRFJÄLL 转椅 · 黑色/Vissle 红', w:68,d:68,h:85, price:99, priceCA:99, color:'#B03A31', color2:'#2B2B2B', seatH:47, model:'orfjall', kind:'swivelChair', url:'https://www.ikea.com/ca/en/p/oerfjaell-swivel-chair-white-vissle-dark-blue-s49590983/'},
  {id:'idasen-desk-0', cat:'书桌', name:'IDÅSEN 电动升降桌 · 黑色/深灰', w:160,d:80,h:73, price:799, priceCA:799, color:'#2A2A2C', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', url:'https://www.ikea.com/ca/en/p/idasen-desk-sit-stand-black-dark-gray-s79280998/', note:'电动升降 63-127cm，此处按坐姿 73cm 建模；IKEA 加拿大站 IDÅSEN，商品号 792.809.98，售价 CAD $799'},
- {id:'idasen-desk-1', cat:'书桌', name:'IDÅSEN 电动升降桌 · 棕色/深灰', w:160,d:80,h:73, price:799, priceCA:799, caVar:'加拿大站不卖棕色款，价为同型号黑色 / 深灰款', color:'#6E4B33', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', wood:'walnut', url:'https://www.ikea.com/us/en/p/idasen-desk-sit-stand-brown-dark-gray-s89281011/', note:'电动升降 63-127cm，此处按坐姿 73cm 建模；IKEA 美国站 IDÅSEN 棕色 / 深灰，商品号 892.810.11，售价 US$799（2026-11 核对）；台面 = 棕色梣木纹贴面、框架 = 深灰'},
+ {id:'idasen-desk-1', cat:'书桌', name:'IDÅSEN 电动升降桌 · 棕色/深灰', w:160,d:80,h:73, price:799, priceCA:677, caVar:'加拿大站不卖棕色款，价为同型号黑色 / 深灰款', color:'#6E4B33', color2:'#4C4F52', model:'idasen-desk', kind:'deskSitStand', wood:'walnut', url:'https://www.ikea.com/us/en/p/idasen-desk-sit-stand-brown-dark-gray-s89281011/', urlCA:'https://www.ikea.com/ca/en/p/idasen-desk-sit-stand-black-dark-gray-s79280998/', note:'电动升降 63-127cm，此处按坐姿 73cm 建模；IKEA 美国站 IDÅSEN 棕色 / 深灰，商品号 892.810.11，售价 US$799（2026-11 核对）；台面 = 棕色梣木纹贴面、框架 = 深灰'},
  {id:'sniglar-crib-0', cat:'床 / 婴儿床', name:'SNIGLAR 婴儿床 · 山毛榉原木色', w:137,d:74,h:84, price:159, priceCA:159, color:'#DCBB90', color2:'#C9A06E', model:'sniglar-crib', wood:'beech', kind:'crib', url:'https://www.ikea.com/ca/en/p/sniglar-crib-beech-50248541/', note:'极简未上漆实木婴儿床（型号 502.485.41）'},
  {id:'kallax-a-0', cat:'收纳 / 搁架', name:'KALLAX 搁架单元 112x147 · 白色', w:111.5,d:39,h:146.5, price:149, priceCA:149, color:'#F3F3F1', model:'kallax-a', kind:'shelf', url:'https://www.ikea.com/ca/en/p/kallax-shelf-unit-white-90637299/', note:'经典 KALLAX 方格柜，竖放时为 3 列 x 4 行 = 12 个方格（也可横放当边柜，此时 4 列 x 3 行）'},
  {id:'kallax-a-1', cat:'收纳 / 搁架', name:'KALLAX 搁架单元 112x147 · 黑棕色', w:111.5,d:39,h:146.5, price:149, priceCA:149, color:'#2C2422', model:'kallax-a', kind:'shelf', url:'https://www.ikea.com/ca/en/p/kallax-shelf-unit-white-90637299/'},
@@ -1838,14 +1843,14 @@ const CATALOG = [
  {id:'bed-metal-q', cat:'床 / 婴儿床', name:'铁架床 Queen + 床垫', w:152,d:203,h:60, price:420, color:'#26282c', kind:'bedMetal', model:'bedmetal', note:'Queen 60″×80″；铁架与床垫同宽同长（无外框外扩）'},
  {id:'bed-metal-f', cat:'床 / 婴儿床', name:'铁架床 Full + 床垫', w:137,d:191,h:60, price:380, color:'#26282c', kind:'bedMetal', model:'bedmetal', note:'Full 54″×75″；铁架与床垫同宽同长'},
  // —— 沙发/单椅 ——
- {id:'kivik3', cat:'沙发 / 单椅', name:'KIVIK 三人沙发', w:228,d:95,h:83, price:899, priceCA:849, caVar:'加拿大无 Tresund 深灰，价为同系列 Tresund 浅米色', color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-sofa-tresund-anthracite-s39482837/', note:'可拆洗，多色 $849-999'},
- {id:'kivik2', cat:'沙发 / 单椅', name:'KIVIK 双人沙发', w:190,d:95,h:83, price:849, priceCA:749, color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-loveseat-tresund-light-beige-s29482828/'},
- {id:'soderhamn3', cat:'沙发 / 单椅', name:'SÖDERHAMN 三人沙发', w:198,d:99,h:83, price:819, priceCA:850, caVar:'加拿大无 Tonerud 面料，价为同尺寸 Fridtuna 浅米色', color:'#7d8577', kind:'sofa', model:'soderhamn', url:'https://www.ikea.com/us/en/p/soederhamn-sofa-tonerud-gray-s19452105/', note:'低坐深座'},
+ {id:'kivik3', cat:'沙发 / 单椅', name:'KIVIK 三人沙发', w:228,d:95,h:83, price:899, priceCA:739, color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-sofa-tresund-anthracite-s39482837/', urlCA:'https://www.ikea.com/ca/en/p/kivik-sofa-tresund-anthracite-s09482834/', note:'可拆洗，多色 $849-999'},
+ {id:'kivik2', cat:'沙发 / 单椅', name:'KIVIK 双人沙发', w:190,d:95,h:83, price:849, priceCA:679, caVar:'加拿大在售的是 Tresund 炭灰面料', color:'#8d8579', kind:'sofa', model:'kivik', url:'https://www.ikea.com/us/en/p/kivik-loveseat-tresund-light-beige-s29482828/', urlCA:'https://www.ikea.com/ca/en/p/kivik-loveseat-tresund-anthracite-s39482823/'},
+ {id:'soderhamn3', cat:'沙发 / 单椅', name:'SÖDERHAMN 三人沙发', w:198,d:99,h:83, price:819, priceCA:850, caVar:'加拿大无 Tonerud 面料，价为同尺寸 Fridtuna 浅米色', color:'#7d8577', kind:'sofa', model:'soderhamn', url:'https://www.ikea.com/us/en/p/soederhamn-sofa-tonerud-gray-s19452105/', urlCA:'https://www.ikea.com/ca/en/p/soederhamn-sofa-fridtuna-light-beige-s49449692/', note:'低坐深座'},
  {id:'friheten', cat:'沙发 / 单椅', name:'FRIHETEN 转角沙发床', w:230,d:151,h:86, price:999, priceCA:1099, color:'#56575b', kind:'sofaL', model:'friheten', url:'https://www.ikea.com/us/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', urlCA:'https://www.ikea.com/ca/en/p/friheten-sleeper-sectional-3-seat-w-storage-skiftebo-dark-gray-s69216757/', note:'带储物，床面140×204'},
  {id:'morabo3', cat:'沙发 / 单椅', name:'MORABO 三人沙发', w:206,d:92,h:81, price:799, priceCA:799, color:'#6e7276', kind:'sofa', model:'morabo', url:'https://www.ikea.com/us/en/p/morabo-sofa-gunnared-dark-gray-metal-s09318320/', urlCA:'https://www.ikea.com/ca/en/p/morabo-sofa-gunnared-dark-gray-metal-s09318320/', note:'LANDSKRONA继任款'},
- {id:'uppland3', cat:'沙发 / 单椅', name:'UPPLAND 三人沙发', w:224,d:92,h:92, price:899, priceCA:649, color:'#c8bfae', kind:'sofa', model:'uppland', url:'https://www.ikea.com/us/en/p/uppland-sofa-blekinge-white-s19384116/', note:'EKTORP继任款，可拆洗'},
- {id:'ekholma3', cat:'沙发 / 单椅', name:'EKHOLMA 三人沙发', w:207,d:85,h:94, price:799, priceCA:599, color:'#b3a794', kind:'sofa', model:'ekholma', url:'https://www.ikea.com/us/en/p/ekholma-sofa-hakebo-beige-s29537411/'},
- {id:'poang', cat:'沙发 / 单椅', name:'POÄNG 扶手椅', w:68,d:82,h:100, price:249, priceCA:149, model:'poang', caVar:'加拿大无 Hillared 面料，价为同档 Kelinge', color:'#595a60', color2:'#5f4034', wood:'beech', kind:'armchair', url:'https://www.ikea.com/us/en/p/poaeng-armchair-brown-hillared-anthracite-s19336026/', note:'价格与配色照链接那一款：棕色框架 + Hillared 深灰坐垫（2026-12 美国站 $249）；换面料 $149 起（薄垫 Knisa）'},
+ {id:'uppland3', cat:'沙发 / 单椅', name:'UPPLAND 三人沙发', w:224,d:92,h:92, price:899, priceCA:649, color:'#c8bfae', kind:'sofa', model:'uppland', url:'https://www.ikea.com/us/en/p/uppland-sofa-blekinge-white-s19384116/', urlCA:'https://www.ikea.com/ca/en/p/uppland-sofa-blekinge-white-s39384115/', note:'EKTORP继任款，可拆洗'},
+ {id:'ekholma3', cat:'沙发 / 单椅', name:'EKHOLMA 三人沙发', w:207,d:85,h:94, price:799, priceCA:649, color:'#b3a794', kind:'sofa', model:'ekholma', url:'https://www.ikea.com/us/en/p/ekholma-sofa-hakebo-beige-s29537411/', urlCA:'https://www.ikea.com/ca/en/p/ekholma-sofa-hakebo-beige-s29537449/'},
+ {id:'poang', cat:'沙发 / 单椅', name:'POÄNG 扶手椅', w:68,d:82,h:100, price:249, priceCA:149, model:'poang', caVar:'加拿大无 Hillared 面料，价为同档 Kelinge', color:'#595a60', color2:'#5f4034', wood:'beech', kind:'armchair', url:'https://www.ikea.com/us/en/p/poaeng-armchair-brown-hillared-anthracite-s19336026/', urlCA:'https://www.ikea.com/ca/en/p/poaeng-armchair-walnut-effect-kelinge-gray-blue-s89625264/', note:'价格与配色照链接那一款：棕色框架 + Hillared 深灰坐垫（2026-12 美国站 $249）；换面料 $149 起（薄垫 Knisa）'},
  {id:'strandmon', cat:'沙发 / 单椅', name:'STRANDMON 高背椅', w:82,d:96,h:101, price:299, priceCA:349, color:'#4a5d52', kind:'armchair', model:'strandmon', url:'https://www.ikea.com/us/en/p/strandmon-wing-chair-nordvalla-dark-gray-90359829/', urlCA:'https://www.ikea.com/ca/en/p/strandmon-wing-chair-nordvalla-dark-gray-90359829/'},
  // —— 餐桌椅 / 吧凳 ——
  {id:'docksta', cat:'餐桌', name:'DOCKSTA 圆桌 Ø103', w:103,d:103,h:75, price:279.99, priceCA:249, color:'#e8e4dc', kind:'tableRound', model:'docksta', url:'https://www.ikea.com/us/en/p/docksta-table-white-white-s19324995/', urlCA:'https://www.ikea.com/ca/en/p/docksta-table-white-white-s19324995/', note:'独腿，坐4人'},
@@ -1857,14 +1862,14 @@ const CATALOG = [
  {id:'tobias', cat:'餐椅 / 吧凳', name:'TOBIAS 餐椅(透明)', w:55,d:56,h:82, seatH:44, price:115, priceCA:100, color:'#aeb6bf', kind:'chair', model:'tobias', url:'https://www.ikea.com/us/en/p/tobias-chair-clear-chrome-plated-80349671/', urlCA:'https://www.ikea.com/ca/en/p/tobias-chair-clear-chrome-plated-80349671/', note:'透明亚克力一体壳+镀铬钢管悬臂架；座48×46 靠背顶宽42 高35；宽55为底架跨距'},
  {id:'lisabo_ch', cat:'餐椅 / 吧凳', name:'LISABO 餐椅', w:46,d:51,h:80, seatH:45, price:80, priceCA:80, color:'#c9a877', kind:'chair', model:'lisabo_ch', wood:'birch', url:'https://www.ikea.com/us/en/p/lisabo-chair-ash-00457235/', urlCA:'https://www.ikea.com/ca/en/p/lisabo-chair-ash-00457235/', note:'全实木白蜡，前腿细圆锥/后腿扁方立柱通顶，弯曲木靠背；座宽44 座深39'},
  {id:'bergmund_bar', cat:'餐椅 / 吧凳', name:'BERGMUND 吧凳(座高62)', w:45,d:48,h:97, seat:62, seatH:62, price:155, priceCA:140, color:'#33363c', color2:'#8d8f90', model:'bergmund-bar', kind:'stool', wood:'beech', url:'https://www.ikea.com/us/en/p/bergmund-bar-stool-with-backrest-counter-height-black-gunnared-medium-grey-s59471786/', urlCA:'https://www.ikea.com/ca/en/p/bergmund-bar-stool-with-backrest-counter-height-black-gunnared-medium-grey-s59471786/', note:'配36"中岛；黑染实木框 + Gunnared 中灰布罩（可拆洗），座宽45/座深37，前横撑带不锈钢踏脚片'},
- {id:'skogsta_st', cat:'餐椅 / 吧凳', name:'SKOGSTA 吧凳(座高62)', w:41,d:46,h:91, seat:62, seatH:62, price:95, priceCA:95, caVar:'加拿大为黑色款（美国为相思木色）', color:'#9a7c52', model:'skogsta-stool', kind:'stool', wood:'birch', url:'https://www.ikea.com/us/en/p/skogsta-bar-stool-with-backrest-counter-height-acacia-50620677/', note:'全实木相思木，温莎式半圆背弓+3根背档，座宽41/座深37'},
+ {id:'skogsta_st', cat:'餐椅 / 吧凳', name:'SKOGSTA 吧凳(座高62)', w:41,d:46,h:91, seat:62, seatH:62, price:95, priceCA:95, caVar:'加拿大为黑色款（美国为相思木色）', color:'#9a7c52', model:'skogsta-stool', kind:'stool', wood:'birch', url:'https://www.ikea.com/us/en/p/skogsta-bar-stool-with-backrest-counter-height-acacia-50620677/', urlCA:'https://www.ikea.com/ca/en/p/skogsta-bar-stool-with-backrest-counter-height-black-00621009/', note:'全实木相思木，温莎式半圆背弓+3根背档，座宽41/座深37'},
  {id:'franklin', cat:'餐椅 / 吧凳', name:'FRANKLIN 折叠吧凳(63)', w:50,d:44,h:95, seat:63, seatH:63, price:45, priceCA:50, color:'#e8e4dc', model:'franklin-fold', kind:'stool', url:'https://www.ikea.com/us/en/p/franklin-bar-stool-with-backrest-foldable-counter-height-white-white-70404875/', urlCA:'https://www.ikea.com/ca/en/p/franklin-bar-stool-with-backrest-foldable-counter-height-white-white-70404875/', note:'可折叠，钢管交叉框+覆膜胶合板座背，踏脚杆带灰色护套，座面34×34'},
  // —— 床 / 床头柜 ——
  {id:'malm_q', cat:'床 / 婴儿床', name:'MALM 床架 Queen', w:168,d:211,h:100, price:249, priceCA:249, color:'#f0ece4', kind:'bed', model:'malm', url:'https://www.ikea.com/us/en/p/malm-bed-frame-white-s19931605/', urlCA:'https://www.ikea.com/ca/en/p/malm-bed-frame-white-s19931605/', note:'外框168×211，排骨架另购'},
- {id:'malm_k', cat:'床 / 婴儿床', name:'MALM 床架 King', w:209,d:211,h:100, price:339, priceCA:399, caVar:'加拿大为高床架 King', color:'#f0ece4', kind:'bed', model:'malm', url:'https://www.ikea.com/us/en/p/malm-bed-frame-white-s49931604/'},
+ {id:'malm_k', cat:'床 / 婴儿床', name:'MALM 床架 King', w:209,d:211,h:100, price:339, priceCA:399, caVar:'加拿大 King 是高床架，在售深棕 / 橡木色（没有白色）', color:'#f0ece4', kind:'bed', model:'malm', url:'https://www.ikea.com/us/en/p/malm-bed-frame-white-s49931604/', urlCA:'https://www.ikea.com/ca/en/p/malm-bed-frame-high-dark-brown-veneer-luroey-s09574348/'},
  {id:'gullaberg_q', cat:'床 / 婴儿床', name:'GULLABERG 床架 Queen', w:163,d:210,h:113, price:299, priceCA:349, color:'#d9d4ca', kind:'bed', model:'gullaberg', url:'https://www.ikea.com/us/en/p/gullaberg-bed-frame-gray-20608931/', urlCA:'https://www.ikea.com/ca/en/p/gullaberg-bed-frame-gray-20608931/', note:'实木，HEMNES继任款'},
- {id:'songesand_q', cat:'床 / 婴儿床', name:'SONGESAND 床架 Queen', w:165,d:208,h:95, price:249, priceCA:289, color:'#8b6f52', kind:'bed', model:'songesand', url:'https://www.ikea.com/us/en/p/songesand-bed-frame-brown-s89241044/'},
- {id:'idanas_q', cat:'床 / 婴儿床', name:'IDANÄS 软包床 Queen', w:159,d:224,h:121, price:549, priceCA:599, color:'#8f96a3', kind:'bed', model:'idanas', url:'https://www.ikea.com/us/en/p/idanaes-upholstered-bed-frame-gunnared-dark-gray-60458958/', note:'最长，注意进深224'},
+ {id:'songesand_q', cat:'床 / 婴儿床', name:'SONGESAND 床架 Queen', w:165,d:208,h:95, price:249, caNA:true, color:'#8b6f52', kind:'bed', model:'songesand', url:'https://www.ikea.com/us/en/p/songesand-bed-frame-brown-s89241044/'},
+ {id:'idanas_q', cat:'床 / 婴儿床', name:'IDANÄS 软包床 Queen', w:159,d:224,h:121, price:549, priceCA:599, color:'#8f96a3', kind:'bed', model:'idanas', url:'https://www.ikea.com/us/en/p/idanaes-upholstered-bed-frame-gunnared-dark-gray-60458958/', urlCA:'https://www.ikea.com/ca/en/p/idanaes-upholstered-bed-frame-gunnared-dark-gray-20464838/', note:'最长，注意进深224'},
  {id:'malm_qm', cat:'床 / 婴儿床', name:'MALM 床架+VALEVÅG 床垫 Queen', w:168,d:211,h:100, price:698, color:'#f0ece4', kind:'bed', model:'malm-m', url:'https://www.ikea.com/us/en/p/malm-bed-frame-with-mattress-white-valevag-firm-s99544856/', note:'IKEA 整套 SKU $698（床架+VALEVÅG 弹簧床垫 Queen 152×203）'},
  {id:'malm_km', cat:'床 / 婴儿床', name:'MALM 床架+VALEVÅG 床垫 King', w:209,d:211,h:100, price:898, color:'#f0ece4', kind:'bed', model:'malmk-m', url:'https://www.ikea.com/us/en/p/malm-bed-frame-with-mattress-white-valevag-medium-firm-s09544846/', note:'IKEA 整套 SKU $898（King 床垫中软款）'},
  {id:'gullaberg_qm', cat:'床 / 婴儿床', name:'GULLABERG 床架+VALEVÅG 床垫 Queen', brand:'IKEA', w:163,d:210,h:113, price:698, color:'#d9d4ca', kind:'bed', model:'gullaberg-m', note:'分售加总：床架 $299 + VALEVÅG Queen 床垫 $399'},
@@ -1911,7 +1916,7 @@ const CATALOG = [
  {id:'radmanso6', cat:'收纳 / 搁架', name:'RÅDMANSÖ 六屉柜 159', w:159,d:48,h:81, price:349.99, priceCA:399, color:'#6e5843', kind:'dresser', model:'radmanso6', url:'https://www.ikea.com/us/en/p/radmansoe-6-drawer-dresser-brown-walnut-effect-40593839/', urlCA:'https://www.ikea.com/ca/en/p/radmansoe-6-drawer-dresser-brown-walnut-effect-40593839/', note:'MALM宽柜继任款'},
  {id:'storklinta6', cat:'收纳 / 搁架', name:'STORKLINTA 六屉柜 140', w:140,d:48,h:75, price:249.99, priceCA:249, color:'#f0ece4', kind:'dresser', model:'storklinta6', url:'https://www.ikea.com/us/en/p/storklinta-6-drawer-dresser-140-cm-60561248/', urlCA:'https://www.ikea.com/ca/en/p/storklinta-6-drawer-dresser-140-cm-60561248/'},
  {id:'storklinta4', cat:'收纳 / 搁架', name:'STORKLINTA 四屉柜', w:70,d:48,h:98, price:179.99, priceCA:199, color:'#f0ece4', kind:'dresser', model:'storklinta4', url:'https://www.ikea.com/us/en/p/storklinta-4-drawer-dresser-white-anchor-unlock-function-40559289/', urlCA:'https://www.ikea.com/ca/en/p/storklinta-4-drawer-dresser-white-anchor-unlock-function-40559289/'},
- {id:'hemnes_d8', group:'hemnes8', cat:'收纳 / 搁架', name:'HEMNES 八屉柜 160', w:160,d:50,h:96, price:449.99, priceCA:369, color:'#e8e4dc', kind:'dresser', model:'hemnes_d8', url:'https://www.ikea.com/us/en/p/hemnes-8-drawer-dresser-white-stain-10576191/'},
+ {id:'hemnes_d8', group:'hemnes8', cat:'收纳 / 搁架', name:'HEMNES 八屉柜 160', w:160,d:50,h:96, price:449.99, caNA:true, color:'#e8e4dc', kind:'dresser', model:'hemnes_d8', url:'https://www.ikea.com/us/en/p/hemnes-8-drawer-dresser-white-stain-10576191/'},
  {id:'hauga6', cat:'收纳 / 搁架', name:'HAUGA 六屉柜 138', w:138,d:46,h:84, price:279.99, priceCA:399, color:'#f0ece4', kind:'dresser', model:'hauga6', url:'https://www.ikea.com/us/en/p/hauga-6-drawer-dresser-white-60581538/', urlCA:'https://www.ikea.com/ca/en/p/hauga-6-drawer-dresser-white-60581538/'},
  {id:'billy', cat:'收纳 / 搁架', name:'BILLY 书柜 80', w:80,d:28,h:202, price:79, priceCA:90, color:'#e8e4dc', kind:'bookcase', model:'billy', url:'https://www.ikea.com/us/en/p/billy-bookcase-white-20522046/', urlCA:'https://www.ikea.com/ca/en/p/billy-bookcase-white-20522046/'},
  {id:'kallax24', cat:'收纳 / 搁架', name:'KALLAX 2×4 格架', w:76.5,d:39,h:146.5, price:79.99, priceCA:99, color:'#e8e4dc', kind:'shelf', model:'kallax24', url:'https://www.ikea.com/us/en/p/kallax-shelf-unit-white-20631663/', urlCA:'https://www.ikea.com/ca/en/p/kallax-shelf-unit-white-20631663/', note:'可横放当电视柜'},
@@ -1922,10 +1927,10 @@ const CATALOG = [
  {id:'lagkapten140', cat:'书桌', name:'LAGKAPTEN/ALEX 书桌 140', w:140,d:60,h:73, price:209.97, priceCA:308, color:'#d8d3c8', kind:'desk', model:'lagkapten140', url:'https://www.ikea.com/us/en/p/lagkapten-alex-desk-white-s99431982/', urlCA:'https://www.ikea.com/ca/en/p/lagkapten-alex-desk-white-s99431982/', note:'含两个抽屉柜'},
  {id:'lagkapten120', cat:'书桌', name:'LAGKAPTEN/ADILS 书桌 120', w:120,d:60,h:73, price:59.99, priceCA:90, color:'#d8d3c8', kind:'desk', model:'lagkapten120', url:'https://www.ikea.com/us/en/p/lagkapten-adils-desk-white-s29416758/', urlCA:'https://www.ikea.com/ca/en/p/lagkapten-adils-desk-white-s29416758/'},
  {id:'micke', cat:'书桌', name:'MICKE 书桌 105', w:105,d:50,h:75, price:89.99, priceCA:149, color:'#e8e4dc', kind:'desk', model:'micke', url:'https://www.ikea.com/us/en/p/micke-desk-white-80213074/', urlCA:'https://www.ikea.com/ca/en/p/micke-desk-white-80213074/'},
- {id:'bekant160', cat:'书桌', name:'BEKANT 书桌 160×80', w:160,d:80,h:73, price:329, priceCA:199, color:'#d8d3c8', kind:'desk', model:'bekant160', url:'https://www.ikea.com/us/en/p/bekant-desk-white-s19022808/'},
+ {id:'bekant160', cat:'书桌', name:'BEKANT 书桌 160×80', w:160,d:80,h:73, price:329, caNA:true, color:'#d8d3c8', kind:'desk', model:'bekant160', url:'https://www.ikea.com/us/en/p/bekant-desk-white-s19022808/'},
  {id:'trotten', cat:'书桌', name:'TROTTEN 升降桌 120×70', w:120,d:70,h:73, price:249.99, caNA:true, color:'#d8d3c8', kind:'desk', model:'trotten', url:'https://www.ikea.com/us/en/p/trotten-desk-sit-stand-beige-white-s89434127/', note:'手摇升降72-122'},
  {id:'markus', cat:'办公椅', name:'MARKUS 办公椅', w:62,d:60,h:140, price:299.99, priceCA:229, color:'#3e4249', seatH:51.5, model:'markus', kind:'officeChair', url:'https://www.ikea.com/us/en/p/markus-office-chair-vissle-dark-gray-90289172/', urlCA:'https://www.ikea.com/ca/en/p/markus-office-chair-vissle-dark-gray-90289172/', note:'Vissle 深灰。IKEA 官方尺寸：宽 62 / 深 60 / 总高 129–140（h 记最高档）；座高可调 46–57（seatH 取中值 51.5）；扶手高 68–79；座面 53×47；高背含头枕总长 94，头枕 42×18。网布中上段 + 织物下段 + 固定环形扶手'},
- {id:'flintan', cat:'办公椅', name:'FLINTAN 办公椅', w:71,d:71,h:114, price:119.99, priceCA:99, caVar:'加拿大只售无扶手款', color:'#3e4249', seatH:51.5, model:'flintan', kind:'officeChair', url:'https://www.ikea.com/us/en/p/flintan-office-chair-with-armrests-black-s29424471/', note:'IKEA 官方尺寸：宽 71 / 深 71 / 总高 103–114（h 记最高档）；座高可调 45–58（seatH 取中值 51.5）；扶手高 69–82；座面 46×49；靠背 66 高、最宽 61。盾形网布靠背带三道腰托横带，T 形扶手'},
+ {id:'flintan', cat:'办公椅', name:'FLINTAN 办公椅', w:71,d:71,h:114, price:119.99, priceCA:99, caVar:'加拿大只售无扶手款', color:'#3e4249', seatH:51.5, model:'flintan', kind:'officeChair', url:'https://www.ikea.com/us/en/p/flintan-office-chair-with-armrests-black-s29424471/', urlCA:'https://www.ikea.com/ca/en/p/flintan-office-chair-black-90489029/', note:'IKEA 官方尺寸：宽 71 / 深 71 / 总高 103–114（h 记最高档）；座高可调 45–58（seatH 取中值 51.5）；扶手高 69–82；座面 46×49；靠背 66 高、最宽 61。盾形网布靠背带三道腰托横带，T 形扶手'},
  {id:'alex_dr', cat:'收纳 / 搁架', name:'ALEX 抽屉柜', w:36,d:58,h:70, price:79.99, priceCA:129, color:'#e8e4dc', kind:'dresser', model:'alex_dr', url:'https://www.ikea.com/us/en/p/alex-drawer-unit-white-00473546/', urlCA:'https://www.ikea.com/ca/en/p/alex-drawer-unit-white-00473546/'},
  // —— 地毯 / 茶几 / 灯 ——
  {id:'stoense23', cat:'地毯 / 爬行垫', name:'STOENSE 地毯 200×300', w:300,d:200,h:2, price:159.99, priceCA:199, color:'#b9b3a6', kind:'rug', model:'stoense', url:'https://www.ikea.com/us/en/p/stoense-rug-low-pile-medium-gray-30426836/', urlCA:'https://www.ikea.com/ca/en/p/stoense-rug-low-pile-medium-gray-30426836/'},
@@ -2029,7 +2034,7 @@ const CATALOG = [
  {id:'wardrobe-200', cat:'衣柜', name:'衣柜 四门 200（通用尺寸）', w:200, d:60, h:201, noPrice:true, color:'#f0efeb', kind:'wardrobe', model:'wardrobe', url:'https://www.ikea.com/us/en/p/pax-forsand-wardrobe-combination-white-white-s89559141/', note:'尺寸取 IKEA PAX 框体 2×100×58×201 + FORSAND 门（总深 60）'},
  // ===== S19b 绿植 / 装饰（IKEA 实物，官网实测尺寸与当地实际标价）=====
  {id:'ficus-lyrata-12', cat:'绿植 / 装饰', name:'FICUS LYRATA 琴叶榕（盆径 30）', w:75, d:75, h:142, price:69.99, caNA:true, color:'#2f5d2a', color2:'#1f1f22', kind:'plant', model:'ficusLyrata', url:'https://www.ikea.com/us/en/p/ficus-lyrata-potted-plant-fiddle-leaf-fig-30568185/', note:'官网：盆径 12″、株高 56″（育苗盆，常再套一个装饰盆）；冠幅按官方图以株高标定 ≈ 75cm（植物个体有差异）；加拿大只有 24cm 盆的小株'},
- {id:'sansevieria-8', cat:'绿植 / 装饰', name:'SANSEVIERIA 虎尾兰（盆径 20）', w:25, d:25, h:60, price:24.99, priceCA:24.99, color:'#4f7a3a', color2:'#b8562e', kind:'plant', model:'sansevieria', url:'https://www.ikea.com/us/en/p/sansevieria-potted-plant-mother-in-laws-tongue-20426691/', note:'官网：盆径 8″、株高 23½″；叶丛宽按官方图以盆径标定 ≈ 25cm'},
+ {id:'sansevieria-8', cat:'绿植 / 装饰', name:'SANSEVIERIA 虎尾兰（盆径 20）', w:25, d:25, h:60, price:24.99, priceCA:24.99, color:'#4f7a3a', color2:'#b8562e', kind:'plant', model:'sansevieria', url:'https://www.ikea.com/us/en/p/sansevieria-potted-plant-mother-in-laws-tongue-20426691/', urlCA:'https://www.ikea.com/ca/en/p/sansevieria-potted-plant-mother-in-laws-tongue-10625870/', note:'官网：盆径 8″、株高 23½″；叶丛宽按官方图以盆径标定 ≈ 25cm'},
  {id:'pjaetteryd-forest', cat:'绿植 / 装饰', name:'PJÄTTERYD 画布画 50×70 · 森林童话', w:50.2, d:2.5, h:69.9, price:29.99, priceCA:24.99, color:'#ead2cf', kind:'art', model:'canvasArt', z:110, url:'https://www.ikea.com/us/en/p/pjaetteryd-picture-forest-fairy-tale-30614130/', urlCA:'https://www.ikea.com/ca/en/p/pjaetteryd-picture-forest-fairy-tale-30614130/', note:'官网 19¾×27½″；无框画布，厚度按包装厚 1″ 取上限；离地缺省 = 画心约 145cm（常规挂画高度）'},
  {id:'blodflaeder-seine', cat:'绿植 / 装饰', name:'BLODFLÄDER 装框画 118×78 · 吉维尼的塞纳河', w:118.1, d:3.2, h:78.1, price:99.99, priceCA:89, color:'#5a5434', kind:'art', model:'framedArt', z:105, url:'https://www.ikea.com/us/en/p/blodflaeder-picture-the-seine-at-giverny-20601915/', urlCA:'https://www.ikea.com/ca/en/p/blodflaeder-picture-the-seine-at-giverny-20601915/', note:'官网 46½×30¾″、框深 1¼″；挂在沙发上方时画底离沙发背 20–25cm'},
  {id:'knapper', cat:'绿植 / 装饰', name:'KNAPPER 立式穿衣镜 · 白色', w:47.9, d:53, h:160, price:129.99, priceCA:74.99, color:'#f2f2f0', kind:'mirror', model:'knapper', url:'https://www.ikea.com/us/en/p/knapper-floor-mirror-white-00396242/', urlCA:'https://www.ikea.com/ca/en/p/knapper-floor-mirror-white-00396242/', note:'官网 18⅞×20⅞×63″，镜面宽 15⅜″；背后管架顶横杆可挂衣、镜板背面 5 个挂钩'},
@@ -2040,7 +2045,7 @@ const CATALOG = [
  {id:'fp-wall-183', cat:'壁炉', name:'通高壁炉墙 183（通用尺寸 · 水泥饰面）', w:183, d:46, h:240, noPrice:true, color:'#8f8d88', kind:'fireplace', model:'fpWall', note:'凸出墙面的一整截到顶壁炉墙：宽 6 ft、深 18″，嵌 50″ 线性炉；高按 8 ft 层高给，更高的房间用「做一件我家的同款」把高改大。电视能直接贴在正面'},
  {id:'kivik-l', cat:'沙发 / 单椅', name:'KIVIK 五座转角沙发 · Somneryd 浅米棕', w:297, d:257, h:83, price:1889.99, caNA:true, color:'#a89f8c', kind:'sofaL', model:'kivikL', url:'https://www.ikea.com/us/en/p/kivik-sectional-5-seat-corner-somneryd-light-brown-beige-s49641440/', note:'官网右 116⅞″ × 左 101⅛″、单段深 37⅜″、高 32⅝″；拐角在右后，转 90° 换边'},
  {id:'vimle-l', cat:'沙发 / 单椅', name:'VIMLE 四座转角沙发 · Gunnared 中灰', w:249, d:249, h:83, price:2099, priceCA:2000, color:'#55555c', kind:'sofaL', model:'vimleL', url:'https://www.ikea.com/us/en/p/vimle-sectional-4-seat-corner-gunnared-medium-gray-s39656446/', urlCA:'https://www.ikea.com/ca/en/p/vimle-sectional-4-seat-corner-gunnared-medium-gray-s39656446/', note:'官网两边都是 98″、单段深 38⅝″、扶手高 26¾″'},
- {id:'ekholma-l', cat:'沙发 / 单椅', name:'EKHOLMA 转角沙发（一头敞开）· Hemmesta 灰绿', w:236, d:195, h:94, price:1299, priceCA:999, caVar:'加拿大在售的是 Kilanda 棕红面料', color:'#5f7a6c', kind:'sofaL', model:'ekholmaL', url:'https://www.ikea.com/us/en/p/ekholma-corner-sofa-4-seat-with-open-end-hemmesta-gray-green-s29660359/', note:'官网 92⅞×76¾×37″，敞开的那一头没有扶手；木腿离地 15 cm'},
+ {id:'ekholma-l', cat:'沙发 / 单椅', name:'EKHOLMA 转角沙发（一头敞开）· Hemmesta 灰绿', w:236, d:195, h:94, price:1299, priceCA:999, caVar:'加拿大在售的是 Kilanda 棕红面料', color:'#5f7a6c', kind:'sofaL', model:'ekholmaL', url:'https://www.ikea.com/us/en/p/ekholma-corner-sofa-4-seat-with-open-end-hemmesta-gray-green-s29660359/', urlCA:'https://www.ikea.com/ca/en/p/ekholma-corner-sofa-4-seat-with-open-end-kilanda-brown-red-s19563113/', note:'官网 92⅞×76¾×37″，敞开的那一头没有扶手；木腿离地 15 cm'},
  {id:'ekenaset-0', cat:'沙发 / 单椅', name:'EKENÄSET 皮面扶手椅 · Grann 金棕 / 橡木色', w:65, d:74, h:75, price:429, priceCA:499, color:'#9c6d4a', color2:'#c2a077', seatH:44, kind:'armchair', model:'ekenaset', url:'https://www.ikea.com/us/en/p/ekenaeset-armchair-oak-effect-grann-bomstad-golden-brown-20624337/', urlCA:'https://www.ikea.com/ca/en/p/ekenaeset-armchair-oak-effect-grann-bomstad-golden-brown-20624337/', note:'官网 25⅝×29⅛×29½″，坐高 17⅜″'},
  {id:'morabo1-0', cat:'沙发 / 单椅', name:'MORABO 皮面单人沙发 · Grann 金棕', w:91, d:92, h:81, price:549, priceCA:990, caVar:'加拿大在售的是金属腿的配置', color:'#96664a', seatH:47, kind:'armchair', model:'moraboA', url:'https://www.ikea.com/us/en/p/morabo-armchair-grann-bomstad-golden-brown-wood-s19317476/', urlCA:'https://www.ikea.com/ca/en/p/morabo-armchair-grann-bomstad-golden-brown-wood-s19317476/', note:'官网 35⅞×36¼×31⅞″，坐高 18½″'},
  {id:'karskar240', cat:'餐桌', name:'KARSKÄR 伸缩餐桌 240×100（收起 · 8 人）', w:240, d:100, h:75, price:799.99, priceCA:699, color:'#c99a6c', kind:'tableRect', model:'karskar', url:'https://www.ikea.com/us/en/p/karskaer-extendable-table-rubberwood-00611265/', urlCA:'https://www.ikea.com/ca/en/p/karskaer-extendable-table-rubberwood-00611265/', note:'橡胶木，94½ → 118⅛″；拉开的样子见另一条'},
@@ -6412,6 +6417,7 @@ function drawFurniture(){
       t.setAttribute('y', Y.toFixed(2));
       if(flip) t.setAttribute('transform','rotate(180)');
     }
+    if(spec.kind==='tv' && sorted.some(o=>{ if(o===it) return false; const q=itemSpec(o); return q && q.kind!=='rug' && !isLight(q) && ptInPoly([it.x,it.y], GEO_PTS.obbCorners(o.x,o.y,cm2ft(q.w),cm2ft(q.d),o.rot||0)); })) for(const t of g.querySelectorAll('text')) t.style.display='none';   // 电视在电视柜上方：两个名字叠在一起谁也看不清，只留柜子的
     boxes.push({it, spec});
   }
   // 重叠检测
@@ -6635,7 +6641,7 @@ function itemGaps(it, spec){
   }
   out.tight.sort((a,b)=>a.d-b.d); return out;
 }
-function gapName(sp){ return String(sp.name||'自定义家具').split(' · ')[0]; }
+function gapName(sp){ return String(sp.name||'自定义家具').split(' · ')[0].split('（')[0]; }
 function gapTxt(g){ const L=fmtLen(g.d), w=g.d*30.48;
   return (g.front ? (g.front==='me' ? '正面' : '「'+g.name+'」正面')+(g.front==='me' ? '离'+(g.name==='墙' ? '墙' : '「'+g.name+'」') : '')+'只有 '+L+'：'+(w<50 ? '柜门 / 抽屉开不全' : '开门拿东西偏挤')
     : '和「'+g.name+'」之间只有 '+L+'：'+(w<45 ? '人走不过去' : '偏窄，要侧身过'))+'（建议留 '+fmtLen(60/30.48)+'）'; }
@@ -9272,9 +9278,16 @@ function switchLevel(id, quiet){
   shiftCamElev(dElev); fpForgetSpot();
   /* 3D 不重建：静态场景本来就是「每层一组」建好的，切层只换了哪一层在文档顶层（内容的并集没变）——
      只改显隐（娃娃屋 = 当前层及以下）+ 家具同步（选中态清掉了）。大房子切层不再卡一下。 */
-  if(three && is3D()){ applyLevelVisibility(); sync3D(); }
+  if(three && is3D()){ applyLevelVisibility(); sync3D(); fpUnstick(); }
   if(!quiet) toast('已切到「'+levelName(id)+'」', 2200);
   return true;
+}
+/* 室内切楼层：同一个位置到了那一层可能在屋外、墙里，或者脸贴着墙 —— 换到那一层最该看的房间 */
+function fpUnstick(){
+  if(!three || three.camMode!=='fp') return; const c=three.cam.position, y=three.fpYaw||0, dx=Math.sin(y), dz=Math.cos(y); let t=1e9;
+  for(const s of effWalls()){ if(s.t==='d' || s.t==='o') continue; const ex=s.x2-s.x1, ey=s.y2-s.y1, D=dx*ey-dz*ex; if(Math.abs(D)<1e-9) continue; const q=((s.x1-c.x)*ey-(s.y1-c.z)*ex)/D, u=((s.x1-c.x)*dz-(s.y1-c.z)*dx)/D; if(q>0 && u>=0 && u<=1) t=Math.min(t,q); }
+  if(insideFloorPt(c.x,c.z) && t>5) return;
+  const r=fpHomeRoom() || effRooms().filter(q=>q.poly && q.poly.length>=3 && !isVoidRoom(q)).sort((a,b)=>Math.abs(roomArea(b))-Math.abs(roomArea(a)))[0]; if(r && r.poly) phGoRoom(r);
 }
 /* 相机跟着换层：室内视角换到这一层的眼高，娃娃屋整体平移标高差（切层 / 撤销跨层 共用）。
    记住的室内站位也换到这一层的眼高：否则在娃娃屋里切了层、再进室内视角，人还站在原来那层。 */
@@ -9443,6 +9456,14 @@ function stairDrawIssue(raw){
       act: raw.length>=4 ? '最多 4 个点：Backspace 撤掉一个再点 · Esc = 取消' : '把点拉开一些（Backspace 撤掉上一个点再点）· Esc = 取消'};   // 复核第 3 轮 R3-04：链满了，再点不会加点
   return {pts, w, why:null};
 }
+/* 点在墙边画的楼梯，中线离墙不到半个梯宽 = 一侧埋进墙里：整部往屋里平移到刚好贴着墙。挪不开（走廊比梯宽还窄 / 横穿一道墙）就照原样放、说一声 */
+function stairOffWall(pts, w){
+  const W=placementObstacles().polys, hit=q=>{ const L=stairLayoutOf({path:q, w}); if(!L) return Infinity; let a=0; for(const o of L.steps.concat(L.landings)) for(const P of W) a+=GEO_PTS.convexClipArea(P, o.poly); return a; };
+  const a0=hit(pts); if(!(a0>0.3)) return {pts};
+  const dx=pts[1][0]-pts[0][0], dy=pts[1][1]-pts[0][1], L=Math.hypot(dx,dy)||1, n=[-dy/L, dx/L];
+  for(let k=0.05;k<=w;k+=0.05) for(const g of [1,-1]){ const q=pts.map(p=>[FT2(p[0]+n[0]*k*g), FT2(p[1]+n[1]*k*g)]); if(insideFloorPt((q[0][0]+q[1][0])/2, (q[0][1]+q[1][1])/2) && hit(q)<0.05) return {pts:q, moved:k}; }
+  return {pts, stuck:true};
+}
 function closeDrawStair(){
   const chk=stairDrawIssue(wallEdit.drawPts);
   if(chk.why && chk.pts.length<2){ wallEdit.drawPts=[]; wallEdit.hover=null; drawWallEdit(); wMsg(chk.why, true); return false; }   // 不到两个点：作废（同以前），不占撤销步
@@ -9450,14 +9471,15 @@ function closeDrawStair(){
   wallEdit.drawPts=[]; wallEdit.hover=null;
   const tx={u:undoRing.slice(), r:redoRing.slice(), g:lastGesture};
   pushUndo('stairNew', true);
-  const ent=pushUserStair(chk.pts, chk.w);
+  const off=stairOffWall(chk.pts, chk.w), ent=pushUserStair(off.pts, chk.w);
   if(!ent){   // 防御（上面同一个判据已经查过）：两个环整份换回去（环满时 pushUndo 挤掉了最老的一步，弹一下补不回来）
     undoRing=tx.u; redoRing=tx.r; lastGesture=tx.g; updateUndoUI(); drawWallEdit(); wMsg('这部楼梯放不下 —— 这条线取消了', true); return false; }
   wallEdit.sel={kind:'stair', id:ent.id};
   geoChanged(); updateWallBarFromSel();
   const sm=stairSummary(stairLayoutOf(ent));
-  wMsg('已加楼梯：'+sm.text+(sm.steep ? ' · '+sm.warn :
-       (hasLevelsNow() && LV.sortedLevels(DOC).slice(-1)[0].id!==curLevelId() ? ' · 上一层楼板会在这里开洞' : ' · 还没有上一层（「＋ 加一层」）')), sm.steep);
+  const offT=off.moved ? ' · 往屋里挪了 '+fmtLen(off.moved)+'，贴着墙放' : off.stuck ? ' · ⚠ 有一块压进墙里：换个位置，或把梯宽改小' : '';
+  wMsg('已加楼梯：'+sm.text+offT+(sm.steep ? ' · '+sm.warn :
+       (hasLevelsNow() && LV.sortedLevels(DOC).slice(-1)[0].id!==curLevelId() ? ' · 上一层楼板会在这里开洞' : ' · 还没有上一层（「＋ 加一层」）')), sm.steep || !!off.stuck);
   return {text:'加了一部楼梯（'+sm.text+'）', warn: sm.steep ? sm.warn : ''};
 }
 /* 2D：本层的楼梯 = 踏步线 + 方向箭头 +「上」；上一层看下面上来的楼梯 = 虚线轮廓 +「下」 */
@@ -12425,6 +12447,12 @@ function poolPick(cands, K, cur){
 /* 落地灯多半贴墙放：点光源离墙一尺，墙上就是一团死白；真的灯罩是一尺多宽的发光面，近处没那么集中。
    离墙不到 LAMP_NEAR 时按距离收（最多收到四成），远处照旧；光追按灯罩大小算阴影，不走这里 */
 const LAMP_NEAR=2.5;
+/* 灯罩有一尺多宽，光是从整个罩面出来的：画的时候把点光源往屋里让到离墙 LAMP_OFF，墙上就不会有一小团过曝，屋里其他地方亮度不变 */
+const LAMP_OFF=1.7;
+function lampSpot(w){ const p=w.clone();
+  for(let k=0;k<2;k++){ let b=null; for(const s of effWalls()){ const ex=s.x2-s.x1, ey=s.y2-s.y1, t=Math.max(0, Math.min(1, ((p.x-s.x1)*ex+(p.z-s.y1)*ey)/((ex*ex+ey*ey)||1))), x=p.x-s.x1-ex*t, z=p.z-s.y1-ey*t, d=Math.hypot(x,z); if(d>0.05 && d<LAMP_OFF-0.01 && (!b || d<b.d)) b={d,x,z}; }
+    if(!b) break; const m=(LAMP_OFF-b.d)/b.d; p.x+=b.x*m; p.z+=b.z*m; }
+  return insideFloorPt(p.x, p.z) ? p : w; }
 function lampNear(w){ let d=LAMP_NEAR; for(const s of effWalls()){ if(s.t==='d') continue; const ex=s.x2-s.x1, ey=s.y2-s.y1, t=Math.max(0, Math.min(1, ((w.x-s.x1)*ex+(w.z-s.y1)*ey)/((ex*ex+ey*ey)||1))); d=Math.min(d, Math.hypot(w.x-s.x1-ex*t, w.z-s.y1-ey*t)); } return Math.max(.4, d/LAMP_NEAR); }
 /* force = 换视角 / 瞬移（不走滞回，直接取最近的）。俯瞰：池子全灭 */
 function updateLightPool(force){
@@ -12456,7 +12484,7 @@ function updateLightPool(force){
   const dim = three.night ? 1 : POOL_DAY;   // 白天屋里主要是天光来回反弹，灯只是点缀（光追读灯具自己的强度，不受影响）
   const setP=(L, c)=>{
     if(!c){ L.intensity=0; L.position.set(0,-1000,0); return; }
-    const o=c.o; L.color.copy(o.color); L.intensity=o.intensity*dim*(o.userData.lamp || o.userData.near ? lampNear(c.w) : 1); L.distance=o.distance; L.decay=o.decay; L.position.copy(c.w);
+    const o=c.o; L.color.copy(o.color); const wl=o.userData.lamp || o.userData.near, at=wl ? lampSpot(c.w) : c.w; L.intensity=o.intensity*dim*(wl ? lampNear(at) : 1); L.distance=o.distance; L.decay=o.decay; L.position.copy(at);
   };
   let shChanged=false;
   for(let i=0;i<P.pts.length;i++){
@@ -14116,6 +14144,18 @@ function aoSync(){
 }
 /* 照明方案：娃娃屋=均匀泛光（看清造型与贴图，不受灯具影响）；室内=真实灯光 */
 const _WHITE = new THREE.Color(1,1,1);
+/* 太阳 / 月亮的阴影范围：缺省 64 ft 见方够小户型用；房子伸出去的那一截不在阴影图里 = 当成没有遮挡，光穿墙照进屋（墙上一道竖直的明暗分界）。
+   按各层墙的外包框在光的视角里量，不够才放大（够的户型一个像素不变） */
+const SUN_SC=32;
+function fitSunShadow(){
+  if(!three || !three.sun || !DOC) return; const c=three.sun.shadow.camera; let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity, top=CEIL_H, bot=0;
+  const add=ws=>{ for(const w of ws||[]){ const g=w.geom; if(!g) continue; const P=g.t==='seg' ? [[g.x1,g.y1],[g.x2,g.y2]] : g.t==='arc' ? [[g.cx-g.r,g.cy-g.r],[g.cx+g.r,g.cy+g.r]] : []; for(const [x,z] of P){ x0=Math.min(x0,x); x1=Math.max(x1,x); z0=Math.min(z0,z); z1=Math.max(z1,z); } } };
+  if(hasLevelsNow()) for(const l of LV.sortedLevels(DOC)){ const q=l.id===DOC.level ? DOC : LV.levelContentOf(DOC, l.id); add(q && q.walls); top=Math.max(top, l.elev+((q && q.ceilingH) || CEIL_H)); bot=Math.min(bot, l.elev); } else add(DOC.walls);
+  let need=0; if(x1>x0){ const m=new THREE.Matrix4().lookAt(three.sun.position, three.sun.target.position, new THREE.Vector3(0,1,0)).invert(), v=new THREE.Vector3();
+    for(const x of [x0,x1]) for(const y of [bot,top]) for(const z of [z0,z1]){ v.set(x,y,z).sub(three.sun.target.position).applyMatrix4(m); need=Math.max(need, Math.abs(v.x), Math.abs(v.y)); } }
+  const sc=need+1>SUN_SC ? Math.min(120, Math.ceil(need+2)) : SUN_SC; if(c.right===sc) return;
+  c.left=c.bottom=-sc; c.right=c.top=sc; c.updateProjectionMatrix(); requestShadowUpdate();
+}
 function applyLightMode(){
   if(!three) return;
   const fp = three.camMode==='fp', night = !!three.night;
@@ -14141,7 +14181,7 @@ function applyLightMode(){
     hemi.color.set(tint.day[1]).lerp(_WHITE, 0.8); hemi.groundColor.set(0xa8a29a); hemi.intensity=1.15;
     renderer.toneMappingExposure=DAY_EXP;
   }
-  dayFill(fp && !night);
+  dayFill(fp && !night); fitSunShadow();
   three.scene.traverse(o=>{ if(o.userData && o.userData.shell) o.castShadow = fp; });
   const on = three.lightsOn!==false;
   const fix = !on ? 0 : (fp ? 1 : 0.06);     // 娃娃屋里灯具几乎不参与照明，避免局部过曝
@@ -14648,12 +14688,50 @@ function buildStatic3D(){
   three.scene.add(b.root); three.staticGroup = b.root;
   three.cutUnits = b.cutUnits; cutCollect();   // S29d：剖切单元与贴墙的 mesh（切档只改它们的变换 / 显隐）
   applyLevelVisibility();   // 里面按当前档位套一遍（wallCutApply）
-  requestShadowUpdate();
+  fitSunShadow(); requestShadowUpdate();
   applyBackdrop();   // 雾与背景由视角模式统一决定
   /* 新镜面挂着的是改之前那间房的反射（mirrorAdopt），或者还没有：S28-18 ② 起只在室内烘（俯瞰记一笔，进室内后空闲时烘）；反射要等家具也进场了才有意义，推迟到本轮同步任务之后。
      室内 0ms = 紧接着就烘（scheduleMirrorBake 里同一轮后来的缺省 400ms 不会把它推后，R2-02） */
   three._mirPending = true;
   if(mirrorBakeOK()) scheduleMirrorBake(three.camMode==='fp' ? (three._mirBakedOnce===PLAN_ID ? 0 : 250) : 400);   // 俯瞰（进过室内以后）防抖：3D 里连着改的时候不每次都烘
+}
+/* 地板 / 天花 / 楼板上开洞。洞完全落在轮廓里、又不碰别的洞 = 交给三角化（与以前逐顶点相同）；
+   楼梯贴着墙、比房间净宽多出一两厘米（洞的边越过轮廓），或者一部楼梯跨两间房：三角化会整个乱掉（洞不见了、天花漏光），改成把洞里那部分逐个三角形裁掉 */
+function holeFits(h, P, others){
+  const segX=(a,b,c,d)=>{ const o=(p,q,t)=>(q[0]-p[0])*(t[1]-p[1])-(q[1]-p[1])*(t[0]-p[0]); return o(a,b,c)*o(a,b,d)<=0 && o(c,d,a)*o(c,d,b)<=0; };
+  const crosses=(A,B)=>A.some((a,i)=>B.some((b,j)=>segX(a, A[(i+1)%A.length], b, B[(j+1)%B.length])));
+  const near=(q,a,b)=>{ const dx=b[0]-a[0], dy=b[1]-a[1], t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/((dx*dx+dy*dy)||1))); return Math.hypot(q[0]-a[0]-dx*t, q[1]-a[1]-dy*t); };
+  return h.every(q=>ptInPoly(q,P) && P.every((a,i)=>near(q,a,P[(i+1)%P.length])>0.01)) && !crosses(h,P)
+    && !others.some(o=>crosses(h,o) || ptInPoly(h[0],o) || ptInPoly(o[0],h));
+}
+function polyBBHit(a, b){ const A=polyBB(a), B=polyBB(b); return A[0]<B[2] && B[0]<A[2] && A[1]<B[3] && B[1]<A[3]; }
+function holesInto(sh, P, holes, kept){   // 放得进轮廓的直接加进 sh.holes；剩下的返回，交给 cutPieces
+  const rest=[]; kept=(kept||[]).slice();
+  for(const h of holes||[]){ if(!h || h.length<3) continue;
+    if(holeFits(h, P, kept)){ const hp=new THREE.Path(); hp.moveTo(h[0][0], h[0][1]); for(let i=1;i<h.length;i++) hp.lineTo(h[i][0], h[i][1]); sh.holes.push(hp); kept.push(h); }
+    else rest.push(h); }
+  return rest;
+}
+function cutPieces(geo, holes){   // 平面几何 − 几个多边形 = 一组凸片（逆时针）；一块都没碰到 = null
+  const pos=geo.attributes.position, ix=geo.index ? geo.index.array : Array.from({length:pos.count},(_,i)=>i), T=[]; let hit=false;
+  const area=p=>{ let a=0; for(let i=0;i<p.length;i++){ const b=p[(i+1)%p.length]; a+=p[i][0]*b[1]-b[0]*p[i][1]; } return a/2; };
+  for(let i=0;i<ix.length;i+=3){ const t=[ix[i],ix[i+1],ix[i+2]].map(k=>[pos.getX(k), pos.getY(k)]); if(area(t)<0) t.reverse(); T.push(t); }
+  let polys=T;
+  for(const h of holes) for(const f of THREE.ShapeUtils.triangulateShape(h.map(p=>new THREE.Vector2(p[0],p[1])), [])){
+    const H=f.map(k=>h[k]); if(area(H)<0) H.reverse(); if(area(H)<1e-6) continue; const next=[];
+    for(const P of polys){ let inn=P; const out=[];
+      for(let e=0;e<3 && inn.length>2;e++){ const a=H[e], b=H[(e+1)%3], side=q=>(b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0]), I=[], O=[];
+        for(let i=0;i<inn.length;i++){ const p=inn[i], q=inn[(i+1)%inn.length], dp=side(p), dq=side(q); (dp>=0 ? I : O).push(p); if((dp>=0)!==(dq>=0)){ const t=dp/(dp-dq), x=[p[0]+(q[0]-p[0])*t, p[1]+(q[1]-p[1])*t]; I.push(x); O.push(x); } }
+        if(O.length>2 && area(O)>1e-6) out.push(O); inn=I; }
+      if(inn.length>2 && area(inn)>1e-6){ hit=true; next.push(...out); } else next.push(P); }
+    polys=next; }
+  return hit ? polys : null;
+}
+function flatHoled(sh, rest){   // ShapeGeometry，外加 holesInto 剩下的那几个洞
+  const g=new THREE.ShapeGeometry(sh), P=rest && rest.length ? cutPieces(g, rest) : null; if(!P) return g;
+  const v=[], n=[], uv=[], id=[]; let k=0;
+  for(const p of P){ for(const q of p){ v.push(q[0],q[1],0); n.push(0,0,1); uv.push(q[0],q[1]); } for(let i=1;i<p.length-1;i++) id.push(k,k+i,k+i+1); k+=p.length; }
+  const o=new THREE.BufferGeometry(); o.setIndex(id); o.setAttribute('position', new THREE.Float32BufferAttribute(v,3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(n,3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); return o;
 }
 /* 把静态场景建成一棵还没挂进场景的树：{root, mirrors, levelGroups}（S28-51 的材质预览要先建出来、再和现有的那棵逐节点对）。
    S17（ADR-0007）：单层文档照原样建（root 就是那一个组，行为与以前一致）；
@@ -14992,10 +15070,9 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
   shape.moveTo(fl[0][0], fl[0][1]);
   for(let i=1;i<fl.length;i++) shape.lineTo(fl[i][0], fl[i][1]);
   // S17：上一层的地板在下一层楼梯处开洞；本层的天花在本层楼梯处开洞（室内抬头能看见楼梯口）
-  const addHoles=(sh, hs)=>{ for(const h of (hs||[])){ const hp=new THREE.Path(); hp.moveTo(h[0][0], h[0][1]); for(let i=1;i<h.length;i++) hp.lineTo(h[i][0], h[i][1]); sh.holes.push(hp); } return sh; };
-  const ceilShape = addHoles(shape.clone ? shape.clone() : shape, lv ? stairOwnHoles().concat(above||[]) : []);
-  addHoles(shape, holes);
-  const floorGeo = new THREE.ShapeGeometry(shape);
+  const ceilShape = shape.clone ? shape.clone() : shape, ceilRest = holesInto(ceilShape, fl, lv ? stairOwnHoles().concat(above||[]) : []);
+  const floorRest = holesInto(shape, fl, holes);
+  const floorGeo = flatHoled(shape, floorRest);
   // S16：整层缺省地板（DOC.floorMat）；没设 = 原来那张深烟熏橡木（像素基线不动）
   const lvMat = (DOC && DOC.floorMat && floorPreset(DOC.floorMat)) ? DOC.floorMat : null;
   if(lvMat) setFloorUV(floorGeo, lvMat, 0);
@@ -15003,7 +15080,7 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
     color:0xffffff, roughness:.42, clearcoat:.30, clearcoatRoughness:.26, envMapIntensity:.5, side:THREE.DoubleSide}));
   floor.rotation.x = Math.PI/2; floor.receiveShadow=true;
   // 天花板：法线朝上 + BackSide → 只在室内（从下往上看）可见，俯视娃娃屋视角自动穿透
-  const ceil = new THREE.Mesh(new THREE.ShapeGeometry(ceilShape),
+  const ceil = new THREE.Mesh(flatHoled(ceilShape, ceilRest),
     new THREE.MeshPhysicalMaterial({color:0xe4e2de, roughness:1.0, specularIntensity:.04,
       envMapIntensity:.08, side:THREE.FrontSide}));
   ceil.rotation.x = Math.PI/2; ceil.position.y = CEIL_H; ceil.receiveShadow = true;
@@ -15018,10 +15095,9 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
     if(!r.poly || r.poly.length<3 || !r.floor || !floorPreset(r.floor.mat) || isVoidRoom(r)) continue;
     const sh=new THREE.Shape(); sh.moveTo(r.poly[0][0], r.poly[0][1]);
     for(let i=1;i<r.poly.length;i++) sh.lineTo(r.poly[i][0], r.poly[i][1]);
-    for(const h of (holes||[])){ const c=h.reduce((a,p)=>[a[0]+p[0]/h.length, a[1]+p[1]/h.length],[0,0]);
-      if(GEO_PTS.pointInPoly(c, r.poly)){ const hp=new THREE.Path(); hp.moveTo(h[0][0], h[0][1]); for(let i=1;i<h.length;i++) hp.lineTo(h[i][0], h[i][1]); sh.holes.push(hp); } }
+    const rest=holesInto(sh, r.poly, (holes||[]).filter(h=>polyBBHit(h, r.poly)), roomNests(r).map(q=>q.poly));
     for(const q of roomNests(r)){ const hp=new THREE.Path(); hp.moveTo(q.poly[0][0], q.poly[0][1]); for(let i=1;i<q.poly.length;i++) hp.lineTo(q.poly[i][0], q.poly[i][1]); sh.holes.push(hp); }
-    const g=new THREE.ShapeGeometry(sh); setFloorUV(g, floorEffId(r.floor), r.floor.angle||0);
+    const g=flatHoled(sh, rest); setFloorUV(g, floorEffId(r.floor), r.floor.angle||0);
     const m=new THREE.Mesh(g, floorMaterial(floorEffId(r.floor)));
     m.rotation.x=Math.PI/2; m.position.y=0.013; m.receiveShadow=true; m.userData.roomFloor=r.id;
     scene.add(m);
@@ -15050,7 +15126,8 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
     const hx=ceilHex(r); if(!hx || !r.poly || r.poly.length<3 || (above||[]).some(h=>{ const c=h.reduce((q,p)=>[q[0]+p[0]/h.length, q[1]+p[1]/h.length],[0,0]); return ptInPoly(c, r.poly); })) continue;   // 头顶是挑空：天花不是一整张，交给整层天花（那张开了洞）
     const sh=new THREE.Shape(); sh.moveTo(r.poly[0][0], r.poly[0][1]); for(let i=1;i<r.poly.length;i++) sh.lineTo(r.poly[i][0], r.poly[i][1]);
     for(const q of roomNests(r)){ const hp=new THREE.Path(); hp.moveTo(q.poly[0][0], q.poly[0][1]); for(let i=1;i<q.poly.length;i++) hp.lineTo(q.poly[i][0], q.poly[i][1]); sh.holes.push(hp); }
-    const m=new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshPhysicalMaterial({color:new THREE.Color(hx).convertSRGBToLinear(), roughness:1.0, specularIntensity:.04, envMapIntensity:.08, side:THREE.FrontSide}));
+    const rest = lv ? holesInto(sh, r.poly, stairOwnHoles().filter(h=>polyBBHit(h, r.poly)), roomNests(r).map(q=>q.poly)) : [];   // 刷过漆的天花也要给楼梯让出洞口
+    const m=new THREE.Mesh(flatHoled(sh, rest), new THREE.MeshPhysicalMaterial({color:new THREE.Color(hx).convertSRGBToLinear(), roughness:1.0, specularIntensity:.04, envMapIntensity:.08, side:THREE.FrontSide}));
     m.rotation.x=Math.PI/2; m.position.y=CEIL_H-0.006; m.receiveShadow=true; m.userData.roomCeil=r.id; m.material.userData.roomCeil=r.id;
     scene.add(m);
   }
@@ -16029,12 +16106,12 @@ function buildLevelStatic(scene, lv, holes, lowest, above){   /* above = 上一�
   if(lv && !lowest){
     const slab=lv.slab!=null ? lv.slab : LV.SLAB_DEFAULT, fl=floorPts();
     const sh=new THREE.Shape(); sh.moveTo(fl[0][0], fl[0][1]); for(let i=1;i<fl.length;i++) sh.lineTo(fl[i][0], fl[i][1]);
-    for(const h of (holes||[])){ const hp=new THREE.Path(); hp.moveTo(h[0][0], h[0][1]); for(let i=1;i<h.length;i++) hp.lineTo(h[i][0], h[i][1]); sh.holes.push(hp); }
+    const rest=holesInto(sh, fl, holes), cut=rest.length ? cutPieces(new THREE.ShapeGeometry(sh), rest) : null;
     /* 楼板底面若正好落在下一层的天花高度上（标高 = 下层标高 + 层高 + 楼板厚），两张面共面 →
        室内抬头看见闪烁的条纹（光追里也是两张面抢同一个交点）。底面抬高 1.5mm：天花在下面挡住它，
        外墙面上那 1.5mm 的缝在任何正常视距下都不到一个像素 */
     const mSlab=new THREE.MeshStandardMaterial({color:0xd8d5d0, roughness:.95}); mSlab.userData.slab=1;
-    const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh, {depth:slab-0.02-0.005, bevelEnabled:false}), mSlab);
+    const m=new THREE.Mesh(new THREE.ExtrudeGeometry(cut ? cut.map(p=>new THREE.Shape(p.map(q=>new THREE.Vector2(q[0],q[1])))) : sh, {depth:slab-0.02-0.005, bevelEnabled:false}), mSlab);
     m.rotation.x=Math.PI/2; m.position.y=-0.02; m.receiveShadow=true; m.userData.slab=1; scene.add(m);
   }
   cutTagItems(scene, cutU, lvKey);   // S29d：挂在墙上、底边高过 90 cm 的东西（镜子 / 吊柜 / 高处点位 / 花洒）
@@ -28758,7 +28835,7 @@ function updatePlacedList(){
       : mode==='own' ? '已有，不计价' : (s ? '不计价' : '');
     const sub = p ? (p.exact?'':'≈')+fmtMoney(p.v*n, cur) : '';
     row.innerHTML=`<div class="dot" style="background:${escTxt(itemColor(items[0]))}"></div><span class="pn">${escHtml(label || s.name)}`+
-      `<span class="pq">${lvTag}${rmTag}<span class="pqN">× ${n}${unit ? ' ·' : ''}</span>${unit ? ' <span class="pqU">'+(n>1 && p ? '单价 ' : '')+unit+(s && s.mine && showPrice ? '（自己填的）' : '')+'</span>' : ''}</span></span>`+   /* 复核第 3 轮 R3-05：「单价 US$x」整段不折开（加了房间标签以后这一行常要折行：以前断在「单」「价」之间） */
+      `<span class="pq">${lvTag}${rmTag}<span class="pqN">× ${n}${unit ? ' ·' : ''}</span>${unit ? ' <span class="pqU">'+(n>1 && p ? '单价 ' : '')+unit+(s && s.mine && showPrice ? '（自己填的）' : '')+'</span>' : ''}${showPrice && s && (bedNote(s) || usLink(s)) ? '<span class="plNote">'+[bedNote(s), usLink(s) ? '链接是美国站' : ''].filter(Boolean).join(' · ')+'</span>' : ''}</span></span>`+   /* 复核第 3 轮 R3-05：「单价 US$x」整段不折开（加了房间标签以后这一行常要折行：以前断在「单」「价」之间） */
       (sub?`<span class="plPrice">${sub}</span>`:'')+`<button class="loc" title="在图上找出来${n>1?' · 再点一下跳到下一件':''}">◎</button>`+
       (s ? '' : `<span class="x" title="从图上删掉">✕</span>`);
     row.onclick=(e)=>{
@@ -28892,6 +28969,24 @@ function roomSummaryCard(){
 function pInfoIdle(){ const p=$('#pInfo'); p.textContent='点平面图上的一件家具来调整它；从左边目录点一件就能放进来。换地面、墙面 → ';
   const a=(t,area)=>{ const b=document.createElement('button'); b.className='decoLink'; b.textContent=t; b.onclick=()=>{ b.blur(); enterArea(area); }; p.appendChild(b); };
   a('装修','deco'); p.append('；改墙、开门窗 → '); a('改户型','build'); p.append('。'); }
+/* 没选中东西时：把这一层所有放得不合适的地方列在一起，点一条就选中那件。算得晚一拍（拖着的时候不算），同一处两件互相挤只列一次 */
+let _issT=0;
+function levelIssues(){
+  const out=[], seen=new Set(); if(CALIB) return out;
+  for(const it of state.items){ if(!onCurLevel(it)) continue; const s=itemSpec(it); if(!s || isBuiltIn(s)) continue;
+    const q=fitMsgs(it, s), w=q.msgs.filter(m=>m.startsWith('⚠')).map(m=>m.slice(2)); if(!w.length) continue;
+    const nm=gapName(s), fresh=w.filter(m=>{ const o=/^和「(.+?)」之间只有 (.+?)：/.exec(m); if(!o) return true; const k=[nm,o[1]].sort().join('|')+'|'+o[2]; if(seen.has(k)) return false; seen.add(k); return true; });
+    if(fresh.length) out.push({uid:it.uid, name:nm, why:fresh.join('；'), red:q.red}); }
+  return out.sort((a,b)=>b.red-a.red);
+}
+function issuesUI(on){
+  const box=$('#pIssues'); clearTimeout(_issT); if(!box) return; if(!on){ box.style.display='none'; return; }
+  _issT=setTimeout(()=>{ if(selUids().length || wallEdit.on || $('#pTitle').textContent!=='还没选中东西'){ box.style.display='none'; return; }
+    const L=levelIssues(); box.textContent=''; box.style.display=L.length ? '' : 'none'; if(!L.length) return;
+    const h=document.createElement('b'); h.textContent=(hasLevelsNow() ? levelName(curLevelId())+'有 ' : '有 ')+L.length+' 件放得不太合适'; box.appendChild(h);
+    for(const q of L){ const b=document.createElement('button'); b.type='button'; b.className='issRow'+(q.red ? ' red' : ''); const n=document.createElement('span'); n.textContent=q.name; b.appendChild(n); b.append(q.why);
+      b.onclick=()=>{ b.blur(); selOnly(q.uid); drawFurniture(); plLocate([state.items.find(i=>i.uid===q.uid)].filter(Boolean)); }; box.appendChild(b); } }, 180);
+}
 const PINFO_IDLE='点平面图上的一件家具来调整它；从左边目录点一件就能放进来。换地面、墙面 → 装修；改墙、开门窗 → 改户型。';
 /* S31-2：检视面板里换同款的其他颜色 —— 只换目录条目：位置、朝向、镜像、离地、楼层、状态、灯的色温 / 亮度都不动；
    「显示颜色」是盖在原来那个颜色上的，换了颜色就去掉。一次一步撤销 */
@@ -28909,6 +29004,7 @@ function tintRowUI(it, s){
   $('#pTintN').textContent = CATPACK.variantTint(s)+(it.color ? '（画面里改过显示颜色，点色点回到原色）' : '');
 }
 function updateProps(){
+  issuesUI(false);
   if(typeof propsTabFollowSel==='function') propsTabFollowSel();
   /* S28-13：「换一件…」只对开始换的那几件：选择变了（点了别的 / Esc / 删了）就收起，目录回到原来的筛选 */
   /* 复核第 1 轮 R1-02：比的是开始换时的整个选择（里面可能有不换的房子自带的灯），不是要换的那几件 —— 以前选了 [椅子, 吸顶灯] 一点「换一件…」立刻自己收起 */
@@ -28946,7 +29042,7 @@ function updateProps(){
   }
   const it = state.items.find(i=>i.uid===selected);
   if(it) _roomSummary=null;
-  if(!it){ dimInputsFollow(null, null); if(wallEdit.on || state.view!=='2d' || !roomSummaryCard()){ _roomSummary=null; $('#pTitle').textContent='还没选中东西'; pInfoIdle(); } $('#pInfo').style.display='block'; $('#pFields').style.display='none'; return; }
+  if(!it){ dimInputsFollow(null, null); if(wallEdit.on || state.view!=='2d' || !roomSummaryCard()){ _roomSummary=null; $('#pTitle').textContent='还没选中东西'; pInfoIdle(); if(!wallEdit.on) issuesUI(true); } $('#pInfo').style.display='block'; $('#pFields').style.display='none'; return; }
   const s = itemSpec(it);
   if(!s){
     dimInputsFollow(null, null);   // 复核第 4 轮 R4-03：宽 / 深 / 高框里还没提交的数先提交到它记着的那个条目
@@ -29019,8 +29115,19 @@ function updateProps(){
     : it.myPrice ? '你自己填的价'+(fmtPrice(s) ? '；目录价 '+fmtPrice(s) : '')+'。清空右边的框 = 用回目录价'
     : (_pp && _pp.variant && typeof s.caVar === 'string' ? s.caVar
       : (_pp && !_pp.exact ? '当地没有实际标价，按汇率 1 USD = '+fxRate()+' CAD 折算，仅供参考。' : '')+(_pp ? PRICE_NOTE : ''));
-  const a=$('#pUrl'), pu=productUrl(s); if(pu){a.href=pu; a.textContent = s.noPrice && /通用尺寸/.test(s.name) ? '看尺寸参考的机型 ↗' : curNow()==='cad' && /ikea\.com\/us\//.test(pu) ? '打开产品页（美国站）↗' : '打开产品页 ↗'; a.title=linkNote(it, s) || '打开产品页';   /* 通用尺寸件：链接只是尺寸的出处，不是要买的那一款 */} else {a.removeAttribute('href'); a.textContent='—';}
+  const a=$('#pUrl'), pu=productUrl(s); if(pu){a.href=pu; a.textContent = s.noPrice && /通用尺寸/.test(s.name) ? '看尺寸参考的机型 ↗' : usLink(s) ? '打开产品页（美国站）↗' : '打开产品页 ↗'; a.title=linkNote(it, s) || '打开产品页';   /* 通用尺寸件：链接只是尺寸的出处，不是要买的那一款 */} else {a.removeAttribute('href'); a.textContent='—';}
   { const q=fitMsgs(it, s); $('#pClear').textContent=q.msgs.join(' · '); $('#pClear').style.color = q.red ? '#ff8a80' : q.warn ? '#f0c56a' : ''; }
+}
+/* 茶几和沙发之间放不下腿（一般留 1 ft 到 1.5 ft）。两边选中哪一件都说 */
+const TABLE_SEAT_MIN=25/30.48;
+function tableSeatNear(it, s){
+  const T=s.kind==='coffeeTable', S0=k=>k==='sofa' || k==='sofaL'; if(CALIB || !(T || S0(s.kind)) || itemZ(it)>=0.5) return null;
+  const polys=(o,sp)=>footParts(o,sp).map(([q,z])=>obbCorners(q,z)), me=polys(it,s); let best=null;
+  const pd=(p,a,b)=>{ const dx=b[0]-a[0], dy=b[1]-a[1], t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/((dx*dx+dy*dy)||1))); return Math.hypot(p[0]-a[0]-dx*t, p[1]-a[1]-dy*t); };
+  const gap=(A,B)=>{ let d=1e9; for(const [P,Q] of [[A,B],[B,A]]) for(const p of P) for(let i=0;i<Q.length;i++) d=Math.min(d, pd(p, Q[i], Q[(i+1)%Q.length])); return d; };
+  for(const o of state.items){ if(o===it || !onCurLevel(o) || Math.hypot(o.x-it.x,o.y-it.y)>12) continue; const sp=itemSpec(o); if(!sp || itemZ(o)>=0.5 || !(T ? S0(sp.kind) : sp.kind==='coffeeTable')) continue;
+    for(const A of me) for(const B of polys(o,sp)){ const d=gap(A,B); if(d<TABLE_SEAT_MIN && (!best || d<best.d)) best={d, name:gapName(sp), uid:o.uid}; } }
+  return best;
 }
 /* 这一件放得怎么样（检视面板与手机上的卡片同一份）：离墙 / 离旁边多远、哪里太窄、挡了什么 */
 function fitMsgs(it, s){
@@ -29036,6 +29143,7 @@ function fitMsgs(it, s){
   const gaps = why.length ? {near:null, tight:[]} : itemGaps(it, s);   // 已经重叠 / 插墙：先说那个
   if(gaps.near && !gaps.tight.some(g=>g.name===gaps.near.name)) msgs.push(gaps.near.d<=0.05 ? '挨着「'+gaps.near.name+'」' : '离「'+gaps.near.name+'」'+fmtLen(gaps.near.d));
   for(const g of gaps.tight.slice(0,2)) msgs.push('⚠ '+gapTxt(g));
+  if(!why.length){ const q=tableSeatNear(it, s); if(q) msgs.push('⚠ 和「'+q.name+'」之间只有 '+fmtLen(q.d)+'：腿伸不开（茶几和沙发之间建议留 '+fmtLen(35/30.48)+' 左右）'); }
   if(why.length) msgs.push('⚠ '+why.map(k=>BLOCK_WHY[k]).join('；'));
   if(warnK.length) msgs.push('⚠ '+warnK.map(k=>WARN_WHY[k]).join('；'));
   return {msgs, red:why.length>0, warn:warnK.length>0 || gaps.tight.length>0 || msgs.some(m=>m.startsWith('⚠'))};
@@ -29046,6 +29154,7 @@ function linkNote(it, s){ const u=productUrl(s); if(!u || /通用尺寸/.test(s.
   if(it && it.color) return '画面里的颜色是自己调的，网页上没有这个颜色也正常';
   const k=packEntries.length+'|'+state.customCat.length+'|'+curNow(); if(k!==_urlK){ _urlK=k; _urlN=new Map(); for(const c of catalogAll()){ const v=productUrl(c); if(v) _urlN.set(v, (_urlN.get(v)||0)+1); } }
   return _urlN.get(u)>1 ? '几个颜色共用这个链接：打开后自己选颜色' : ''; }
+function usLink(s){ return curNow()==='cad' && /ikea\.com\/us\//.test(productUrl(s)) && !/通用尺寸/.test(s.name||''); }   // 看加元、链接却只有美国站的那一页
 function bedNote(s){ return s.cat==='床 / 婴儿床' && !/床垫/.test(s.name||'') ? '只是床架，床垫另买' : ''; }
 /* S19：离地。提交式（change）：一次改动一步撤销；顶不能高过这一层的天花；重打同一个数不占步 */
 $('#pZ').addEventListener('change', e=>{
@@ -29451,7 +29560,7 @@ function shoppingInputs(){
       price: p ? {v:p.v, exact:p.exact, variant:!!p.variant} : null,
       caNA: !p && cur==='cad' && !!s.caNA,   /* 自己填了价 = p 一定有 */
       noPriceWhy: s.noPrice ? '无独立售价' : (custom ? '自定义件，无价' : '无价'),
-      note: [it.myPrice ? '自己填的价' : p && p.variant && typeof s.caVar==='string' ? s.caVar : '', bedNote(s)].filter(Boolean).join('；')};
+      note: [it.myPrice ? '自己填的价' : p && p.variant && typeof s.caVar==='string' ? s.caVar : '', bedNote(s), usLink(s) ? '链接是美国站' : ''].filter(Boolean).join('；')};
   });
 }
 function shoppingListNow(){ return CATPACK.buildShoppingList(shoppingInputs()); }
@@ -32485,6 +32594,7 @@ function schemePrewarm(){
   try{ if(hasLevelsNow()) for(const l of LV.sortedLevels(DOC)) withLevel(l.id, one); else one(); }catch(e){}
 }
 function isBedroom(r){ return /卧|bed/i.test(String(r.label||'')); }
+function isGarageRoom(r){ return /车库|garage|carport/i.test(String(r.label||'')); }   // 整屋配色：车库铺水泥地，不跟着铺木地板
 function isWetRoom(r){ return /卫|浴|bath|toilet|洗手间/i.test(String(r.label||'')); }   // UX O01：卫生间用方案的砖地面 + 墙砖，不铺木地板
 /* 套用（dry=true 只数会改几项、不写）。返回 {rooms, doors, runs, items, accent}。
    S28-01：scope = 'all'（这一层）| 'house'（整栋：逐层切过去套，整体一步撤销由调用方的 pushUndo 管）| 'room'（只这个房间） */
@@ -32518,7 +32628,7 @@ function applySchemeBody(sc, scope, mode, dry, tmp){
       if(got) _faceRunCache=null; }   // QA：开放空间（客厅 + 厨房一块）只归第一个房间，不然用量算两遍
     const want = sc.lay ? {mat:sc.floor, lay:sc.lay} : null;   // 带铺法的方案：每个房间写一份（整层地面只有材质）
     for(const r of effRooms()){ if(!r.poly) continue;
-      const w = isWetRoom(r) && sc.wetFloor ? {mat:sc.wetFloor} : want;
+      const w = isGarageRoom(r) ? {mat:'concrete'} : isWetRoom(r) && sc.wetFloor ? {mat:sc.wetFloor} : want;
       if(w) set(r, 'floor', w); else if(over && r.floor){ out.items++; if(!dry) delete r.floor; } }
   }
   for(const r of R0){
@@ -34921,6 +35031,7 @@ $('#fileDoc').addEventListener('change', ev=>{
   readFileText(f).then(t=>{
     let q=null; try{ q=JSON.parse(t); }catch(e){}
     if(!q || typeof q!=='object' || !(q.miniden==='backup' ? q.doc : q.schema!==undefined || Array.isArray(q.walls))){
+      if(!q && /^\s*\{/.test(t) && /"miniden"\s*:|"walls"\s*:/.test(t)){ toast('「'+f.name+'」不完整，恢复不了，什么都没改（多半是没下载完，或者传的时候断了）。请重新存一份再试', 7000); return; }
       toast('「'+f.name+'」不是 MiniDen 的备份。要选的是用「文件 ▾ → 下载完整备份」存下来的 .json 文件', 7000); return; }
     const r = importDocFromJSON(t);
     if (r.errs.length){ toast('文档未通过校验：' + r.errs[0].path + ' — ' + r.errs[0].message); return; }
