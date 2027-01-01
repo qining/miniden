@@ -16,6 +16,7 @@ import * as Pdf from './import-pdf';
 import * as Trace from './image-trace';
 import * as Points from './points';
 import * as Regions from './regions';
+import * as PlanImg from './image-walls';
 import * as Stairs from './stairs';
 import * as Placement from './placement';
 
@@ -34,6 +35,7 @@ import * as Placement from './placement';
   // S7：图片底图特征提取（纯 JS Canny+Hough）与放置变换
   traceLines: Trace.traceLines,
   imgTransform: Trace.imgTransform,
+  tracePlan: PlanImg.tracePlan, // 楼盘图 → 墙 / 门 / 窗
   // S28g：标定距离的解析与防呆（S28-23）
   parseDistance: Trace.parseDistance,
   maybeFeet: Trace.maybeFeet,

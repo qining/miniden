@@ -7766,6 +7766,7 @@ export const FLOWS = [
       );
 
       await t.step('导入 → 空状态卡「照着底图描外墙」不盖画布中心；画布角上有比例尺');
+      await t.eval(`(()=>{const c=document.querySelector('#imgAutoChk'); if(c.checked) c.click();})()`); // 这条流程考的是手描
       await t.click('#imgOk');
       await t.waitFor(`docImported() && !!DOC.baseImage && showBaseImg`, 8000, '底图户型建好');
       const e1 = await t.eval(
@@ -8824,6 +8825,7 @@ export const FLOWS = [
         `(()=>{const u=document.querySelector('#imgDistU'); u.value='m'; u.dispatchEvent(new Event('change'));})()`
       );
       await t.type('#imgDist', '8');
+      await t.eval(`(()=>{const c=document.querySelector('#imgAutoChk'); if(c.checked) c.click();})()`); // 这条流程考的是手描
       await t.click('#imgOk');
       await t.waitFor(`docImported() && !!DOC.baseImage`, 8000, '底图户型建好');
       const pid = await t.eval('PLAN_ID');
@@ -9763,6 +9765,138 @@ export const FLOWS = [
         `({sel:selected!=null, cat:document.querySelector('#catalog').getBoundingClientRect().width, nav:document.querySelector('#phNav').getBoundingClientRect().height})`
       );
       t.assert('s33-phone-back', back.sel && back.cat > 200 && back.nav === 0, JSON.stringify(back));
+    },
+  },
+  {
+    name: 's36-autowall',
+    title:
+      '导入楼盘图：自动认出墙 / 门 / 窗 → 预览 → 一起画好、围出房间；撤销只去掉墙、底图还在；菜单里能再画；不勾就不画；认不出如实说',
+    run: async (t) => {
+      const fs = await import('node:fs');
+      const { PNG } = await import('pngjs');
+      const dir = t.tmpPack('s36-dir.json', {})[0].replace(/\/[^/]+$/, '');
+      const make = (name, boxes, arc) => {
+        const img = new PNG({ width: 1200, height: 900 });
+        img.data.fill(255);
+        const set = (x, y, v) => {
+          const i = (y * 1200 + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        };
+        for (const [x0, y0, x1, y1, v = 0] of boxes)
+          for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, v);
+        if (arc)
+          for (let a = 92; a <= 180; a += 0.2)
+            for (const d of [0, 1])
+              set(
+                Math.round(550 + 90 * Math.cos((a * Math.PI) / 180)) + d,
+                Math.round(200 + 90 * Math.sin((a * Math.PI) / 180)),
+                90
+              );
+        fs.writeFileSync(dir + '/' + name, PNG.sync.write(img));
+        return dir + '/' + name;
+      };
+      const good = make(
+        's36-plan.png',
+        [
+          [100, 100, 1000, 114],
+          [100, 686, 1000, 700],
+          [100, 100, 114, 700],
+          [986, 100, 1000, 700],
+          [546, 100, 554, 700],
+          [546, 396, 1000, 404],
+          [250, 100, 430, 114, 255],
+          [250, 100, 430, 102, 120],
+          [250, 106, 430, 108, 120],
+          [250, 112, 430, 114, 120],
+          [546, 200, 554, 290, 255],
+          [460, 200, 546, 202, 90],
+          [700, 396, 800, 404, 255],
+        ],
+        true
+      );
+      const hollow = make('s36-hollow.png', [
+        [100, 100, 1000, 102],
+        [100, 700, 1000, 702],
+        [100, 100, 102, 700],
+        [1000, 100, 1002, 702],
+      ]);
+      const open = async (f) => {
+        await ensureProTools(t);
+        await t.setFiles('#fileImg', [f]);
+        await t.waitFor(`getComputedStyle(document.querySelector('#imgModal')).display!=='none'`, 15000, '底图对话框');
+        await t.waitFor(`!!(_imgPending && _imgPending.auto)`, 20000, '认完了');
+        return t.eval(
+          `({lbl:document.querySelector('#imgAutoLbl').textContent, on:document.querySelector('#imgAutoChk').checked, dis:document.querySelector('#imgAutoChk').disabled, scale:document.querySelector('#imgScaleLbl').textContent})`
+        );
+      };
+      const cnt = `({w:DOC.walls.filter(w=>w.kind==='wall').length, d:DOC.doors.length, n:DOC.windows.length, r:effRooms().map(r=>roomArea(r)*0.092903).sort((a,b)=>b-a), img:!!DOC.baseImage, errs:SCHEMA.Project.validate(DOC).length})`;
+
+      await t.step('选一张墙是实心粗线的图：对话框里就说认出了几段墙、几扇门窗，没量尺寸也按门宽估了比例');
+      const a = await open(good);
+      await t.shot('s36-dialog');
+      t.assert(
+        's36-dialog',
+        a.on && !a.dis && /1 扇门、1 扇窗/.test(a.lbl) && /门宽 80 cm/.test(a.scale),
+        JSON.stringify(a)
+      );
+
+      await t.step('导入：墙门窗一起画好，围出三间房，面积对得上');
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage && DOC.doors.length===1`, 15000, '画好');
+      const b = await t.eval(cnt);
+      /* 90 px 的门 = 80 cm → 左间净 (546-114)×(686-114) px = 3.84 × 5.08 m = 19.5 m² */
+      t.assert(
+        's36-drawn',
+        b.w >= 7 && b.n === 1 && b.r.length === 3 && Math.abs(b.r[0] - 19.5) < 0.8 && b.errs === 0,
+        JSON.stringify(b)
+      );
+      const side = await t.eval(
+        `(()=>{const d=DOC.doors[0], g=d.geom; return {d, hy:d.hinge ? g.y2 : g.y1, oy:d.hinge ? g.y1 : g.y2, sw:doorSweeps()[0]};})()`
+      );
+      /* 铰链在上、门扇扫过隔墙左边 */
+      t.assert(
+        's36-door-hinge',
+        side.hy < side.oy && side.sw.poly.every((q) => q[0] <= side.sw.poly[0][0] + 1e-6),
+        JSON.stringify(side).slice(0, 300)
+      );
+      await t.shot('s36-drawn');
+
+      await t.step('撤销一步：墙没了、底图还在；「底图 ▾ → 照着底图自动画墙」再画一遍');
+      await t.eval(`undoStep()`);
+      const c = await t.eval(cnt);
+      await t.eval(`document.querySelector('#btnImgWalls').onclick()`);
+      await t.waitFor(`DOC.doors.length===1`, 15000, '再画一遍');
+      const d = await t.eval(cnt);
+      await t.eval(`underlayMenuUI()`);
+      const dis = await t.eval(`document.querySelector('#btnImgWalls').disabled`);
+      t.assert(
+        's36-undo-redraw',
+        c.w === 0 && c.img && d.w === b.w && d.r.length === 3 && dis,
+        JSON.stringify({ c, d, dis })
+      );
+
+      await t.step('去掉勾再导入 = 只有底图；双线空心墙的图如实说认不出');
+      await open(good);
+      await t.click('#imgAutoChk');
+      await t.click('#imgOk');
+      await t.waitFor(`docImported() && !!DOC.baseImage && DOC.walls.length===0`, 15000, '只有底图');
+      await t.step('放进当前这一层（还没墙）、图转 90°：不新建户型，照样画好');
+      const pid = await t.eval('PLAN_ID');
+      await open(good);
+      await t.eval(
+        `(()=>{const q=document.querySelector('#imgDest'); q.value='level'; q.dispatchEvent(new Event('change')); document.querySelector('#imgRotSel').value='90';})()`
+      );
+      await t.click('#imgOk');
+      await t.waitFor(`DOC.doors.length===1`, 15000, '画进这一层');
+      const lv = await t.eval(cnt);
+      t.assert(
+        's36-into-level-rotated',
+        (await t.eval('PLAN_ID')) === pid && lv.w === b.w && lv.r.length === 3 && Math.abs(lv.r[0] - b.r[0]) < 0.3,
+        JSON.stringify(lv)
+      );
+      const e = await open(hollow);
+      await t.click('#imgCancel');
+      t.assert('s36-opt-out-and-honest', !e.on && e.dis && /认不出/.test(e.lbl), JSON.stringify(e));
     },
   },
 ];
