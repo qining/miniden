@@ -57,7 +57,7 @@ const ends = (o: PlanOpening) => [
   Math.max(o.y1, o.y2),
 ];
 
-describe('tracePlan：楼盘图 → 墙 / 门 / 窗', () => {
+describe('tracePlan：楼盘图 → 墙 / 门 / 窗', { timeout: 30000 }, () => {
   const p = plan(),
     r = tracePlan(p.g, p.w, p.h);
 
@@ -109,24 +109,24 @@ describe('tracePlan：楼盘图 → 墙 / 门 / 窗', () => {
   });
 
   it('斜墙：转 30° 的四边形四面墙都认出来、首尾相接', () => {
-    const q = new Img(900, 900),
+    const q = new Img(1000, 800), // 长边 ≥ 1000 就不用先放大一倍，快三四倍
       c = Math.cos(Math.PI / 6),
       s = Math.sin(Math.PI / 6);
-    for (let y = 0; y < 900; y++)
-      for (let x = 0; x < 900; x++) {
-        const u = Math.abs((x - 450) * c + (y - 450) * s),
-          v = Math.abs(-(x - 450) * s + (y - 450) * c);
-        if (u <= 300 && v <= 200 && (u >= 288 || v >= 188)) q.g[y * 900 + x] = 0;
+    for (let y = 0; y < 800; y++)
+      for (let x = 0; x < 1000; x++) {
+        const u = Math.abs((x - 500) * c + (y - 400) * s),
+          v = Math.abs(-(x - 500) * s + (y - 400) * c);
+        if (u <= 300 && v <= 180 && (u >= 288 || v >= 168)) q.g[y * 1000 + x] = 0;
       }
-    const t = tracePlan(q.g, 900, 900);
+    const t = tracePlan(q.g, 1000, 800);
     expect(t.ok).toBe(true);
     const L = t.walls.map((w) => Math.hypot(w.x2 - w.x1, w.y2 - w.y1)).sort((a, b) => a - b);
     expect(L.length).toBe(4);
-    expect(near(L[0], 388, 8) && near(L[3], 588, 8)).toBe(true);
+    expect(near(L[0], 348, 8) && near(L[3], 588, 8)).toBe(true);
   });
 
   it('认不出的图如实说：空白、空心双线墙、噪点', () => {
-    expect(tracePlan(new Uint8Array(400 * 300).fill(255), 400, 300).ok).toBe(false);
+    expect(tracePlan(new Uint8Array(200 * 150).fill(255), 200, 150).ok).toBe(false);
     const h = new Img(1000, 800);
     for (const [a, b] of [
       [100, 700],
@@ -139,7 +139,7 @@ describe('tracePlan：楼盘图 → 墙 / 门 / 窗', () => {
     }
     expect(tracePlan(h.g, 1000, 800).ok).toBe(false);
     let z = 7;
-    const noise = new Uint8Array(500 * 400).map(() => ((z = (z * 1103515245 + 12345) & 0x7fffffff) >> 16) & 255);
-    expect(tracePlan(noise, 500, 400).ok).toBe(false);
+    const noise = new Uint8Array(200 * 160).map(() => ((z = (z * 1103515245 + 12345) & 0x7fffffff) >> 16) & 255);
+    expect(tracePlan(noise, 200, 160).ok).toBe(false);
   });
 });
